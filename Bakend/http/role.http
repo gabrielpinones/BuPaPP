@@ -1,0 +1,8 @@
+get http://localhost:8000/Api/Rrole/
+### 
+post http://localhost:8000/Api/Rrole/
+Content-Type: application/json
+
+{
+    "name" : "Admin"
+}

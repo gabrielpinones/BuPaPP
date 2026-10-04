@@ -1,0 +1,23 @@
+get http://localhost:8000/Api/Ruser/
+
+###
+
+post http://localhost:8000/Api/Ruser/
+Content-Type: application/json
+
+{
+     "email" : "diego@example.com",
+     "password" : "password123",
+     "name" : "Diego",
+     "username" : "diego_user",
+     "phone" : "1234567890"
+}
+###
+
+post http://localhost:8000/Api/Ruser/login
+Content-Type: application/json
+
+{
+     "email" : "diego@example.com",
+     "password" : "password123"
+}
