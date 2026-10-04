@@ -1,4 +1,0 @@
-npx create-expo-app@latest mi-app --template blank
-cd mi-app
-
-npx expo install expo-router react-native-safe-area-context react-native-screens react-native-gesture-handler expo-linking expo-constants expo-status-bar
