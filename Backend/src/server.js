@@ -1,0 +1,37 @@
+import http from 'node:http';
+import { env } from './config/env.js';
+import { logger } from './config/logger.js';
+import { createApp } from './app.js';
+import { connectDatabase, sequelize } from './db/connection.js';
+import { attachRealtime } from './realtime/index.js';
+
+try {
+  await connectDatabase();
+} catch (err) {
+  logger.error('No se pudo conectar a la base de datos', { stack: err.stack });
+  process.exit(1);
+}
+
+const app = createApp();
+const server = http.createServer(app);
+const io = attachRealtime(server);
+
+server.listen(env.PORT, () => {
+  logger.info(`VoyBus API escuchando en http://localhost:${env.PORT} (docs en /api/docs)`);
+});
+
+// Apagado ordenado: deja de aceptar conexiones, cierra Socket.IO y la BD.
+let shuttingDown = false;
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.info(`Señal ${signal}: apagado ordenado`);
+  setTimeout(() => process.exit(1), 5000).unref();
+  io.close();
+  server.close(async () => {
+    await sequelize.close();
+    process.exit(0);
+  });
+}
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
