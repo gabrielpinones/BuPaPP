@@ -1,0 +1,165 @@
+# VoyBus · Backend
+
+API REST y tiempo real de VoyBus (app móvil de transporte público — curso Desarrollo de Soluciones Móviles, UCN, 2026-20).
+
+Stack: Node.js LTS (≥ 20) · Express 4 · Sequelize 6 · SQLite en desarrollo (PostgreSQL en producción cambiando solo la configuración) · Socket.IO · zod · helmet · winston · Luxon · Vitest + Supertest · ESLint + Prettier.
+
+## Instalación y ejecución
+
+```bash
+cd Backend
+npm install
+cp .env.example .env   # completa JWT_SECRET, TOTP_ENCRYPTION_KEY y ADMIN_SEED_EMAIL
+npm run migrate
+npm run seed
+npm run dev            # http://localhost:3000 — docs en http://localhost:3000/api/docs
+```
+
+Generar secretos válidos: `openssl rand -hex 32` (sirve tanto para `JWT_SECRET` como para `TOTP_ENCRYPTION_KEY`).
+
+| Script                 | Qué hace                                                      |
+| ---------------------- | ------------------------------------------------------------- |
+| `npm run dev`          | Servidor con recarga automática (`node --watch`)              |
+| `npm start`            | Servidor en modo normal                                       |
+| `npm test`             | Suite de pruebas (Vitest + Supertest)                         |
+| `npm run lint`         | ESLint + verificación de formato Prettier                     |
+| `npm run migrate`      | Aplica las migraciones pendientes                             |
+| `npm run migrate:undo` | Deshace la última migración                                   |
+| `npm run seed`         | Aplica los seeders pendientes y garantiza la fila por defecto |
+| `npm run simulate`     | Marcador de posición: disponible en la Fase 4                 |
+
+Correo en desarrollo (opcional, requiere Docker): `docker compose up -d` levanta Mailpit — interfaz web en <http://localhost:8025>, SMTP en `localhost:1025`.
+
+## Estructura
+
+```
+src/
+├── config/        env.js (zod, falla rápido) · constants.js · logger.js (winston)
+├── db/            connection.js · migrator.js (umzug) · models/ · migrations/ · seeders/
+├── middlewares/   requestId · requestLogger · validate (zod) · notFound · errorHandler
+├── modules/       acc · red · via · veh · adm · ntf (placeholders hasta su fase)
+├── shared/        errors.js · pagination.js · force.js · time.js (Luxon) · password.js
+├── realtime/      Socket.IO: index.js · socketAuth.js (esqueleto hasta la Fase 2)
+├── jobs/          tareas programadas (node-cron; fases 4 y 8)
+├── routing/       RoutingProvider con OpenRouteService (Fase 3, C35)
+├── docs/          openapi.js (esquema OpenAPI base)
+├── app.js         aplicación Express (sin listen, para las pruebas)
+└── server.js      servidor HTTP + Socket.IO + apagado ordenado
+scripts/           migrate.js · seed.js · simulate.js
+tests/             suite Vitest (45 pruebas)
+uploads/           fotos de perfil e incidencias (fases 2 y 6)
+data/              archivo SQLite (ignorado por git, se crea solo)
+```
+
+## Convenciones
+
+- **Rutas** bajo `/api/v1` (administración bajo `/api/v1/admin`, rol ADMIN). Cuerpos JSON validados con zod.
+- **Errores**: `{ error: { code, message, details } }`. Códigos en inglés, mensajes en español (la app es solo en español, C28).
+- **Listas**: `{ items, total, page, pageSize }`; 20 registros por página por defecto (C32), tope de 100.
+- **Conflictos**: una acción que afecta registros existentes responde `409` con la lista de afectados en `details.affected` y se confirma reenviándola con `?force=true`.
+- **Fechas**: la BD y la API usan UTC en ISO 8601. Los horarios de negocio (recorridos y turnos) se interpretan en `America/Santiago` con Luxon, incluido el cambio de horario (`src/shared/time.js`).
+- **Tiempo real**: el conductor envía posiciones por REST en lotes (`POST /driver/trips/:id/locations`, Fase 4); el servidor difunde por Socket.IO a las salas `line:{id}`, `trip:{id}` y `admin`.
+- **Contraseña (C09)**: 8 a 15 caracteres ASCII imprimibles, sin espacios, con mayúscula, minúscula, número y símbolo. Los 32 símbolos aceptados: `! " # $ % & ' ( ) * + , - . / : ; < = > ? @ [ \ ] ^ _ \` { | } ~`
+- **Idioma del código**: tablas, columnas y código en inglés; mensajes de error, README y comentarios importantes en español.
+
+## Parámetros
+
+Los valores que el administrador ajusta en vivo viven en la tabla `operation_settings` (migración 001 + seeder con la fila por defecto):
+
+| Parámetro                | Por defecto | Consulta |
+| ------------------------ | ----------- | -------- |
+| `tolerance_minutes`      | 5           | C62, C74 |
+| `stale_location_seconds` | 30          | C04      |
+| `lost_location_seconds`  | 120         | C04, C85 |
+| `stop_pass_radius_m`     | 40          | C03, C51 |
+| `min_request_distance_m` | 150         | C49      |
+
+El resto de los parámetros vive en `src/config/constants.js`:
+
+| Parámetro                             | Valor                                           | Consulta     |
+| ------------------------------------- | ----------------------------------------------- | ------------ |
+| Sesión de usuario (JWT)               | 7 días                                          | C15          |
+| Sesión de invitado                    | 24 h sin actividad                              | C06          |
+| Bloqueo por intentos fallidos         | 5 intentos → 15 min                             | C14, C18     |
+| Código de verificación (correo y SMS) | 6 dígitos · 15 min · reenvío 60 s · 5 intentos  | C10, C12     |
+| Enlace de recuperación                | 30 min, un solo uso                             | C19          |
+| Código de recuperación por SMS        | 6 dígitos · 10 min · 5 intentos                 | C20          |
+| Enlace de activación del conductor    | 72 h, un solo uso                               | C07          |
+| 2FA (TOTP)                            | 6 dígitos · paso 30 s · tolerancia 1 paso       | C13          |
+| Contraseña                            | 8–15 con mayúscula, minúscula, número y símbolo | C09          |
+| Foto de perfil                        | JPG/PNG · 2 MB · 512 × 512 px                   | C22          |
+| Foto de incidencia                    | JPG/PNG · 5 MB · 1600 px de lado mayor          | C61          |
+| Alias                                 | 1–15 caracteres A–Z y 0–9                       | C23          |
+| Envío de GPS del conductor (lado app) | cada 5 s o 10 m, solo con viaje en curso        | C05          |
+| Precisión mínima del GPS              | se descartan lecturas peores que 50 m           | C03          |
+| Ocultar vehículo al pasajero          | 10 min sin datos                                | C43          |
+| Desvío de ruta                        | más de 100 m durante 60 s                       | C78          |
+| Inicio anticipado                     | turno 30 min · viaje 15 min                     | C53          |
+| Recordatorio de turno                 | 30 min antes                                    | C83          |
+| Turno no realizado                    | 1 h después de su término                       | C64          |
+| Cierre automático en el terminal      | 15 min tras llegar al último paradero           | C55          |
+| Plazo para justificar atrasos         | 24 h tras el término del turno                  | C63          |
+| Nuevo episodio de pérdida de GPS      | tras 60 s de señal estable                      | C84          |
+| Retención de avisos                   | 90 días                                         | C82          |
+| Paginación del historial              | 20 registros por página                         | C32          |
+| Paraderos por recorrido               | 2 a 50, sin repetir                             | C68          |
+| Costo de bcrypt                       | 12                                              | Convenciones |
+
+> Nota: la tabla «Parámetros» original incluía la cercanía pasajero–vehículo (200 m, C46). El CEO **rechazó** esa validación el 13-10-2026, así que ese parámetro no existe ni aquí ni en `operation_settings`.
+
+## Base de datos
+
+- **SQLite en desarrollo** (`data/voybus.sqlite`), modo WAL y claves foráneas activas — ambos verificados con pruebas (`tests/database.test.js`).
+- El pool de Sequelize queda en **una conexión** para SQLite: los PRAGMA son por conexión y así aplican de forma determinista; SQLite tiene un solo escritor de todas formas (mitigación de R5).
+- **PostgreSQL en producción** cambiando solo `DB_DIALECT=postgres` + `DATABASE_URL`; el código no depende del dialecto (RNF-08, RNF-15).
+- **Migraciones con umzug** (no sequelize-cli): sequelize-cli asume CommonJS y choca con `"type": "module"`; umzug corre módulos ES de forma nativa y da up/down programático para scripts y pruebas.
+- `npm run seed` es idempotente: si la migración se deshizo y rehízo, restaura la fila por defecto de `operation_settings` aunque el seeder ya figure como ejecutado.
+
+## Seguridad
+
+- `.env` está ignorado por git; `.env.example` documenta todas las variables sin valores reales.
+- Sin secretos ni códigos en los logs: el request logger solo registra método, ruta, estado y duración. El código SMS nunca va en una respuesta HTTP (desde la Fase 2, por diseño).
+- helmet en toda la API (en `/api/docs` se desactiva solo la CSP, porque Swagger UI usa scripts en línea).
+- `JWT_SECRET` mínimo 32 caracteres y `TOTP_ENCRYPTION_KEY` de 32 bytes en hex, validados al arrancar: si falta una variable obligatoria, el proceso termina de inmediato con el detalle.
+
+## Decisiones
+
+Fuente de verdad: [../Docs/VoyBus · Decisiones de requerimientos para el backend.md](../Docs/VoyBus%20·%20Decisiones%20de%20requerimientos%20para%20el%20backend.md) y [../Docs/voybus-diagramas.md](../Docs/voybus-diagramas.md).
+
+Resoluciones del CEO (13-10-2026) que rigen el backend:
+
+| Consulta | Resolución                                                                                                                                                                                      |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C41      | Sin tiempo estimado de llegada en esta etapa. Se guardan geometría, distancia y duración del recorrido (C35).                                                                                   |
+| C46      | Vinculación solo por QR o código manual + viaje en curso. Sin ubicación del pasajero; no existe el parámetro de 200 m.                                                                          |
+| C48      | La solicitud se cancela solo mientras está ENVIADA; si ya pasó a PRÓXIMA, 409.                                                                                                                  |
+| C59      | El conductor registra operativo / con observaciones / fuera de servicio (descripción ≥ 10 caracteres en los dos últimos). Solo el admin pone «en mantenimiento» y devuelve a operativo.         |
+| C60      | Fuera de servicio con viaje en curso: el viaje se finaliza con motivo VEHICLE_OUT_OF_SERVICE, se avisa a los pasajeros y el admin reasigna o cancela los viajes pendientes del turno.           |
+| C61      | La incidencia avisa de inmediato al admin (NEW_INCIDENT); el admin escala a los otros conductores del recorrido (`drivers_notified_at`) y a los pasajeros según C80 (`passengers_notified_at`). |
+| C68      | Recorridos de ida y vuelta, sin circulares: `UNIQUE (line_id, direction)`, 2 a 50 paraderos sin repetir.                                                                                        |
+| C79      | La ubicación del conductor se guarda solo con un viaje en curso.                                                                                                                                |
+
+### Propuestas del equipo implementadas en esta fase
+
+El ayudante pidió documentarlas. Las que la Fase 0 materializa (como constantes o valores por defecto; ninguna fue revisada una por una por el CEO):
+
+- C04 — ubicación atrasada 30 s / perdida 120 s (`operation_settings`).
+- C49 — distancia mínima para pedir parada 150 m (`operation_settings`).
+- C51 — radio de paso por paradero 40 m y descarte de lecturas peores que 50 m (`operation_settings` + `constants.js`).
+- C74 — tolerancia global de 5 min (`operation_settings`).
+- C05 — envío de GPS cada 5 s o 10 m · C06 — invitado 24 h · C07 — activación 72 h · C10/C12 — código de 6 dígitos/15 min/60 s/5 intentos · C13 — TOTP 6/30 s/1 paso · C14/C18 — bloqueo 5 intentos/15 min · C15 — sesión 7 días · C19 — recuperación 30 min · C20 — SMS de recuperación 10 min · C22 — foto de perfil 2 MB/512 px · C23 — alias 1–15 · C32 — 20 por página · C43 — ocultar a los 10 min · C53 — inicio anticipado 30/15 min · C55 — cierre automático 15 min · C61 — foto de incidencia 5 MB/1600 px · C63 — justificación 24 h · C64 — turno no realizado 1 h · C78 — desvío 100 m/60 s · C82 — retención 90 días · C83 — recordatorio 30 min · C84 — episodio nuevo tras 60 s (todas en `constants.js`).
+
+## Supuestos
+
+Decisiones que no están en los documentos (opción conservadora; se pueden ajustar):
+
+- Archivo SQLite en `data/voybus.sqlite`, configurable con `DB_STORAGE`.
+- Límite del cuerpo JSON: 1 MB por defecto (`BODY_LIMIT`); las fotos viajarán como `multipart` en fases 2 y 6.
+- `pageSize` máximo de 100 en las listas paginadas (los documentos solo fijan el valor por defecto de 20).
+- Documentación OpenAPI como objeto estático en `src/docs/openapi.js` (sin swagger-jsdoc): mismo resultado, sin generación por comentarios.
+- `vitest` fijado en ^4: npm 10.8.2 (la versión del entorno) falla resolviendo las dependencias pares de vitest 5 (`edgesOut` de arborist).
+- `ADMIN_SEED_EMAIL` de `.env.example` es un marcador; el correo real del CEO va solo en el `.env` local (el seeder lo usa en la Fase 3).
+
+## Dudas abiertas
+
+- La sección «Ciclos de vida» del documento de decisiones referencia 5 tablas incrustadas que no están en el archivo. Se necesitan antes de implementar las máquinas de estado (fases 5 y 6).
