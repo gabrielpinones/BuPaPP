@@ -1,0 +1,43 @@
+{
+  "name": "voybus-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Backend de VoyBus — API REST y tiempo real (UCN, Desarrollo de Soluciones Móviles 2026-20)",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "test": "vitest run",
+    "lint": "eslint . && prettier --check .",
+    "migrate": "node scripts/migrate.js",
+    "migrate:undo": "node scripts/migrate.js --undo",
+    "seed": "node scripts/seed.js",
+    "simulate": "node scripts/simulate.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.8",
+    "express": "^4.22.3",
+    "helmet": "^8.3.0",
+    "luxon": "^3.7.2",
+    "sequelize": "^6.37.8",
+    "socket.io": "^4.8.4",
+    "sqlite3": "^5.1.7",
+    "swagger-ui-express": "^5.0.1",
+    "umzug": "^3.8.3",
+    "winston": "^3.19.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.12.0",
+    "eslint-config-prettier": "^10.1.8",
+    "globals": "^17.13.0",
+    "prettier": "^3.9.10",
+    "supertest": "^7.3.1",
+    "vitest": "^4.1.12"
+  }
+}

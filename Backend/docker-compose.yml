@@ -1,0 +1,9 @@
+# Solo desarrollo: Mailpit para ver los correos que envía el backend (fases 2+).
+# Uso: docker compose up -d  →  interfaz web en http://localhost:8025, SMTP en localhost:1025
+services:
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: voybus-mailpit
+    ports:
+      - '1025:1025' # SMTP
+      - '8025:8025' # interfaz web
