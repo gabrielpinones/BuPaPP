@@ -1,0 +1,73 @@
+// Valores de la tabla «Parámetros» del documento de decisiones que viven en código
+// (config). Los que el administrador ajusta en vivo van en la tabla
+// operation_settings (migración 001 + seeder), no aquí. Cada valor cita su consulta.
+
+export const SESSION = {
+  USER_DAYS: 7, // C15
+  GUEST_HOURS: 24, // C06
+};
+
+export const LOGIN_LOCK = { MAX_ATTEMPTS: 5, MINUTES: 15 }; // C14, C18
+
+export const VERIFICATION_CODE = {
+  LENGTH: 6,
+  TTL_MINUTES: 15,
+  RESEND_SECONDS: 60,
+  MAX_ATTEMPTS: 5,
+}; // C10, C12
+
+export const PASSWORD_RESET_LINK_MINUTES = 30; // C19
+
+export const RECOVERY_SMS_CODE = { LENGTH: 6, TTL_MINUTES: 10, MAX_ATTEMPTS: 5 }; // C20
+
+export const ACTIVATION_LINK_HOURS = 72; // C07
+
+export const TOTP = { DIGITS: 6, STEP_SECONDS: 30, WINDOW: 1 }; // C13
+
+// C09: 8 a 15 caracteres ASCII imprimibles sin espacio, con mayúscula, minúscula,
+// número y símbolo. Los 32 símbolos aceptados se listan en el README.
+export const PASSWORD = {
+  MIN: 8,
+  MAX: 15,
+  RE: /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!-/:-@[-`{-~])[!-~]{8,15}$/,
+};
+
+export const PROFILE_PHOTO = { MAX_BYTES: 2 * 1024 * 1024, SIZE_PX: 512 }; // C22
+
+export const INCIDENT_PHOTO = { MAX_BYTES: 5 * 1024 * 1024, MAX_SIDE_PX: 1600 }; // C61
+
+export const ALIAS = { MIN: 1, MAX: 15, RE: /^[A-Za-z0-9]{1,15}$/ }; // C23
+
+// Frecuencia con que la app del conductor envía posiciones (lado app, C05).
+export const DRIVER_GPS = { INTERVAL_SECONDS: 5, DISTANCE_M: 10 };
+
+export const GPS_ACCURACY_MAX_M = 50; // se descartan lecturas peores que esto (C03)
+
+export const HIDE_VEHICLE_SECONDS = 10 * 60; // ocultar vehículo al pasajero (C43)
+
+export const ROUTE_DEVIATION = { DISTANCE_M: 100, SECONDS: 60 }; // C78
+
+export const EARLY_START = { SHIFT_MINUTES: 30, TRIP_MINUTES: 15 }; // C53
+
+export const SHIFT_REMINDER_MINUTES = 30; // C83
+
+export const SHIFT_NOT_PERFORMED_MINUTES = 60; // C64
+
+export const AUTO_CLOSE_TERMINAL_MINUTES = 15; // C55
+
+export const JUSTIFICATION_WINDOW_HOURS = 24; // C63
+
+export const GPS_EPISODE_STABLE_SECONDS = 60; // C84
+
+export const NOTIFICATION_RETENTION_DAYS = 90; // C82
+
+export const DEFAULT_PAGE_SIZE = 20; // C32
+export const MAX_PAGE_SIZE = 100; // tope de la API (supuesto, ver README)
+
+export const BCRYPT_ROUNDS = 12; // Convenciones · seguridad
+
+export const ROUTE_STOPS = { MIN: 2, MAX: 50 }; // C68
+
+// Zona horaria de los horarios de negocio (recorridos y turnos); la API y la BD
+// usan UTC en ISO 8601.
+export const BUSINESS_TIMEZONE = 'America/Santiago';
