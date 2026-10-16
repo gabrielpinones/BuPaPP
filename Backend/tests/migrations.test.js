@@ -41,7 +41,14 @@ describe('migración y seeder de operation_settings', () => {
       min_request_distance_m: 150,
     });
 
-    const undoOut = run('scripts/migrate.js', ['--undo']);
+    // umzug down() revierte un solo paso por invocación: se deshacen todas
+    // las migraciones hasta volver a la 001.
+    let undoOut = '';
+    for (let i = 0; i < 20; i += 1) {
+      const out = run('scripts/migrate.js', ['--undo']);
+      undoOut += out;
+      if (out.includes('Nada que deshacer')) break;
+    }
     expect(undoOut).toContain('Revertida: 001-operation-settings.js');
     const [tables] = await sequelize.query(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'operation_settings'",
