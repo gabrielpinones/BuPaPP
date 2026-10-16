@@ -1,6 +1,33 @@
-// Esqueleto del middleware de autenticación de Socket.IO.
-// La Fase 2 (ACC) verificará aquí el JWT (jti en sessions) y dejará
-// socket.user / socket.guestSession para autorizar las salas.
-export function socketAuth(_socket, next) {
-  next();
+import { Session, User, GuestSession } from '../db/models/index.js';
+import { verifyToken } from '../shared/jwt.js';
+
+// Autenticación de Socket.IO: el cliente envía el mismo JWT por
+// handshake.auth.token. Deja socket.auth = { kind, role, ... } para que las
+// fases de tiempo real autoricen las salas (line:{id}, trip:{id}, admin).
+export async function socketAuth(socket, next) {
+  try {
+    const token = socket.handshake.auth?.token;
+    if (!token) return next(new Error('unauthorized'));
+    const payload = verifyToken(token);
+    if (!payload) return next(new Error('unauthorized'));
+
+    const now = new Date();
+    if (payload.role === 'GUEST') {
+      const guest = await GuestSession.findByPk(payload.sub);
+      if (!guest || guest.expiresAt <= now) return next(new Error('unauthorized'));
+      socket.auth = { kind: 'guest', guestSessionId: guest.id, role: 'GUEST' };
+      return next();
+    }
+
+    const session = await Session.findOne({ where: { jti: payload.jti } });
+    if (!session || session.revokedAt !== null || session.expiresAt <= now) {
+      return next(new Error('unauthorized'));
+    }
+    const user = await User.findByPk(session.userId);
+    if (!user || user.status !== 'ACTIVE') return next(new Error('unauthorized'));
+    socket.auth = { kind: 'user', userId: user.id, role: user.role };
+    return next();
+  } catch {
+    return next(new Error('unauthorized'));
+  }
 }

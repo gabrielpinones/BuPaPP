@@ -18,7 +18,9 @@ export function defineVerificationToken(sequelize) {
       expiresAt: { type: DataTypes.DATE, allowNull: false },
       usedAt: { type: DataTypes.DATE, allowNull: true },
     },
-    { tableName: 'verification_tokens', underscored: true, timestamps: false },
+    // created_at se agregó en la migración 007 (reenvío a los 60 s, C10/C12);
+    // no estaba en el diagrama 7.
+    { tableName: 'verification_tokens', underscored: true, createdAt: true, updatedAt: false },
   );
 }
 

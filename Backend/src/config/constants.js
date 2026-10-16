@@ -24,6 +24,10 @@ export const ACTIVATION_LINK_HOURS = 72; // C07
 
 export const TOTP = { DIGITS: 6, STEP_SECONDS: 30, WINDOW: 1 }; // C13
 
+export const TWOFA_PENDING_MINUTES = 5; // vigencia del paso intermedio de 2FA (propuesta equipo)
+
+export const RATE_LIMIT = { WINDOW_MINUTES: 15, MAX_REQUESTS: 100 }; // límite por IP en /auth (propuesta equipo, convención de seguridad)
+
 // C09: 8 a 15 caracteres ASCII imprimibles sin espacio, con mayúscula, minúscula,
 // número y símbolo. Los 32 símbolos aceptados se listan en el README.
 export const PASSWORD = {

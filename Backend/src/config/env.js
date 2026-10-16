@@ -27,6 +27,8 @@ const schema = z
     EXPO_ACCESS_TOKEN: z.string().optional(),
     SMTP_HOST: z.string().default('localhost'),
     SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
+    MAIL_FROM: z.string().default('VoyBus <no-reply@voybus.cl>'),
+    PUBLIC_BASE_URL: z.string().url().default('http://localhost:3000'),
   })
   .superRefine((env, ctx) => {
     if (env.DB_DIALECT === 'postgres' && !env.DATABASE_URL) {
