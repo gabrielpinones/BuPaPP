@@ -1,0 +1,511 @@
+import bcrypt from 'bcrypt';
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import {
+  ACTIVATION_LINK_HOURS,
+  BCRYPT_ROUNDS,
+  LOGIN_LOCK,
+  PASSWORD_RESET_LINK_MINUTES,
+  RECOVERY_SMS_CODE,
+  VERIFICATION_CODE,
+} from '../../config/constants.js';
+import { env } from '../../config/env.js';
+import { User, Session, Preference, VerificationToken } from '../../db/models/index.js';
+import { AppError, ConflictError, UnauthorizedError } from '../../shared/errors.js';
+import { signTwoFactorPendingToken, signUserToken, verifyToken } from '../../shared/jwt.js';
+import {
+  sendDriverActivationEmail,
+  sendPasswordResetEmail,
+  sendVerificationCodeEmail,
+} from '../../shared/mailer.js';
+import { sendSmsCode } from '../../shared/sms.js';
+import {
+  decryptSecret,
+  encryptSecret,
+  generateTotpSecret,
+  totpKeyUri,
+  verifyTotp,
+} from '../../shared/totp.js';
+import { toPublicUser } from './serializers.js';
+
+// Servicio de autenticación y cuentas (ACC-01 a ACC-04, C07 a C24).
+
+const sha256 = (value) => createHash('sha256').update(value).digest('hex');
+const safeEqual = (a, b) => {
+  const ba = Buffer.from(String(a));
+  const bb = Buffer.from(String(b));
+  return ba.length === bb.length && timingSafeEqual(ba, bb);
+};
+
+export const normalizeEmail = (value) => value.trim().toLowerCase();
+
+const GENERIC_CREDENTIALS_MESSAGE = 'Correo/teléfono o contraseña incorrectos';
+
+// ---------- tokens de verificación y recuperación ----------
+
+function generateNumericCode(length) {
+  return String(randomInt(0, 10 ** length)).padStart(length, '0');
+}
+
+// Invalida los tokens del mismo tipo que sigan activos: solo el último
+// código vigente, sin borrar historial.
+async function deactivatePreviousTokens(userId, type) {
+  await VerificationToken.update(
+    { usedAt: new Date() },
+    { where: { user_id: userId, type, usedAt: null } },
+  );
+}
+
+async function createCodeToken({ user, type, channel, minutes }) {
+  await deactivatePreviousTokens(user.id, type);
+  const code = generateNumericCode(
+    type === 'PASSWORD_RESET' && channel === 'SMS'
+      ? RECOVERY_SMS_CODE.LENGTH
+      : VERIFICATION_CODE.LENGTH,
+  );
+  const expiresAt = new Date(Date.now() + minutes * 60 * 1000);
+  const record = await VerificationToken.create({
+    userId: user.id,
+    type,
+    channel,
+    tokenHash: sha256(code),
+    expiresAt,
+  });
+  return { code, record, expiresAt };
+}
+
+async function findActiveToken(userId, type) {
+  return VerificationToken.findOne({
+    where: { userId, type, usedAt: null },
+    order: [['id', 'DESC']],
+  });
+}
+
+// Valida el código de un token: vigencia e intentos (C10, C12, C20).
+// Devuelve el token válido o lanza UnauthorizedError; agota los intentos.
+async function assertCodeValid(record, code, { maxAttempts }) {
+  const generic = new UnauthorizedError('El código no es válido');
+  if (!record || record.usedAt !== null) throw generic;
+  if (record.expiresAt <= new Date()) {
+    throw new UnauthorizedError('El código venció; pide uno nuevo');
+  }
+  if (record.attempts >= maxAttempts) {
+    throw new UnauthorizedError('Agotaste los intentos; pide un código nuevo');
+  }
+  if (!safeEqual(record.tokenHash, sha256(code))) {
+    record.attempts += 1;
+    await record.save();
+    if (record.attempts >= maxAttempts) {
+      throw new UnauthorizedError('Agotaste los intentos; pide un código nuevo');
+    }
+    throw generic;
+  }
+  return record;
+}
+
+// ---------- bloqueo por intentos (C14, C18) ----------
+
+function lockedRemainingMinutes(user) {
+  if (!user.lockedUntil || user.lockedUntil <= new Date()) return 0;
+  return Math.ceil((user.lockedUntil.getTime() - Date.now()) / 60000);
+}
+
+function assertNotLocked(user) {
+  const remaining = lockedRemainingMinutes(user);
+  if (remaining > 0) {
+    throw new AppError(
+      429,
+      'ACCOUNT_LOCKED',
+      `Cuenta bloqueada temporalmente; inténtalo de nuevo en ${remaining} min`,
+    );
+  }
+}
+
+async function recordFailedAttempt(user) {
+  user.failedLoginAttempts += 1;
+  if (user.failedLoginAttempts >= LOGIN_LOCK.MAX_ATTEMPTS) {
+    user.lockedUntil = new Date(Date.now() + LOGIN_LOCK.MINUTES * 60 * 1000);
+    user.failedLoginAttempts = 0; // la espera sustituye al contador
+  }
+  await user.save();
+  if (user.lockedUntil && user.lockedUntil > new Date()) {
+    assertNotLocked(user);
+  }
+}
+
+async function clearFailedAttempts(user) {
+  if (user.failedLoginAttempts !== 0 || user.lockedUntil !== null) {
+    user.failedLoginAttempts = 0;
+    user.lockedUntil = null;
+    await user.save();
+  }
+}
+
+// ---------- sesiones ----------
+
+async function createSession(user) {
+  const { token, jti, expiresAt } = signUserToken(user);
+  await Session.create({ userId: user.id, jti, expiresAt });
+  return { token, expiresAt };
+}
+
+export async function revokeAllSessions(userId) {
+  await Session.update({ revokedAt: new Date() }, { where: { userId, revokedAt: null } });
+}
+
+async function createUserBase({
+  role,
+  name,
+  email,
+  phone,
+  authProvider,
+  providerUserId,
+  password,
+}) {
+  const user = await User.create({
+    role,
+    name,
+    email: email ? normalizeEmail(email) : null,
+    phone: phone ?? null,
+    authProvider,
+    providerUserId: providerUserId ?? null,
+    passwordHash: password ? await bcrypt.hash(password, BCRYPT_ROUNDS) : null,
+    termsAcceptedAt: new Date(),
+  });
+  await Preference.create({ userId: user.id });
+  return user;
+}
+
+// ---------- registro (ACC-01, C10, C11) ----------
+
+export async function registerWithEmail({ name, email, password }) {
+  const normalized = normalizeEmail(email);
+  const existing = await User.findOne({ where: { email: normalized } });
+  if (existing) throw new ConflictError('Ya existe una cuenta con ese correo');
+
+  const user = await createUserBase({
+    role: 'PASSENGER',
+    name,
+    email: normalized,
+    authProvider: 'EMAIL',
+    password,
+  });
+  const { code } = await createCodeToken({
+    user,
+    type: 'EMAIL_VERIFICATION',
+    channel: 'EMAIL',
+    minutes: VERIFICATION_CODE.TTL_MINUTES,
+  });
+  await sendVerificationCodeEmail({ to: normalized, code, purpose: 'EMAIL_VERIFICATION' });
+  return { user };
+}
+
+export async function registerWithPhone({ name, phone, password }) {
+  const existing = await User.findOne({ where: { phone } });
+  if (existing) throw new ConflictError('Ya existe una cuenta con ese teléfono');
+
+  const user = await createUserBase({
+    role: 'PASSENGER',
+    name,
+    phone,
+    authProvider: 'PHONE',
+    password,
+  });
+  const { code } = await createCodeToken({
+    user,
+    type: 'PHONE_VERIFICATION',
+    channel: 'SMS',
+    minutes: VERIFICATION_CODE.TTL_MINUTES,
+  });
+  await sendSmsCode({ to: phone, code, purpose: 'PHONE_VERIFICATION' });
+  return { user };
+}
+
+export async function registerOrLoginWithGoogle({ idToken, verifyGoogleIdToken }) {
+  const profile = await verifyGoogleIdToken(idToken);
+  const existing = await User.findOne({ where: { email: profile.email } });
+  if (existing && existing.authProvider !== 'GOOGLE') {
+    throw new ConflictError(
+      'Ese correo ya tiene una cuenta registrada; inicia sesión con el método original',
+      { method: existing.authProvider },
+    );
+  }
+  if (existing) {
+    await clearFailedAttempts(existing);
+    const session = await createSession(existing);
+    return { user: toPublicUser(existing), ...session, isNew: false };
+  }
+  // Google verifica el correo: la cuenta queda verificada de inmediato.
+  const user = await User.create({
+    role: 'PASSENGER',
+    name: profile.name,
+    email: profile.email,
+    authProvider: 'GOOGLE',
+    providerUserId: profile.providerUserId,
+    passwordHash: null,
+    verifiedAt: new Date(),
+    termsAcceptedAt: new Date(),
+  });
+  await Preference.create({ userId: user.id });
+  const session = await createSession(user);
+  return { user: toPublicUser(user), ...session, isNew: true };
+}
+
+// ---------- verificación de la cuenta (C12) ----------
+
+export async function verifyAccount({ email, phone, code }) {
+  const user = email
+    ? await User.findOne({ where: { email: normalizeEmail(email) } })
+    : await User.findOne({ where: { phone } });
+  // Respuesta genérica: no revelamos si la cuenta existe (convención de seguridad).
+  const notFound = new UnauthorizedError('El código no es válido');
+  if (!user) throw notFound;
+  const type = email ? 'EMAIL_VERIFICATION' : 'PHONE_VERIFICATION';
+  const record = await findActiveToken(user.id, type);
+  await assertCodeValid(record, code, { maxAttempts: VERIFICATION_CODE.MAX_ATTEMPTS });
+  record.usedAt = new Date();
+  await record.save();
+  user.verifiedAt = new Date();
+  await user.save();
+  return { verified: true };
+}
+
+export async function resendCode({ email, phone }) {
+  const user = email
+    ? await User.findOne({ where: { email: normalizeEmail(email) } })
+    : await User.findOne({ where: { phone } });
+  if (!user) return { sent: false }; // genérico
+  if (user.verifiedAt) return { sent: false };
+  const type = email ? 'EMAIL_VERIFICATION' : 'PHONE_VERIFICATION';
+  const previous = await findActiveToken(user.id, type);
+  if (previous) {
+    const elapsed = (Date.now() - previous.createdAt.getTime()) / 1000;
+    if (elapsed < VERIFICATION_CODE.RESEND_SECONDS) {
+      const wait = Math.ceil(VERIFICATION_CODE.RESEND_SECONDS - elapsed);
+      throw new AppError(429, 'RESEND_TOO_SOON', `Espera ${wait} s antes de pedir otro código`);
+    }
+  }
+  const channel = email ? 'EMAIL' : 'SMS';
+  const { code } = await createCodeToken({
+    user,
+    type,
+    channel,
+    minutes: VERIFICATION_CODE.TTL_MINUTES,
+  });
+  if (email) await sendVerificationCodeEmail({ to: normalizeEmail(email), code, purpose: type });
+  else await sendSmsCode({ to: phone, code, purpose: type });
+  return { sent: true };
+}
+
+// ---------- inicio de sesión (ACC-02, C13, C14) ----------
+
+export async function login({ identifier, password }) {
+  const normalized = identifier.includes('@') ? normalizeEmail(identifier) : identifier.trim();
+  const user = await User.findOne({
+    where: identifier.includes('@') ? { email: normalized } : { phone: normalized },
+  });
+  if (!user) throw new UnauthorizedError(GENERIC_CREDENTIALS_MESSAGE);
+
+  assertNotLocked(user);
+  if (user.status !== 'ACTIVE') {
+    throw new AppError(
+      403,
+      'ACCOUNT_DISABLED',
+      'La cuenta está deshabilitada; contacta al administrador',
+    );
+  }
+  if (!user.passwordHash || !(await bcrypt.compare(password, user.passwordHash))) {
+    await recordFailedAttempt(user);
+    throw new UnauthorizedError(GENERIC_CREDENTIALS_MESSAGE);
+  }
+  if (!user.verifiedAt) {
+    throw new AppError(
+      403,
+      'ACCOUNT_NOT_VERIFIED',
+      'Tu cuenta no está verificada; revisa tu correo o teléfono para completar la verificación',
+    );
+  }
+  await clearFailedAttempts(user);
+
+  if (user.twoFactorEnabled) {
+    return { twoFactorRequired: true, pendingToken: signTwoFactorPendingToken(user) };
+  }
+  const session = await createSession(user);
+  return { user: toPublicUser(user), ...session };
+}
+
+export async function loginWithTwoFactor({ pendingToken, code }) {
+  const payload = verifyToken(pendingToken);
+  if (!payload || payload.purpose !== '2fa') {
+    throw new UnauthorizedError('La sesión de verificación venció; inicia sesión de nuevo');
+  }
+  const user = await User.findByPk(payload.sub);
+  if (!user || user.status !== 'ACTIVE') {
+    throw new UnauthorizedError('La cuenta no está disponible');
+  }
+  assertNotLocked(user);
+  if (!user.twoFactorSecret || !verifyTotp(decryptSecret(user.twoFactorSecret), code)) {
+    throw new UnauthorizedError('El código de verificación no es válido');
+  }
+  const session = await createSession(user);
+  return { user: toPublicUser(user), ...session };
+}
+
+export async function logout(session) {
+  session.revokedAt = new Date();
+  await session.save();
+  return { closed: true };
+}
+
+// ---------- recuperación y cambio de contraseña (ACC-04, C19, C20) ----------
+
+export async function requestPasswordReset({ email }) {
+  const user = await User.findOne({ where: { email: normalizeEmail(email) } });
+  // Respuesta genérica siempre (convención de seguridad).
+  if (!user || user.authProvider !== 'EMAIL' || !user.verifiedAt) {
+    return { sent: false };
+  }
+  const rawToken = randomBytes(32).toString('hex');
+  await deactivatePreviousTokens(user.id, 'PASSWORD_RESET');
+  await VerificationToken.create({
+    userId: user.id,
+    type: 'PASSWORD_RESET',
+    channel: 'EMAIL',
+    tokenHash: sha256(rawToken),
+    expiresAt: new Date(Date.now() + PASSWORD_RESET_LINK_MINUTES * 60 * 1000),
+  });
+  const url = `${env.PUBLIC_BASE_URL}/api/v1/auth/password/reset?token=${rawToken}`;
+  await sendPasswordResetEmail({ to: normalizeEmail(email), url });
+  return { sent: true };
+}
+
+export async function resetPasswordWithToken({ token, password }) {
+  const record = await VerificationToken.findOne({
+    where: { type: 'PASSWORD_RESET', tokenHash: sha256(token), usedAt: null },
+  });
+  const invalid = new UnauthorizedError('El enlace no es válido o venció');
+  if (!record) throw invalid;
+  if (record.expiresAt <= new Date()) throw invalid;
+  const user = await User.findByPk(record.userId);
+  if (!user) throw invalid;
+  record.usedAt = new Date(); // un solo uso (C19)
+  await record.save();
+  user.passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+  await user.save();
+  await revokeAllSessions(user.id); // al usarlo se revocan las sesiones (C19)
+  return { reset: true };
+}
+
+export async function requestPhoneRecovery({ phone }) {
+  const user = await User.findOne({ where: { phone } });
+  if (!user || user.authProvider !== 'PHONE' || !user.verifiedAt) {
+    return { sent: false };
+  }
+  const { code } = await createCodeToken({
+    user,
+    type: 'PASSWORD_RESET',
+    channel: 'SMS',
+    minutes: RECOVERY_SMS_CODE.TTL_MINUTES,
+  });
+  await sendSmsCode({ to: phone, code, purpose: 'PASSWORD_RESET' });
+  return { sent: true };
+}
+
+export async function confirmPhoneRecovery({ phone, code, password }) {
+  const user = await User.findOne({ where: { phone } });
+  const generic = new UnauthorizedError('El código no es válido');
+  if (!user) throw generic;
+  const record = await findActiveToken(user.id, 'PASSWORD_RESET');
+  await assertCodeValid(record, code, { maxAttempts: RECOVERY_SMS_CODE.MAX_ATTEMPTS });
+  record.usedAt = new Date();
+  await record.save();
+  user.passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+  await user.save();
+  await revokeAllSessions(user.id);
+  return { reset: true };
+}
+
+export async function changePassword(user, { currentPassword, password }) {
+  assertNotLocked(user);
+  if (!user.passwordHash || !(await bcrypt.compare(currentPassword, user.passwordHash))) {
+    await recordFailedAttempt(user); // C18: mismo contador que el ingreso
+    throw new UnauthorizedError('La contraseña actual no es correcta');
+  }
+  await clearFailedAttempts(user);
+  user.passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+  await user.save();
+  await revokeAllSessions(user.id); // C16: la sesión se revoca al cambiar la contraseña
+  return { changed: true };
+}
+
+// ---------- activación de cuenta de conductor (C07) ----------
+
+export async function activateDriver({ token, password }) {
+  const record = await VerificationToken.findOne({
+    where: { type: 'ACCOUNT_ACTIVATION', tokenHash: sha256(token), usedAt: null },
+  });
+  const invalid = new UnauthorizedError('El enlace de activación no es válido o venció');
+  if (!record) throw invalid;
+  if (record.expiresAt <= new Date()) throw invalid;
+  const user = await User.findByPk(record.userId);
+  if (!user || user.role !== 'DRIVER') throw invalid;
+  record.usedAt = new Date(); // un solo uso
+  await record.save();
+  user.passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+  if (!user.verifiedAt) user.verifiedAt = new Date(); // el enlace llegó a su correo
+  await user.save();
+  return { activated: true };
+}
+
+// Helper para la Fase 6 (admin): crea el enlace de activación de un conductor.
+export async function createDriverActivation({ user }) {
+  const rawToken = randomBytes(32).toString('hex');
+  await deactivatePreviousTokens(user.id, 'ACCOUNT_ACTIVATION');
+  await VerificationToken.create({
+    userId: user.id,
+    type: 'ACCOUNT_ACTIVATION',
+    channel: 'EMAIL',
+    tokenHash: sha256(rawToken),
+    expiresAt: new Date(Date.now() + ACTIVATION_LINK_HOURS * 60 * 60 * 1000),
+  });
+  const url = `${env.PUBLIC_BASE_URL}/api/v1/auth/activate?token=${rawToken}`;
+  await sendDriverActivationEmail({ to: user.email, url });
+  return { url };
+}
+
+// ---------- verificación en dos pasos (C13) ----------
+
+export async function enableTwoFactor(user) {
+  if (user.twoFactorEnabled)
+    throw new ConflictError('La verificación en dos pasos ya está activada');
+  const secret = generateTotpSecret();
+  user.twoFactorSecret = encryptSecret(secret);
+  await user.save();
+  return { secret, keyUri: totpKeyUri({ email: user.email ?? user.phone, secret }) };
+}
+
+export async function confirmTwoFactor(user, { code }) {
+  if (user.twoFactorEnabled)
+    throw new ConflictError('La verificación en dos pasos ya está activada');
+  if (!user.twoFactorSecret) {
+    throw new ConflictError('Primero solicita habilitar la verificación en dos pasos');
+  }
+  if (!verifyTotp(decryptSecret(user.twoFactorSecret), code)) {
+    throw new UnauthorizedError('El código del autenticador no es válido');
+  }
+  user.twoFactorEnabled = true;
+  await user.save();
+  return { enabled: true };
+}
+
+export async function disableTwoFactor(user, { code }) {
+  if (!user.twoFactorEnabled) {
+    throw new ConflictError('La verificación en dos pasos no está activada');
+  }
+  if (!user.twoFactorSecret || !verifyTotp(decryptSecret(user.twoFactorSecret), code)) {
+    throw new UnauthorizedError('El código del autenticador no es válido');
+  }
+  user.twoFactorEnabled = false;
+  user.twoFactorSecret = null;
+  await user.save();
+  return { disabled: true };
+}

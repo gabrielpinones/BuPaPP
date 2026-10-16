@@ -1,6 +1,7 @@
 import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
+import path from 'node:path';
 import swaggerUi from 'swagger-ui-express';
 import { env } from './config/env.js';
 import { openapiDocument } from './docs/openapi.js';
@@ -8,6 +9,7 @@ import { requestId } from './middlewares/requestId.js';
 import { requestLogger } from './middlewares/requestLogger.js';
 import { notFound } from './middlewares/notFound.js';
 import { errorHandler } from './middlewares/errorHandler.js';
+import { accRouter } from './modules/acc/index.js';
 
 export function createApp() {
   const app = express();
@@ -40,8 +42,12 @@ export function createApp() {
     swaggerUi.setup(openapiDocument, { customSiteTitle: 'VoyBus API · Documentación' }),
   );
 
-  // Los routers de los módulos (acc, red, via, veh, adm, ntf) se montan aquí
-  // bajo /api/v1 y /api/v1/admin en sus respectivas fases.
+  // Fotos de perfil reprocesadas (C22) servidas como estáticas.
+  app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')));
+
+  // Routers de los módulos (acc en la Fase 2; red, via, veh, adm y ntf
+  // se montan aquí en sus respectivas fases).
+  app.use('/api/v1', accRouter());
 
   app.use(notFound);
   app.use(errorHandler);
