@@ -35,7 +35,7 @@ Correo en desarrollo (opcional, requiere Docker): `docker compose up -d` levanta
 ```
 src/
 ├── config/        env.js (zod, falla rápido) · constants.js · logger.js (winston)
-├── db/            connection.js · migrator.js (umzug) · models/ · migrations/ · seeders/
+├── db/            connection.js · migrator.js (umzug) · enums.js · models/ (25) · migrations/ · seeders/
 ├── middlewares/   requestId · requestLogger · validate (zod) · notFound · errorHandler
 ├── modules/       acc · red · via · veh · adm · ntf (placeholders hasta su fase)
 ├── shared/        errors.js · pagination.js · force.js · time.js (Luxon) · password.js
@@ -46,7 +46,7 @@ src/
 ├── app.js         aplicación Express (sin listen, para las pruebas)
 └── server.js      servidor HTTP + Socket.IO + apagado ordenado
 scripts/           migrate.js · seed.js · simulate.js
-tests/             suite Vitest (45 pruebas)
+tests/             suite Vitest (70 pruebas)
 uploads/           fotos de perfil e incidencias (fases 2 y 6)
 data/              archivo SQLite (ignorado por git, se crea solo)
 ```
@@ -114,6 +114,8 @@ El resto de los parámetros vive en `src/config/constants.js`:
 - **PostgreSQL en producción** cambiando solo `DB_DIALECT=postgres` + `DATABASE_URL`; el código no depende del dialecto (RNF-08, RNF-15).
 - **Migraciones con umzug** (no sequelize-cli): sequelize-cli asume CommonJS y choca con `"type": "module"`; umzug corre módulos ES de forma nativa y da up/down programático para scripts y pruebas.
 - `npm run seed` es idempotente: si la migración se deshizo y rehízo, restaura la fila por defecto de `operation_settings` aunque el seeder ya figure como ejecutado.
+- **Modelo de datos (Fase 1)**: las 25 tablas del diagrama 7 en 6 migraciones por bloques (cuentas, red, operación, vínculo, avisos); enumeraciones compartidas en `src/db/enums.js`. Únicos simples y compuestos, CHECK (propietario único, day_of_week 0–6) e índices únicos parciales (vinculación activa, solicitud abierta, dedup) creados en las migraciones.
+- Ojo al escribir migraciones nuevas: en SQLite, agregar un CHECK con `addConstraint` reconstruye la tabla y **destruye los índices creados antes**; por eso en estas migraciones el CHECK siempre va primero y los índices después.
 
 ## Seguridad
 
@@ -139,15 +141,22 @@ Resoluciones del CEO (13-10-2026) que rigen el backend:
 | C68      | Recorridos de ida y vuelta, sin circulares: `UNIQUE (line_id, direction)`, 2 a 50 paraderos sin repetir.                                                                                        |
 | C79      | La ubicación del conductor se guarda solo con un viaje en curso.                                                                                                                                |
 
-### Propuestas del equipo implementadas en esta fase
+### Propuestas del equipo implementadas
 
-El ayudante pidió documentarlas. Las que la Fase 0 materializa (como constantes o valores por defecto; ninguna fue revisada una por una por el CEO):
+El ayudante pidió documentarlas, fase a fase. Ninguna fue revisada una por una por el CEO.
+
+**Fase 0 — bases** (constantes y valores por defecto):
 
 - C04 — ubicación atrasada 30 s / perdida 120 s (`operation_settings`).
 - C49 — distancia mínima para pedir parada 150 m (`operation_settings`).
 - C51 — radio de paso por paradero 40 m y descarte de lecturas peores que 50 m (`operation_settings` + `constants.js`).
 - C74 — tolerancia global de 5 min (`operation_settings`).
 - C05 — envío de GPS cada 5 s o 10 m · C06 — invitado 24 h · C07 — activación 72 h · C10/C12 — código de 6 dígitos/15 min/60 s/5 intentos · C13 — TOTP 6/30 s/1 paso · C14/C18 — bloqueo 5 intentos/15 min · C15 — sesión 7 días · C19 — recuperación 30 min · C20 — SMS de recuperación 10 min · C22 — foto de perfil 2 MB/512 px · C23 — alias 1–15 · C32 — 20 por página · C43 — ocultar a los 10 min · C53 — inicio anticipado 30/15 min · C55 — cierre automático 15 min · C61 — foto de incidencia 5 MB/1600 px · C63 — justificación 24 h · C64 — turno no realizado 1 h · C78 — desvío 100 m/60 s · C82 — retención 90 días · C83 — recordatorio 30 min · C84 — episodio nuevo tras 60 s (todas en `constants.js`).
+
+**Fase 1 — modelo de datos** (enumeraciones marcadas con \* en la sección 5 de los diagramas):
+
+- `Platform` (ANDROID · IOS), `GeometryStatus` (PENDING · READY · FAILED), `TripEndReason` (TERMINAL_REACHED · EARLY_FINISH · VEHICLE_OUT_OF_SERVICE · AUTO_CLOSED), `TripCancelReason` (ADMIN · NOT_PERFORMED · FORCED_DEACTIVATION) y `TRIP_CANCELLED` en `LinkEndReason`, implementados en `src/db/enums.js`.
+- `notifications.related_type` validado con la lista cerrada `trip · line · shift · vehicle · incident` (los cinco orígenes del diagrama).
 
 ## Supuestos
 
@@ -159,6 +168,10 @@ Decisiones que no están en los documentos (opción conservadora; se pueden ajus
 - Documentación OpenAPI como objeto estático en `src/docs/openapi.js` (sin swagger-jsdoc): mismo resultado, sin generación por comentarios.
 - `vitest` fijado en ^4: npm 10.8.2 (la versión del entorno) falla resolviendo las dependencias pares de vitest 5 (`edgesOut` de arborist).
 - `ADMIN_SEED_EMAIL` de `.env.example` es un marcador; el correo real del CEO va solo en el `.env` local (el seeder lo usa en la Fase 3).
+- Fase 1 — `vehicle_status_changes.reason` es opcional a nivel de datos: la obligatoriedad y el mínimo de 10 caracteres (C58) se validarán en la API según el rol (C59), para no forzar textos inventados en acciones del admin.
+- Fase 1 — `linkages.end_reason` y `stop_requests.close_reason` quedan en null hasta que se cierran; `notifications.dedup_key` y `stop_requests.idempotency_key` son únicos pero opcionales (en SQL los nulos no colisionan, así que los avisos sin dedup y las solicitudes sin clave pueden repetirse).
+- Fase 1 — `users.status` arranca en ACTIVE; la verificación de correo/teléfono va aparte en `verified_at` (null = sin verificar).
+- Fase 1 — todas las claves foráneas usan `ON DELETE RESTRICT`, porque nada se borra físicamente (diagrama 7); las tablas de favoritos se crean en la migración de red (003) porque referencian `lines` y `stops`: las migraciones siguen el orden topológico de las claves foráneas, no el de los módulos del código.
 
 ## Dudas abiertas
 
