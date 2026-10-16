@@ -1,0 +1,888 @@
+import { beforeAll, afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import request from 'supertest';
+import sharp from 'sharp';
+import { createHash } from 'node:crypto';
+
+// Correo y SMS se capturan en memoria; Google se simula. El código nunca
+// viaja en la respuesta HTTP: los tests lo leen de las llamadas capturadas
+// o de la base (caso del hash).
+const sentEmails = [];
+const sentSms = [];
+vi.mock('../src/shared/mailer.js', () => ({
+  sendVerificationCodeEmail: vi.fn(async (mail) => {
+    sentEmails.push({ kind: 'verification', ...mail });
+    return true;
+  }),
+  sendPasswordResetEmail: vi.fn(async (mail) => {
+    sentEmails.push({ kind: 'passwordReset', ...mail });
+    return true;
+  }),
+  sendDriverActivationEmail: vi.fn(async (mail) => {
+    sentEmails.push({ kind: 'activation', ...mail });
+    return true;
+  }),
+  sendMail: vi.fn(async (mail) => {
+    sentEmails.push({ kind: 'raw', ...mail });
+    return true;
+  }),
+}));
+vi.mock('../src/shared/sms.js', () => ({
+  sendSmsCode: vi.fn(async (sms) => {
+    sentSms.push(sms);
+    return true;
+  }),
+}));
+vi.mock('../src/modules/acc/google.js', () => ({
+  verifyGoogleIdToken: vi.fn(async (idToken) => {
+    if (idToken === 'id-token-de-google-en-conflicto') {
+      return { email: 'maria@correo.cl', name: 'María', providerUserId: 'sub-conflicto' };
+    }
+    return { email: 'google.user@gmail.com', name: 'Usuario Google', providerUserId: 'sub-123' };
+  }),
+}));
+
+import { sequelize, applySqlitePragmas } from '../src/db/connection.js';
+import { createMigrator } from '../src/db/migrator.js';
+import { createApp } from '../src/app.js';
+import { clearRateLimits } from '../src/shared/rateLimit.js';
+import {
+  User,
+  Driver,
+  Line,
+  Route,
+  Stop,
+  Vehicle,
+  Shift,
+  Trip,
+  Linkage,
+  StopRequest,
+} from '../src/db/models/index.js';
+import { createDriverActivation } from '../src/modules/acc/auth.service.js';
+
+const app = createApp();
+const agent = () => request(app);
+const sha256 = (value) => createHash('sha256').update(value).digest('hex');
+
+const PASSWORD = 'Clave#Segura9';
+const now = () => new Date();
+const future = () => new Date(Date.now() + 6 * 60 * 60 * 1000);
+
+const lastVerificationCode = () => {
+  const mail = [...sentEmails].reverse().find((m) => m.kind === 'verification');
+  return mail?.code;
+};
+
+let admin;
+
+beforeAll(async () => {
+  await applySqlitePragmas(sequelize);
+  await createMigrator(sequelize).up();
+
+  admin = await User.create({
+    role: 'ADMIN',
+    name: 'Admin',
+    email: 'admin@test.cl',
+    authProvider: 'EMAIL',
+    passwordHash: 'hash',
+    termsAcceptedAt: now(),
+  });
+});
+
+beforeEach(() => {
+  clearRateLimits();
+});
+
+afterAll(async () => {
+  await sequelize.close();
+});
+
+// Registra una cuenta de correo y la verifica de una vez.
+async function registerVerified(email, { name = 'Pasajera', password = PASSWORD } = {}) {
+  await agent()
+    .post('/api/v1/auth/register')
+    .send({ name, email, password, confirmPassword: password, termsAccepted: true })
+    .expect(201);
+  const code = lastVerificationCode();
+  expect(code).toMatch(/^\d{6}$/);
+  await agent().post('/api/v1/auth/verify').send({ email, code }).expect(200);
+  return { email, password };
+}
+
+async function login(email, password = PASSWORD) {
+  const response = await agent().post('/api/v1/auth/login').send({ identifier: email, password });
+  return response;
+}
+
+describe('registro y verificación (ACC-01, C10, C12)', () => {
+  it('registra con correo, envía el código y verifica la cuenta', async () => {
+    const response = await agent()
+      .post('/api/v1/auth/register')
+      .send({
+        name: 'María Pérez',
+        email: 'maria@correo.cl',
+        password: PASSWORD,
+        confirmPassword: PASSWORD,
+        termsAccepted: true,
+      })
+      .expect(201);
+    expect(response.body.registered).toBe(true);
+
+    const user = await User.findOne({ where: { email: 'maria@correo.cl' } });
+    expect(user.role).toBe('PASSENGER');
+    expect(user.authProvider).toBe('EMAIL');
+    expect(user.verifiedAt).toBeNull();
+    expect(lastVerificationCode()).toMatch(/^\d{6}$/);
+
+    await agent()
+      .post('/api/v1/auth/verify')
+      .send({ email: 'maria@correo.cl', code: '000000' })
+      .expect(401);
+    const code = lastVerificationCode();
+    await agent().post('/api/v1/auth/verify').send({ email: 'maria@correo.cl', code }).expect(200);
+    await user.reload();
+    expect(user.verifiedAt).not.toBeNull();
+  });
+
+  it('rechaza contraseñas débiles con los requisitos que faltan (C21)', async () => {
+    const response = await agent()
+      .post('/api/v1/auth/register')
+      .send({
+        name: 'Débil',
+        email: 'debil@correo.cl',
+        password: 'corta',
+        confirmPassword: 'corta',
+        termsAccepted: true,
+      })
+      .expect(400);
+    expect(response.body.error.details.length).toBeGreaterThan(0);
+  });
+
+  it('rechaza correos duplicados y exige aceptar los términos', async () => {
+    await agent()
+      .post('/api/v1/auth/register')
+      .send({
+        name: 'Copia',
+        email: 'maria@correo.cl',
+        password: PASSWORD,
+        confirmPassword: PASSWORD,
+        termsAccepted: true,
+      })
+      .expect(409);
+    await agent()
+      .post('/api/v1/auth/register')
+      .send({
+        name: 'Sin términos',
+        email: 'terminos@correo.cl',
+        password: PASSWORD,
+        confirmPassword: PASSWORD,
+        termsAccepted: false,
+      })
+      .expect(400);
+  });
+
+  it('permite reenviar el código tras el período de espera', async () => {
+    await agent()
+      .post('/api/v1/auth/register')
+      .send({
+        name: 'Reenvío',
+        email: 'reenvio@correo.cl',
+        password: PASSWORD,
+        confirmPassword: PASSWORD,
+        termsAccepted: true,
+      })
+      .expect(201);
+
+    // Reenvío inmediato: todavía dentro de los 60 s.
+    const tooSoon = await agent()
+      .post('/api/v1/auth/resend-code')
+      .send({ email: 'reenvio@correo.cl' });
+    expect(tooSoon.status).toBe(429);
+    expect(tooSoon.body.error.code).toBe('RESEND_TOO_SOON');
+
+    // Simula que el código anterior se creó hace 2 minutos.
+    const user = await User.findOne({ where: { email: 'reenvio@correo.cl' } });
+    await sequelize.query(
+      "UPDATE verification_tokens SET created_at = datetime('now', '-2 minutes') WHERE user_id = ? AND used_at IS NULL",
+      { replacements: [user.id] },
+    );
+    await agent().post('/api/v1/auth/resend-code').send({ email: 'reenvio@correo.cl' }).expect(200);
+
+    // El código nuevo sirve y el anterior queda invalidado.
+    const freshCode = lastVerificationCode();
+    const userTokens = await sequelize.query(
+      "SELECT token_hash, used_at IS NULL AS activo FROM verification_tokens WHERE user_id = ? AND type = 'EMAIL_VERIFICATION' ORDER BY id DESC LIMIT 1",
+      { replacements: [user.id] },
+    );
+    expect(sha256(freshCode)).toBe(userTokens[0][0].token_hash);
+    expect(userTokens[0][0].activo).toBe(1);
+  });
+
+  it('registra con teléfono y valida el código SMS (C10)', async () => {
+    await agent()
+      .post('/api/v1/auth/register/phone')
+      .send({
+        name: 'Teléfono',
+        phone: '+56912345678',
+        password: PASSWORD,
+        confirmPassword: PASSWORD,
+        termsAccepted: true,
+      })
+      .expect(201);
+    const sms = sentSms.at(-1);
+    expect(sms.to).toBe('+56912345678');
+    await agent()
+      .post('/api/v1/auth/verify')
+      .send({ phone: '+56912345678', code: sms.code })
+      .expect(200);
+    const loginResponse = await login('+56912345678');
+    expect(loginResponse.status).toBe(200);
+    expect(loginResponse.body.token).toBeTruthy();
+  });
+
+  it('agota los intentos del código tras 5 errores', async () => {
+    await agent()
+      .post('/api/v1/auth/register')
+      .send({
+        name: 'Intentos',
+        email: 'intentos@correo.cl',
+        password: PASSWORD,
+        confirmPassword: PASSWORD,
+        termsAccepted: true,
+      })
+      .expect(201);
+    for (let i = 0; i < 5; i += 1) {
+      await agent()
+        .post('/api/v1/auth/verify')
+        .send({ email: 'intentos@correo.cl', code: '111111' })
+        .expect(401);
+    }
+    const code = lastVerificationCode();
+    await agent()
+      .post('/api/v1/auth/verify')
+      .send({ email: 'intentos@correo.cl', code })
+      .expect(401); // agotado aunque el código sea el correcto
+  });
+});
+
+describe('inicio y cierre de sesión (ACC-02, ACC-03, C14, C15, C16)', () => {
+  let token;
+
+  it('responde genérico con credenciales incorrectas', async () => {
+    await registerVerified('login@correo.cl');
+    const wrong = await login('login@correo.cl', 'Otra#Clave99');
+    const unknown = await login('nadie@correo.cl');
+    expect(wrong.status).toBe(401);
+    expect(unknown.status).toBe(401);
+    expect(wrong.body.error.message).toBe(unknown.body.error.message);
+  });
+
+  it('bloquea la cuenta tras 5 intentos fallidos y la libera al vencer la espera', async () => {
+    for (let i = 0; i < 5; i += 1) {
+      await login('login@correo.cl', 'Otra#Clave99');
+    }
+    const blocked = await login('login@correo.cl', PASSWORD);
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.error.code).toBe('ACCOUNT_LOCKED');
+
+    // Adelanta el reloj del bloqueo.
+    const user = await User.findOne({ where: { email: 'login@correo.cl' } });
+    user.lockedUntil = new Date(Date.now() - 1000);
+    await user.save();
+    const ok = await login('login@correo.cl');
+    expect(ok.status).toBe(200);
+  });
+
+  it('exige verificación antes de entrar y rechaza cuentas deshabilitadas', async () => {
+    await agent()
+      .post('/api/v1/auth/register')
+      .send({
+        name: 'Sin verificar',
+        email: 'sinverificar@correo.cl',
+        password: PASSWORD,
+        confirmPassword: PASSWORD,
+        termsAccepted: true,
+      })
+      .expect(201);
+    const unverified = await login('sinverificar@correo.cl');
+    expect(unverified.status).toBe(403);
+    expect(unverified.body.error.code).toBe('ACCOUNT_NOT_VERIFIED');
+
+    await registerVerified('deshabilitada@correo.cl');
+    const user = await User.findOne({ where: { email: 'deshabilitada@correo.cl' } });
+    user.status = 'DISABLED';
+    await user.save();
+    const disabled = await login('deshabilitada@correo.cl');
+    expect(disabled.status).toBe(403);
+    expect(disabled.body.error.code).toBe('ACCOUNT_DISABLED');
+  });
+
+  it('crea la sesión, la valida y la revoca al cerrar sesión', async () => {
+    const response = await login('login@correo.cl');
+    expect(response.status).toBe(200);
+    token = response.body.token;
+    expect(response.body.user.email).toBe('login@correo.cl');
+
+    const me = await agent().get('/api/v1/me').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(me.body.role).toBe('PASSENGER');
+
+    await agent().post('/api/v1/auth/logout').set('Authorization', `Bearer ${token}`).expect(200);
+    await agent().get('/api/v1/me').set('Authorization', `Bearer ${token}`).expect(401);
+  });
+});
+
+describe('acceso con Google (C11)', () => {
+  it('crea la cuenta la primera vez y entra directo después', async () => {
+    const first = await agent()
+      .post('/api/v1/auth/google')
+      .send({ idToken: 'id-token-de-google-prueba-valido' })
+      .expect(201);
+    expect(first.body.isNew).toBe(true);
+    expect(first.body.user.authProvider).toBe('GOOGLE');
+    const second = await agent()
+      .post('/api/v1/auth/google')
+      .send({ idToken: 'id-token-de-google-prueba-valido' })
+      .expect(200);
+    expect(second.body.isNew).toBe(false);
+    expect(second.body.token).toBeTruthy();
+  });
+
+  it('rechaza si el correo ya existe con otro método e indica cuál', async () => {
+    const response = await agent()
+      .post('/api/v1/auth/google')
+      .send({ idToken: 'id-token-de-google-en-conflicto' })
+      .expect(409);
+    expect(response.body.error.details.method).toBe('EMAIL');
+  });
+});
+
+describe('verificación en dos pasos (C13)', () => {
+  let secret;
+  let token2fa;
+
+  it('habilita 2FA con confirmación por código del autenticador', async () => {
+    await registerVerified('dosfactores@correo.cl');
+    const loginResponse = await login('dosfactores@correo.cl');
+    token2fa = loginResponse.body.token;
+
+    const enable = await agent()
+      .post('/api/v1/auth/2fa/enable')
+      .set('Authorization', `Bearer ${token2fa}`)
+      .expect(200);
+    secret = enable.body.secret;
+    expect(secret).toBeTruthy();
+    expect(enable.body.keyUri).toContain('otpauth://totp/VoyBus');
+
+    await agent()
+      .post('/api/v1/auth/2fa/confirm')
+      .set('Authorization', `Bearer ${token2fa}`)
+      .send({ code: '000000' })
+      .expect(401);
+
+    const { generateSync } = await import('otplib');
+    const code = generateSync({ secret, digits: 6, period: 30 });
+    await agent()
+      .post('/api/v1/auth/2fa/confirm')
+      .set('Authorization', `Bearer ${token2fa}`)
+      .send({ code })
+      .expect(200);
+  });
+
+  it('exige el código 2FA al iniciar sesión', async () => {
+    const pending = await login('dosfactores@correo.cl');
+    expect(pending.status).toBe(200);
+    expect(pending.body.twoFactorRequired).toBe(true);
+    expect(pending.body.pendingToken).toBeTruthy();
+
+    await agent()
+      .post('/api/v1/auth/2fa')
+      .send({ pendingToken: pending.body.pendingToken, code: '000000' })
+      .expect(401);
+
+    const { generateSync } = await import('otplib');
+    const code = generateSync({ secret, digits: 6, period: 30 });
+    const confirmed = await agent()
+      .post('/api/v1/auth/2fa')
+      .send({ pendingToken: pending.body.pendingToken, code })
+      .expect(200);
+    expect(confirmed.body.token).toBeTruthy();
+
+    await agent()
+      .get('/api/v1/me')
+      .set('Authorization', `Bearer ${confirmed.body.token}`)
+      .expect(200);
+  });
+
+  it('se desactiva con un código válido', async () => {
+    const { generateSync } = await import('otplib');
+    const code = generateSync({ secret, digits: 6, period: 30 });
+    await agent()
+      .post('/api/v1/auth/2fa/disable')
+      .set('Authorization', `Bearer ${token2fa}`)
+      .send({ code })
+      .expect(200);
+    const direct = await login('dosfactores@correo.cl');
+    expect(direct.body.token).toBeTruthy();
+    expect(direct.body.twoFactorRequired).toBeUndefined();
+  });
+});
+
+describe('recuperación y cambio de contraseña (ACC-04, C18, C19, C20)', () => {
+  it('envía enlace de recuperación de un solo uso y revoca las sesiones', async () => {
+    await registerVerified('recupera@correo.cl');
+    const loginResponse = await login('recupera@correo.cl');
+    const oldToken = loginResponse.body.token;
+
+    // Correo desconocido: misma respuesta genérica y sin correo enviado.
+    const before = sentEmails.length;
+    const generic = await agent()
+      .post('/api/v1/auth/password/forgot')
+      .send({ email: 'inexistente@correo.cl' })
+      .expect(200);
+    expect(generic.body.message).toBeTruthy();
+    expect(sentEmails.length).toBe(before);
+
+    await agent()
+      .post('/api/v1/auth/password/forgot')
+      .send({ email: 'recupera@correo.cl' })
+      .expect(200);
+    const mail = sentEmails.at(-1);
+    expect(mail.kind).toBe('passwordReset');
+    const tokenFromUrl = new URL(mail.url).searchParams.get('token');
+
+    const nueva = 'Nueva#Clave77';
+    await agent()
+      .post('/api/v1/auth/password/reset')
+      .send({ token: tokenFromUrl, password: nueva, confirmPassword: nueva })
+      .expect(200);
+
+    // Un solo uso.
+    await agent()
+      .post('/api/v1/auth/password/reset')
+      .send({ token: tokenFromUrl, password: nueva, confirmPassword: nueva })
+      .expect(401);
+    // Las sesiones quedaron revocadas (C19).
+    await agent().get('/api/v1/me').set('Authorization', `Bearer ${oldToken}`).expect(401);
+    await login('recupera@correo.cl', nueva).then((r) => expect(r.status).toBe(200));
+  });
+
+  it('recupera cuentas de teléfono con código SMS', async () => {
+    await agent()
+      .post('/api/v1/auth/register/phone')
+      .send({
+        name: 'Recupera SMS',
+        phone: '+56987654321',
+        password: PASSWORD,
+        confirmPassword: PASSWORD,
+        termsAccepted: true,
+      })
+      .expect(201);
+    const smsCode = sentSms.at(-1).code;
+    await agent()
+      .post('/api/v1/auth/verify')
+      .send({ phone: '+56987654321', code: smsCode })
+      .expect(200);
+
+    await agent().post('/api/v1/auth/recovery/phone').send({ phone: '+56987654321' }).expect(200);
+    const recovery = sentSms.at(-1);
+    expect(recovery.purpose).toBe('PASSWORD_RESET');
+    const nueva = 'Sms#Clave123';
+    await agent()
+      .post('/api/v1/auth/recovery/phone/confirm')
+      .send({ phone: '+56987654321', code: recovery.code, password: nueva, confirmPassword: nueva })
+      .expect(200);
+    await login('+56987654321', nueva).then((r) => expect(r.status).toBe(200));
+  });
+
+  it('cambia la contraseña solo con la actual y revoca las sesiones', async () => {
+    await registerVerified('cambia@correo.cl');
+    const loginResponse = await login('cambia@correo.cl');
+    const token = loginResponse.body.token;
+
+    await agent()
+      .post('/api/v1/auth/password/change')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        currentPassword: 'Mala#Clave123',
+        password: 'Cambio#Clave1',
+        confirmPassword: 'Cambio#Clave1',
+      })
+      .expect(401);
+
+    const user = await User.findOne({ where: { email: 'cambia@correo.cl' } });
+    expect(user.failedLoginAttempts).toBe(1); // C18: mismo contador
+
+    await agent()
+      .post('/api/v1/auth/password/change')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        currentPassword: PASSWORD,
+        password: 'Cambio#Clave1',
+        confirmPassword: 'Cambio#Clave1',
+      })
+      .expect(200);
+    await agent().get('/api/v1/me').set('Authorization', `Bearer ${token}`).expect(401);
+    await login('cambia@correo.cl', 'Cambio#Clave1').then((r) => expect(r.status).toBe(200));
+  });
+});
+
+describe('activación de cuenta de conductor (C07)', () => {
+  it('fija la contraseña con el enlace de 72 h, de un solo uso', async () => {
+    const driverUser = await User.create({
+      role: 'DRIVER',
+      name: 'Conductora',
+      email: 'conductora@voybus.cl',
+      authProvider: 'EMAIL',
+      passwordHash: null,
+      termsAcceptedAt: now(),
+    });
+    await Driver.create({ userId: driverUser.id, rut: '11111111-1' });
+    await createDriverActivation({ user: driverUser });
+    const mail = sentEmails.at(-1);
+    expect(mail.kind).toBe('activation');
+    const rawToken = new URL(mail.url).searchParams.get('token');
+
+    const clave = 'Conductor#123';
+    await agent()
+      .post('/api/v1/auth/activate')
+      .send({ token: rawToken, password: clave, confirmPassword: clave })
+      .expect(200);
+
+    // Segundo uso: rechazado.
+    await agent()
+      .post('/api/v1/auth/activate')
+      .send({ token: rawToken, password: clave, confirmPassword: clave })
+      .expect(401);
+
+    const response = await login('conductora@voybus.cl', clave);
+    expect(response.status).toBe(200);
+    expect(response.body.user.role).toBe('DRIVER');
+  });
+});
+
+describe('perfil (ACC-05, C22, C23)', () => {
+  let token;
+  const email = 'perfil@correo.cl';
+
+  beforeAll(async () => {
+    await registerVerified(email);
+    token = (await login(email)).body.token;
+  });
+
+  it('actualiza nombre y alias con normalización única', async () => {
+    await agent()
+      .patch('/api/v1/me')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Nombre malo 123' })
+      .expect(400);
+
+    const updated = await agent()
+      .patch('/api/v1/me')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'María José', alias: 'mariaj' })
+      .expect(200);
+    expect(updated.body.alias).toBe('mariaj');
+
+    // El alias es único sin distinguir mayúsculas (C23).
+    const other = await registerVerified('otra@correo.cl');
+    const otherToken = (await login(other.email)).body.token;
+    const conflict = await agent()
+      .patch('/api/v1/me')
+      .set('Authorization', `Bearer ${otherToken}`)
+      .send({ alias: 'MARIAJ' })
+      .expect(409);
+    expect(conflict.body.error.details.alias).toBe('MARIAJ');
+  });
+
+  it('sube una foto real, la reescala a 512×512 y la sirve; quitarla vuelve a la predeterminada', async () => {
+    const fake = await agent()
+      .post('/api/v1/me/photo')
+      .set('Authorization', `Bearer ${token}`)
+      .attach('photo', Buffer.from('no es una imagen'), 'foto.png')
+      .expect(400);
+    expect(fake.body.error.message).toMatch(/imagen/);
+
+    const big = await sharp({
+      create: { width: 1200, height: 800, channels: 3, background: { r: 30, g: 120, b: 60 } },
+    })
+      .png()
+      .toBuffer();
+    const uploaded = await agent()
+      .post('/api/v1/me/photo')
+      .set('Authorization', `Bearer ${token}`)
+      .attach('photo', big, 'perfil.png')
+      .expect(200);
+    expect(uploaded.body.photoUrl).toMatch(/^\/uploads\/profiles\/\d+\.jpg$/);
+
+    const served = await agent().get(uploaded.body.photoUrl).expect(200);
+    const resized = await sharp(served.body).metadata();
+    expect(resized.width).toBe(512);
+    expect(resized.height).toBe(512);
+
+    const removed = await agent()
+      .delete('/api/v1/me/photo')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(removed.body.photoUrl).toBeNull();
+  });
+});
+
+describe('correo y preferencias (ACC-06, C24, C27, C29)', () => {
+  let token;
+
+  beforeAll(async () => {
+    await registerVerified('preferencias@correo.cl');
+    token = (await login('preferencias@correo.cl')).body.token;
+  });
+
+  it('cambia el correo solo tras verificar el nuevo (C24)', async () => {
+    await agent()
+      .put('/api/v1/me/email')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ newEmail: 'nuevo@correo.cl', password: 'Mala#Clave123' })
+      .expect(401);
+
+    await agent()
+      .put('/api/v1/me/email')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ newEmail: 'nuevo@correo.cl', password: PASSWORD })
+      .expect(200);
+
+    // El código llega al correo NUEVO.
+    const mail = sentEmails.at(-1);
+    expect(mail.to).toBe('nuevo@correo.cl');
+
+    await agent()
+      .post('/api/v1/me/email/verify')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ code: '999999' })
+      .expect(401);
+    await agent()
+      .post('/api/v1/me/email/verify')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ code: mail.code })
+      .expect(200);
+
+    const me = await agent().get('/api/v1/me').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(me.body.email).toBe('nuevo@correo.cl');
+  });
+
+  it('guarda el tema y los avisos por tipo', async () => {
+    await agent()
+      .put('/api/v1/me/preferences')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ theme: 'NEON' })
+      .expect(400);
+    await agent()
+      .put('/api/v1/me/preferences')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ theme: 'DARK', notificationsByType: { TRIP_CANCELLED: true } })
+      .expect(200);
+    const preferences = await agent()
+      .get('/api/v1/me/preferences')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(preferences.body.theme).toBe('DARK');
+    expect(preferences.body.notificationsByType.TRIP_CANCELLED).toBe(true);
+    expect(preferences.body.language).toBe('es'); // C28
+  });
+});
+
+describe('favoritos e historial (ACC-05, ACC-07, C25, C31, C32)', () => {
+  let token;
+  let line;
+  let stop;
+  let stop2;
+
+  beforeAll(async () => {
+    await registerVerified('historial@correo.cl');
+    token = (await login('historial@correo.cl')).body.token;
+
+    line = await Line.create({
+      code: 'H1',
+      name: 'Línea Historial',
+      color: '#00FF00',
+      searchText: 'h1',
+    });
+    const route = await Route.create({ lineId: line.id, direction: 'OUTBOUND' });
+    stop = await Stop.create({
+      code: 'HP1',
+      name: 'Paradero Historial 1',
+      latitude: -33.0,
+      longitude: -70.6,
+      searchText: 'hp1',
+    });
+    stop2 = await Stop.create({
+      code: 'HP2',
+      name: 'Paradero Historial 2',
+      latitude: -33.01,
+      longitude: -70.61,
+      searchText: 'hp2',
+    });
+    const vehicle = await Vehicle.create({
+      identifier: 'HV1',
+      licensePlate: 'HH11BB',
+      linkCode: 'HLINK1',
+      capacity: 20,
+    });
+    const driverUser = await User.create({
+      role: 'DRIVER',
+      name: 'Conductora H',
+      email: 'driver-h@test.cl',
+      authProvider: 'EMAIL',
+      passwordHash: 'x',
+      termsAcceptedAt: now(),
+    });
+    await Driver.create({ userId: driverUser.id, rut: '22222222-2' });
+    const shift = await Shift.create({
+      driverId: driverUser.id,
+      vehicleId: vehicle.id,
+      createdBy: admin.id,
+      scheduledStart: now(),
+      scheduledEnd: future(),
+    });
+    const trip = await Trip.create({
+      shiftId: shift.id,
+      routeId: route.id,
+      sequence: 1,
+      scheduledStart: now(),
+    });
+    const linkage = await Linkage.create({
+      tripId: trip.id,
+      userId: (await User.findOne({ where: { email: 'historial@correo.cl' } })).id,
+      method: 'QR',
+      linkedAt: now(),
+      unlinkedAt: now(),
+      endReason: 'TRIP_FINISHED',
+    });
+    await StopRequest.create({
+      linkageId: linkage.id,
+      stopId: stop.id,
+      status: 'CLOSED',
+      closeReason: 'STOP_PASSED',
+      requestedAt: now(),
+      closedAt: now(),
+    });
+    await StopRequest.create({
+      linkageId: linkage.id,
+      stopId: stop2.id,
+      status: 'CLOSED',
+      closeReason: 'CANCELLED_BY_PASSENGER',
+      requestedAt: now(),
+      closedAt: now(),
+    });
+  });
+
+  it('agrega y quita favoritos de líneas y paraderos', async () => {
+    await agent()
+      .put(`/api/v1/me/favorites/lines/${line.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(201);
+    await agent()
+      .put(`/api/v1/me/favorites/lines/${line.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(201); // idempotente
+    await agent()
+      .put(`/api/v1/me/favorites/stops/${stop.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(201);
+    await agent()
+      .put('/api/v1/me/favorites/lines/999999')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(404);
+
+    const favorites = await agent()
+      .get('/api/v1/me/favorites')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(favorites.body.lines.map((l) => l.id)).toContain(line.id);
+    expect(favorites.body.stops.map((s) => s.id)).toContain(stop.id);
+
+    await agent()
+      .delete(`/api/v1/me/favorites/lines/${line.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    const after = await agent()
+      .get('/api/v1/me/favorites')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(after.body.lines).toHaveLength(0);
+  });
+
+  it('lista el historial con sus solicitudes y lo filtra por línea y fecha', async () => {
+    const history = await agent()
+      .get('/api/v1/me/history')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(history.body.total).toBe(1);
+    const entry = history.body.items[0];
+    expect(entry.line.code).toBe('H1');
+    expect(entry.requests).toHaveLength(2);
+    expect(entry.requests[0].stop.code).toBe('HP1');
+    expect(entry.requests[0].closeReason).toBe('STOP_PASSED');
+
+    const byLine = await agent()
+      .get('/api/v1/me/history?lineId=999999')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(byLine.body.total).toBe(0);
+
+    const today = new Date().toISOString().slice(0, 10);
+    const byDate = await agent()
+      .get(`/api/v1/me/history?from=${today}&to=${today}`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(byDate.body.total).toBe(1);
+
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const emptyDate = await agent()
+      .get(`/api/v1/me/history?from=${yesterday}&to=${yesterday}`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(emptyDate.body.total).toBe(0);
+  });
+});
+
+describe('invitado (C06)', () => {
+  it('crea una sesión de invitado con JWT de rol GUEST', async () => {
+    const response = await agent().post('/api/v1/guest/sessions').expect(201);
+    expect(response.body.token).toBeTruthy();
+    expect(response.body.guestSessionId).toBeTruthy();
+
+    // El invitado no entra a las secciones con cuenta.
+    await agent()
+      .get('/api/v1/me')
+      .set('Authorization', `Bearer ${response.body.token}`)
+      .expect(403);
+
+    // Actividad: desliza la ventana de expiración.
+    const guest = await sequelize.query('SELECT * FROM guest_sessions WHERE id = ?', {
+      replacements: [response.body.guestSessionId],
+    });
+    expect(guest[0][0].last_seen_at).toBeTruthy();
+  });
+
+  it('rechaza al invitado vencido', async () => {
+    const response = await agent().post('/api/v1/guest/sessions').expect(201);
+    await sequelize.query(
+      "UPDATE guest_sessions SET expires_at = datetime('now', '-1 minute') WHERE id = ?",
+      {
+        replacements: [response.body.guestSessionId],
+      },
+    );
+    await agent()
+      .get('/api/v1/me')
+      .set('Authorization', `Bearer ${response.body.token}`)
+      .expect(401);
+  });
+});
+
+describe('límite de solicitudes por IP (convención de seguridad)', () => {
+  it('responde 429 tras superar el máximo de la ventana', async () => {
+    let last;
+    for (let i = 0; i < 101; i += 1) {
+      last = await agent().post('/api/v1/auth/password/forgot').send({ email: 'nadie@correo.cl' });
+    }
+    expect(last.status).toBe(429);
+    expect(last.body.error.code).toBe('RATE_LIMITED');
+  });
+});
