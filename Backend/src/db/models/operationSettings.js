@@ -1,7 +1,8 @@
 import { DataTypes } from 'sequelize';
 
 // Parámetros operativos que el administrador ajusta en vivo (C04, C49, C51,
-// C74). La columna updated_by se agrega en la Fase 1, cuando exista users.
+// C74). Sin link_max_distance_m: el CEO rechazó la validación de cercanía
+// del pasajero (C46). updated_by apunta al admin que hizo el último cambio.
 export function defineOperationSettings(sequelize) {
   return sequelize.define(
     'OperationSettings',
@@ -12,6 +13,7 @@ export function defineOperationSettings(sequelize) {
       lostLocationSeconds: { type: DataTypes.INTEGER, allowNull: false },
       stopPassRadiusM: { type: DataTypes.INTEGER, allowNull: false },
       minRequestDistanceM: { type: DataTypes.INTEGER, allowNull: false },
+      updatedBy: { type: DataTypes.INTEGER, allowNull: true },
     },
     {
       tableName: 'operation_settings',
@@ -20,4 +22,8 @@ export function defineOperationSettings(sequelize) {
       updatedAt: true, // columna updated_at
     },
   );
+}
+
+export function associateOperationSettings(models) {
+  models.OperationSettings.belongsTo(models.User, { foreignKey: 'updated_by' });
 }
