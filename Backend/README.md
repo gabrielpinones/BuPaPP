@@ -36,17 +36,17 @@ Correo en desarrollo (opcional, requiere Docker): `docker compose up -d` levanta
 src/
 ├── config/        env.js (zod, falla rápido) · constants.js · logger.js (winston)
 ├── db/            connection.js · migrator.js (umzug) · enums.js · models/ (25) · migrations/ · seeders/
-├── middlewares/   requestId · requestLogger · validate (zod) · notFound · errorHandler
-├── modules/       acc · red · via · veh · adm · ntf (placeholders hasta su fase)
-├── shared/        errors.js · pagination.js · force.js · time.js (Luxon) · password.js
-├── realtime/      Socket.IO: index.js · socketAuth.js (esqueleto hasta la Fase 2)
+├── middlewares/   requestId · requestLogger · validate (zod) · auth (JWT) · notFound · errorHandler
+├── modules/       acc (Fase 2) · red · via · veh · adm · ntf (placeholders hasta su fase)
+├── shared/        errors.js · pagination.js · force.js · time.js (Luxon) · password.js · jwt.js · crypto.js (AES-256-GCM) · totp.js · mailer.js · sms.js · rateLimit.js
+├── realtime/      Socket.IO: index.js · socketAuth.js (JWT del handshake, Fase 2)
 ├── jobs/          tareas programadas (node-cron; fases 4 y 8)
 ├── routing/       RoutingProvider con OpenRouteService (Fase 3, C35)
 ├── docs/          openapi.js (esquema OpenAPI base)
 ├── app.js         aplicación Express (sin listen, para las pruebas)
 └── server.js      servidor HTTP + Socket.IO + apagado ordenado
 scripts/           migrate.js · seed.js · simulate.js
-tests/             suite Vitest (70 pruebas)
+tests/             suite Vitest (98 pruebas)
 uploads/           fotos de perfil e incidencias (fases 2 y 6)
 data/              archivo SQLite (ignorado por git, se crea solo)
 ```
@@ -114,15 +114,19 @@ El resto de los parámetros vive en `src/config/constants.js`:
 - **PostgreSQL en producción** cambiando solo `DB_DIALECT=postgres` + `DATABASE_URL`; el código no depende del dialecto (RNF-08, RNF-15).
 - **Migraciones con umzug** (no sequelize-cli): sequelize-cli asume CommonJS y choca con `"type": "module"`; umzug corre módulos ES de forma nativa y da up/down programático para scripts y pruebas.
 - `npm run seed` es idempotente: si la migración se deshizo y rehízo, restaura la fila por defecto de `operation_settings` aunque el seeder ya figure como ejecutado.
-- **Modelo de datos (Fase 1)**: las 25 tablas del diagrama 7 en 6 migraciones por bloques (cuentas, red, operación, vínculo, avisos); enumeraciones compartidas en `src/db/enums.js`. Únicos simples y compuestos, CHECK (propietario único, day_of_week 0–6) e índices únicos parciales (vinculación activa, solicitud abierta, dedup) creados en las migraciones.
+- **Modelo de datos (Fase 1)**: las 25 tablas del diagrama 7 en 6 migraciones por bloques (cuentas, red, operación, vínculo, avisos); enumeraciones compartidas en `src/db/enums.js`. Únicos simples y compuestos, CHECK (propietario único, day_of_week 0–6) e índices únicos parciales (vinculación activa, solicitud abierta, dedup) creados en las migraciones. La migración 007 agrega `verification_tokens.created_at` (necesario para el reenvío a los 60 s, C10/C12; no estaba en el diagrama 7).
 - Ojo al escribir migraciones nuevas: en SQLite, agregar un CHECK con `addConstraint` reconstruye la tabla y **destruye los índices creados antes**; por eso en estas migraciones el CHECK siempre va primero y los índices después.
 
 ## Seguridad
 
 - `.env` está ignorado por git; `.env.example` documenta todas las variables sin valores reales.
-- Sin secretos ni códigos en los logs: el request logger solo registra método, ruta, estado y duración. El código SMS nunca va en una respuesta HTTP (desde la Fase 2, por diseño).
+- Sin secretos ni códigos en los logs: el request logger solo registra método, ruta, estado y duración. El código SMS nunca va en una respuesta HTTP; en desarrollo el proveedor SMS simulado lo escribe en el log del servidor (convención del documento de decisiones).
 - helmet en toda la API (en `/api/docs` se desactiva solo la CSP, porque Swagger UI usa scripts en línea).
 - `JWT_SECRET` mínimo 32 caracteres y `TOTP_ENCRYPTION_KEY` de 32 bytes en hex, validados al arrancar: si falta una variable obligatoria, el proceso termina de inmediato con el detalle.
+- bcrypt con costo 12 (convenciones del documento); los secretos TOTP se cifran con AES-256-GCM antes de guardarse (`src/shared/crypto.js`).
+- Mensajes genéricos en ingreso y recuperación: la API no revela si una cuenta existe. Los tokens de verificación y recuperación se guardan como SHA-256; el código SMS nunca se devuelve.
+- Límite de solicitudes por IP en `/auth` (100 por 15 min, ventana fija en memoria; `src/shared/rateLimit.js`).
+- Las fotos de perfil se validan por tipo real (magic bytes con sharp), se reescalan a 512×512 y se sirven sin metadatos (C22).
 
 ## Decisiones
 
@@ -158,6 +162,13 @@ El ayudante pidió documentarlas, fase a fase. Ninguna fue revisada una por una 
 - `Platform` (ANDROID · IOS), `GeometryStatus` (PENDING · READY · FAILED), `TripEndReason` (TERMINAL_REACHED · EARLY_FINISH · VEHICLE_OUT_OF_SERVICE · AUTO_CLOSED), `TripCancelReason` (ADMIN · NOT_PERFORMED · FORCED_DEACTIVATION) y `TRIP_CANCELLED` en `LinkEndReason`, implementados en `src/db/enums.js`.
 - `notifications.related_type` validado con la lista cerrada `trip · line · shift · vehicle · incident` (los cinco orígenes del diagrama).
 
+**Fase 2 — acceso y cuentas**:
+
+- C23 — nombre visible de 2 a 50 caracteres: letras con tildes, espacios, apóstrofo y guion (el documento propone el patrón del alias pero no el del nombre).
+- Paso intermedio de 2FA (`pendingToken`) con vigencia de 5 minutos (`constants.js`).
+- Límite de `/auth` por IP: 100 solicitudes por ventana de 15 minutos (`constants.js`).
+- `verification_tokens.created_at` (migración 007): agregada para el reenvío a los 60 s; no estaba en el diagrama 7.
+
 ## Supuestos
 
 Decisiones que no están en los documentos (opción conservadora; se pueden ajustar):
@@ -172,6 +183,10 @@ Decisiones que no están en los documentos (opción conservadora; se pueden ajus
 - Fase 1 — `linkages.end_reason` y `stop_requests.close_reason` quedan en null hasta que se cierran; `notifications.dedup_key` y `stop_requests.idempotency_key` son únicos pero opcionales (en SQL los nulos no colisionan, así que los avisos sin dedup y las solicitudes sin clave pueden repetirse).
 - Fase 1 — `users.status` arranca en ACTIVE; la verificación de correo/teléfono va aparte en `verified_at` (null = sin verificar).
 - Fase 1 — todas las claves foráneas usan `ON DELETE RESTRICT`, porque nada se borra físicamente (diagrama 7); las tablas de favoritos se crean en la migración de red (003) porque referencian `lines` y `stops`: las migraciones siguen el orden topológico de las claves foráneas, no el de los módulos del código.
+- Fase 2 — cambiar la contraseña revoca **todas** las sesiones, incluida la actual (lectura literal del parámetro de C15/C16: «se revoca al cambiar la contraseña»); hay que iniciar sesión de nuevo.
+- Fase 2 — desactivar el 2FA exige un código TOTP válido; quien pierda el autenticador depende del restablecimiento del admin (C13, en la Fase de administración).
+- Fase 2 — sin `GOOGLE_CLIENT_ID`, el acceso con Google responde 503 (`GOOGLE_NOT_CONFIGURED`); el código de verificación se invalida al agotar los 5 intentos (hay que pedir uno nuevo, C10/C12).
+- Fase 2 — las fotos de perfil se sirven sin autenticación en `/uploads` (la app debe poder mostrarlas; la protección no está en los documentos y se deja como mejora); la sesión de invitado se desliza con cada solicitud autenticada (24 h sin actividad, C06).
 
 ## Dudas abiertas
 
