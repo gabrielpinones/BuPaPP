@@ -38,12 +38,742 @@ export const openapiDocument = {
         },
       },
     },
+    '/auth/register': {
+      post: {
+        tags: ['ACC'],
+        summary: 'Registro con correo (ACC-01)',
+        operationId: 'registerEmail',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['name', 'email', 'password', 'confirmPassword', 'termsAccepted'],
+                properties: {
+                  name: { type: 'string', example: 'María Pérez' },
+                  email: { type: 'string', format: 'email' },
+                  password: {
+                    type: 'string',
+                    description: 'C09: 8–15 con mayúscula, minúscula, número y símbolo',
+                  },
+                  confirmPassword: { type: 'string' },
+                  termsAccepted: { type: 'boolean', enum: [true] },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: 'Cuenta creada; se envió el código de verificación' },
+          400: { $ref: '#/components/responses/BadRequest' },
+          409: { $ref: '#/components/responses/Conflict' },
+          429: { $ref: '#/components/responses/RateLimited' },
+        },
+      },
+    },
+    '/auth/register/phone': {
+      post: {
+        tags: ['ACC'],
+        summary: 'Registro con teléfono (ACC-01, C10)',
+        operationId: 'registerPhone',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['name', 'phone', 'password', 'confirmPassword', 'termsAccepted'],
+                properties: {
+                  name: { type: 'string' },
+                  phone: { type: 'string', example: '+56912345678' },
+                  password: { type: 'string' },
+                  confirmPassword: { type: 'string' },
+                  termsAccepted: { type: 'boolean', enum: [true] },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: 'Cuenta creada; se envió el código SMS' },
+          400: { $ref: '#/components/responses/BadRequest' },
+          409: { $ref: '#/components/responses/Conflict' },
+          429: { $ref: '#/components/responses/RateLimited' },
+        },
+      },
+    },
+    '/auth/google': {
+      post: {
+        tags: ['ACC'],
+        summary: 'Inicio/registro con Google (C11)',
+        operationId: 'loginGoogle',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['idToken'],
+                properties: { idToken: { type: 'string' } },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Sesión creada para cuenta existente' },
+          201: { description: 'Cuenta de Google creada y sesión iniciada' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          409: { description: 'El correo ya existe con otro método (details.method indica cuál)' },
+        },
+      },
+    },
+    '/auth/verify': {
+      post: {
+        tags: ['ACC'],
+        summary: 'Verificar correo o teléfono con el código (C12)',
+        operationId: 'verifyAccount',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['code'],
+                properties: {
+                  email: { type: 'string', format: 'email' },
+                  phone: { type: 'string' },
+                  code: { type: 'string', pattern: '^\\d{6}$' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Cuenta verificada' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          429: { $ref: '#/components/responses/RateLimited' },
+        },
+      },
+    },
+    '/auth/resend-code': {
+      post: {
+        tags: ['ACC'],
+        summary: 'Reenviar el código de verificación (máximo uno por 60 s, C10)',
+        operationId: 'resendCode',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: { email: { type: 'string' }, phone: { type: 'string' } },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Resultado genérico (no revela si la cuenta existe)' },
+          429: { description: 'Demasiado pronto para reenviar (RESEND_TOO_SOON)' },
+        },
+      },
+    },
+    '/auth/login': {
+      post: {
+        tags: ['ACC'],
+        summary: 'Iniciar sesión (ACC-02; errores genéricos, bloqueo a los 5 intentos)',
+        operationId: 'login',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['identifier', 'password'],
+                properties: {
+                  identifier: { type: 'string', description: 'Correo o teléfono en E.164' },
+                  password: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: {
+            description: 'Sesión creada, o verificación en dos pasos requerida',
+            content: {
+              'application/json': {
+                schema: {
+                  oneOf: [
+                    {
+                      type: 'object',
+                      properties: {
+                        token: { type: 'string' },
+                        expiresAt: { type: 'string', format: 'date-time' },
+                        user: { $ref: '#/components/schemas/UserProfile' },
+                      },
+                    },
+                    {
+                      type: 'object',
+                      properties: {
+                        twoFactorRequired: { type: 'boolean', example: true },
+                        pendingToken: { type: 'string' },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Cuenta sin verificar o deshabilitada' },
+          429: { description: 'Cuenta bloqueada temporalmente (ACCOUNT_LOCKED)' },
+        },
+      },
+    },
+    '/auth/2fa': {
+      post: {
+        tags: ['ACC'],
+        summary: 'Completar el ingreso con el código TOTP (C13)',
+        operationId: 'loginTwoFactor',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['pendingToken', 'code'],
+                properties: { pendingToken: { type: 'string' }, code: { type: 'string' } },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Sesión creada' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+        },
+      },
+    },
+    '/auth/logout': {
+      post: {
+        tags: ['ACC'],
+        summary: 'Cerrar sesión y revocarla en el servidor (ACC-03, C16)',
+        operationId: 'logout',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: { description: 'Sesión revocada' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+        },
+      },
+    },
+    '/auth/password/forgot': {
+      post: {
+        tags: ['ACC'],
+        summary: 'Pedir enlace de recuperación (respuesta genérica, C19)',
+        operationId: 'forgotPassword',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['email'],
+                properties: { email: { type: 'string' } },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: 'Mensaje genérico' } },
+      },
+    },
+    '/auth/password/reset': {
+      post: {
+        tags: ['ACC'],
+        summary: 'Fijar la contraseña nueva con el enlace (un solo uso, C19)',
+        operationId: 'resetPassword',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['token', 'password', 'confirmPassword'],
+                properties: {
+                  token: { type: 'string' },
+                  password: { type: 'string' },
+                  confirmPassword: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Contraseña actualizada y sesiones revocadas' },
+          401: { description: 'Enlace inválido o vencido' },
+        },
+      },
+    },
+    '/auth/recovery/phone': {
+      post: {
+        tags: ['ACC'],
+        summary: 'Pedir código SMS de recuperación (C20)',
+        operationId: 'requestPhoneRecovery',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['phone'],
+                properties: { phone: { type: 'string' } },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: 'Mensaje genérico' } },
+      },
+    },
+    '/auth/recovery/phone/confirm': {
+      post: {
+        tags: ['ACC'],
+        summary: 'Confirmar el código SMS y fijar contraseña nueva (C20)',
+        operationId: 'confirmPhoneRecovery',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['phone', 'code', 'password', 'confirmPassword'],
+                properties: {
+                  phone: { type: 'string' },
+                  code: { type: 'string' },
+                  password: { type: 'string' },
+                  confirmPassword: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Contraseña actualizada' },
+          401: { description: 'Código inválido' },
+        },
+      },
+    },
+    '/auth/activate': {
+      post: {
+        tags: ['ACC'],
+        summary: 'Activar la cuenta de conductor con su enlace (72 h, C07)',
+        operationId: 'activateDriver',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['token', 'password', 'confirmPassword'],
+                properties: {
+                  token: { type: 'string' },
+                  password: { type: 'string' },
+                  confirmPassword: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Cuenta activada' },
+          401: { description: 'Enlace inválido o vencido' },
+        },
+      },
+    },
+    '/auth/2fa/enable': {
+      post: {
+        tags: ['ACC'],
+        summary: 'Generar el secreto TOTP para escanear (C13)',
+        operationId: 'enableTwoFactor',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: {
+            description: 'Secreto y otpauth URI para la app autenticadora',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: { secret: { type: 'string' }, keyUri: { type: 'string' } },
+                },
+              },
+            },
+          },
+          401: { $ref: '#/components/responses/Unauthorized' },
+        },
+      },
+    },
+    '/auth/2fa/confirm': {
+      post: {
+        tags: ['ACC'],
+        summary: 'Confirmar el código y activar 2FA (C13)',
+        operationId: 'confirmTwoFactor',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['code'],
+                properties: { code: { type: 'string' } },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: '2FA activada' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+        },
+      },
+    },
+    '/auth/2fa/disable': {
+      post: {
+        tags: ['ACC'],
+        summary: 'Desactivar 2FA con un código válido (C13)',
+        operationId: 'disableTwoFactor',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['code'],
+                properties: { code: { type: 'string' } },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: '2FA desactivada' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+        },
+      },
+    },
+    '/me': {
+      get: {
+        tags: ['ACC'],
+        summary: 'Perfil propio (ACC-05)',
+        operationId: 'getMe',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: {
+            description: 'Perfil del usuario autenticado',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/UserProfile' } },
+            },
+          },
+          401: { $ref: '#/components/responses/Unauthorized' },
+        },
+      },
+      patch: {
+        tags: ['ACC'],
+        summary: 'Actualizar nombre y alias (C23; el alias es único sin distinguir mayúsculas)',
+        operationId: 'updateMe',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  name: {
+                    type: 'string',
+                    description: '2–50 letras con tildes, espacios, apóstrofo y guion',
+                  },
+                  alias: {
+                    type: ['string', 'null'],
+                    description: '1–15 letras o números; null lo quita',
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Perfil actualizado' },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          409: { description: 'El alias ya está en uso' },
+        },
+      },
+    },
+    '/me/photo': {
+      post: {
+        tags: ['ACC'],
+        summary: 'Subir foto de perfil (JPG/PNG ≤ 2 MB; se reescala a 512×512, C22)',
+        operationId: 'uploadPhoto',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'multipart/form-data': {
+              schema: {
+                type: 'object',
+                required: ['photo'],
+                properties: { photo: { type: 'string', format: 'binary' } },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Perfil con photoUrl nueva' },
+          400: { $ref: '#/components/responses/BadRequest' },
+        },
+      },
+      delete: {
+        tags: ['ACC'],
+        summary: 'Quitar la foto (vuelve a la predeterminada, C22)',
+        operationId: 'removePhoto',
+        security: [{ bearerAuth: [] }],
+        responses: { 200: { description: 'Foto eliminada' } },
+      },
+    },
+    '/me/email': {
+      put: {
+        tags: ['ACC'],
+        summary: 'Solicitar cambio de correo: se verifica el nuevo antes de reemplazar (C24)',
+        operationId: 'requestEmailChange',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['newEmail', 'password'],
+                properties: { newEmail: { type: 'string' }, password: { type: 'string' } },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Código enviado al correo nuevo' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+        },
+      },
+    },
+    '/me/email/verify': {
+      post: {
+        tags: ['ACC'],
+        summary: 'Confirmar el cambio de correo con el código (C24)',
+        operationId: 'confirmEmailChange',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['code'],
+                properties: { code: { type: 'string' } },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Correo actualizado' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+        },
+      },
+    },
+    '/me/preferences': {
+      get: {
+        tags: ['ACC'],
+        summary: 'Preferencias propias (ACC-06)',
+        operationId: 'getPreferences',
+        security: [{ bearerAuth: [] }],
+        responses: { 200: { description: 'Idioma, tema y avisos por tipo' } },
+      },
+      put: {
+        tags: ['ACC'],
+        summary: 'Actualizar tema y avisos por tipo (C27, C29)',
+        operationId: 'updatePreferences',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['theme'],
+                properties: {
+                  theme: { type: 'string', enum: ['LIGHT', 'DARK', 'AUTO'] },
+                  notificationsByType: {
+                    type: 'object',
+                    additionalProperties: { type: 'boolean' },
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: 'Preferencias actualizadas' } },
+      },
+    },
+    '/me/favorites': {
+      get: {
+        tags: ['ACC'],
+        summary: 'Líneas y paraderos favoritos (ACC-05, C25)',
+        operationId: 'listFavorites',
+        security: [{ bearerAuth: [] }],
+        responses: { 200: { description: '{ lines, stops }' } },
+      },
+    },
+    '/me/favorites/lines/{lineId}': {
+      put: {
+        tags: ['ACC'],
+        summary: 'Agregar línea a favoritos',
+        operationId: 'addFavoriteLine',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'lineId', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          201: { description: 'Agregada (idempotente)' },
+          404: { $ref: '#/components/responses/NotFound' },
+        },
+      },
+      delete: {
+        tags: ['ACC'],
+        summary: 'Quitar línea de favoritos',
+        operationId: 'removeFavoriteLine',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'lineId', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: { 200: { description: 'Quitada (idempotente)' } },
+      },
+    },
+    '/me/favorites/stops/{stopId}': {
+      put: {
+        tags: ['ACC'],
+        summary: 'Agregar paradero a favoritos',
+        operationId: 'addFavoriteStop',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'stopId', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          201: { description: 'Agregado (idempotente)' },
+          404: { $ref: '#/components/responses/NotFound' },
+        },
+      },
+      delete: {
+        tags: ['ACC'],
+        summary: 'Quitar paradero de favoritos',
+        operationId: 'removeFavoriteStop',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'stopId', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: { 200: { description: 'Quitado (idempotente)' } },
+      },
+    },
+    '/me/history': {
+      get: {
+        tags: ['ACC'],
+        summary: 'Historial de viajes vinculados con sus solicitudes (ACC-07, C31, C32)',
+        operationId: 'getHistory',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+          { name: 'pageSize', in: 'query', schema: { type: 'integer', default: 20 } },
+          {
+            name: 'from',
+            in: 'query',
+            schema: { type: 'string', example: '2026-10-16' },
+            description: 'Día en calendario de Santiago (inclusive)',
+          },
+          {
+            name: 'to',
+            in: 'query',
+            schema: { type: 'string', example: '2026-10-16' },
+            description: 'Día en calendario de Santiago (inclusive); un día = from = to',
+          },
+          { name: 'lineId', in: 'query', schema: { type: 'integer' } },
+        ],
+        responses: {
+          200: {
+            description:
+              'Lista paginada; cada registro trae sus solicitudes (vacío = sin solicitud de parada)',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/PagedList' } },
+            },
+          },
+          401: { $ref: '#/components/responses/Unauthorized' },
+        },
+      },
+    },
+    '/guest/sessions': {
+      post: {
+        tags: ['ACC'],
+        summary: 'Crear sesión de invitado (C06: vence a las 24 h sin actividad)',
+        operationId: 'createGuestSession',
+        responses: {
+          201: {
+            description: 'JWT de rol GUEST',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    guestSessionId: { type: 'string', format: 'uuid' },
+                    token: { type: 'string' },
+                    expiresAt: { type: 'string', format: 'date-time' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
   },
   components: {
     securitySchemes: {
       bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
     },
+    responses: {
+      BadRequest: {
+        description: 'Solicitud inválida',
+        content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
+      },
+      Unauthorized: {
+        description: 'No autenticado o credenciales inválidas',
+        content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
+      },
+      NotFound: {
+        description: 'Recurso no encontrado',
+        content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
+      },
+      Conflict: {
+        description: 'Conflicto con el estado actual',
+        content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
+      },
+      RateLimited: {
+        description: 'Límite de solicitudes por IP superado',
+        content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
+      },
+    },
     schemas: {
+      UserProfile: {
+        type: 'object',
+        properties: {
+          id: { type: 'integer' },
+          role: { type: 'string', enum: ['PASSENGER', 'DRIVER', 'ADMIN'] },
+          name: { type: 'string' },
+          alias: { type: ['string', 'null'] },
+          email: { type: ['string', 'null'] },
+          phone: { type: ['string', 'null'] },
+          authProvider: { type: 'string', enum: ['EMAIL', 'PHONE', 'GOOGLE'] },
+          photoUrl: { type: ['string', 'null'] },
+          verifiedAt: { type: ['string', 'null'], format: 'date-time' },
+          twoFactorEnabled: { type: 'boolean' },
+          createdAt: { type: 'string', format: 'date-time' },
+        },
+      },
       HealthResponse: {
         type: 'object',
         required: ['status', 'uptimeSeconds', 'timestamp'],
