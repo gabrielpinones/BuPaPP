@@ -1,0 +1,547 @@
+import { beforeAll, afterAll, beforeEach, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import http from 'node:http';
+import bcrypt from 'bcrypt';
+import { io as ioClient } from 'socket.io-client';
+import { sequelize, applySqlitePragmas } from '../src/db/connection.js';
+import { createMigrator, createSeeder } from '../src/db/migrator.js';
+import { createApp } from '../src/app.js';
+import { attachRealtime } from '../src/realtime/index.js';
+import { clearRateLimits } from '../src/shared/rateLimit.js';
+import {
+  Driver,
+  RouteStop,
+  Shift,
+  Stop,
+  Trip,
+  TripStop,
+  User,
+  Vehicle,
+} from '../src/db/models/index.js';
+import { BCRYPT_ROUNDS } from '../src/config/constants.js';
+
+// Suite del módulo VIA (VIA-01 a VIA-03, C45 a C52): vínculo por QR o
+// código con un viaje en curso (C46), desvinculación, solicitud de parada
+// con Idempotency-Key (C50), anticipación mínima (C49), estados SENT/NEXT
+// (C52), cancelación solo ENVIADA (C48) y transiciones dentro del lote de
+// GPS según los ciclos de vida del README.
+
+const app = createApp();
+const agent = () => request(app);
+
+let driverToken; // Carolina Rojas (viaje 1, vehículo V01 / VB-001)
+let trip; // su viaje en curso
+let stops; // paraderos ordenados del recorrido [{id, code, latitude, longitude}]
+
+let httpServer;
+let socketUrl;
+
+// Invitados con sesión propia (A y B se vinculan al viaje 1).
+const guests = {};
+
+async function login(identifier, password = process.env.ADMIN_SEED_PASSWORD) {
+  const response = await agent().post('/api/v1/auth/login').send({ identifier, password });
+  expect(response.status).toBe(200);
+  return response.body.token;
+}
+
+async function newGuest() {
+  const response = await agent().post('/api/v1/guest/sessions').expect(201);
+  return response.body.token;
+}
+
+function post(path, token, body, headers = {}) {
+  return agent().post(path).set('Authorization', `Bearer ${token}`).set(headers).send(body);
+}
+
+function postLocations(token, locations) {
+  return post(`/api/v1/driver/trips/${trip.id}/locations`, token, { locations });
+}
+
+// Sockets creados en la suite: afterAll los cierra para que el servidor HTTP
+// pueda apagar sin esperar conexiones abiertas.
+const sockets = [];
+function connectSocket(token) {
+  const socket = ioClient(socketUrl, { auth: { token } });
+  sockets.push(socket);
+  return socket;
+}
+
+function pair(from, to, baseTime = Date.now()) {
+  return [
+    { ...from, accuracyM: 5, recordedAt: new Date(baseTime).toISOString() },
+    { ...to, accuracyM: 5, recordedAt: new Date(baseTime + 5000).toISOString() },
+  ];
+}
+
+function along(from, to, t) {
+  return {
+    latitude: from.latitude + (to.latitude - from.latitude) * t,
+    longitude: from.longitude + (to.longitude - from.longitude) * t,
+  };
+}
+
+// Punto desplazado ~200 m en perpendicular al tramo (para saltarse un paradero).
+function offLine(from, to, t, offsetM = 200) {
+  const base = along(from, to, t);
+  const dx = (to.longitude - from.longitude) * 111320 * Math.cos((base.latitude * Math.PI) / 180);
+  const dy = (to.latitude - from.latitude) * 111320;
+  const length = Math.hypot(dx, dy) || 1;
+  return {
+    latitude: base.latitude + (-dx / length) * (offsetM / 111320),
+    longitude:
+      base.longitude +
+      (dy / length) * (offsetM / (111320 * Math.cos((base.latitude * Math.PI) / 180))),
+  };
+}
+
+function waitForEvent(socket, event, predicate, ms = 4000) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`Timeout esperando ${event}`)), ms);
+    socket.on(event, (payload) => {
+      if (!predicate || predicate(payload)) {
+        clearTimeout(timer);
+        resolve(payload);
+      }
+    });
+  });
+}
+
+beforeAll(async () => {
+  await applySqlitePragmas(sequelize);
+  await createMigrator(sequelize).up();
+  await createSeeder(sequelize).up();
+
+  driverToken = await login('carolina.rojas@voybus.cl');
+
+  trip = await Trip.findOne({
+    include: [{ model: Shift, required: true, include: [{ model: Driver, required: true }] }],
+    order: [['id', 'ASC']],
+  });
+  const routeStops = await RouteStop.findAll({
+    where: { routeId: trip.routeId },
+    order: [['stopOrder', 'ASC']],
+    include: [{ model: Stop, required: true }],
+  });
+  stops = routeStops.map((routeStop) => ({
+    id: routeStop.Stop.id,
+    code: routeStop.Stop.code,
+    latitude: routeStop.Stop.latitude,
+    longitude: routeStop.Stop.longitude,
+  }));
+
+  guests.a = await newGuest();
+  guests.b = await newGuest();
+
+  // Cuenta de pasajero registrada (sin pasar por el correo: la fila se crea
+  // verificada directamente, el flujo de registro ya tiene su suite en ACC).
+  await User.create({
+    role: 'PASSENGER',
+    name: 'Pasajera Pruebas',
+    email: 'pasajera.pruebas@test.cl',
+    authProvider: 'EMAIL',
+    passwordHash: await bcrypt.hash('Pas#Clave123', BCRYPT_ROUNDS),
+    verifiedAt: new Date(),
+    termsAcceptedAt: new Date(),
+  });
+
+  httpServer = http.createServer(app);
+  attachRealtime(httpServer);
+  await new Promise((resolve) => httpServer.listen(0, resolve));
+  socketUrl = `http://localhost:${httpServer.address().port}`;
+});
+
+beforeEach(() => {
+  clearRateLimits();
+});
+
+afterAll(async () => {
+  for (const socket of sockets) socket.close();
+  await new Promise((resolve) => httpServer.close(resolve));
+  await sequelize.close();
+});
+
+describe('vinculación (VIA-01, C46)', () => {
+  it('vincula por QR y devuelve los paraderos aún no superados', async () => {
+    const response = await post('/api/v1/links', guests.a, { linkCode: 'VB-001', method: 'QR' });
+    expect(response.status).toBe(201);
+    expect(response.body.linkage).toMatchObject({ tripId: trip.id, method: 'QR' });
+    expect(response.body.trip).toMatchObject({ direction: 'OUTBOUND', vehicleIdentifier: 'V01' });
+    expect(response.body.trip.line.code).toBe('101');
+    expect(response.body.stops).toHaveLength(stops.length);
+    expect(response.body.stops[0]).toMatchObject({ code: stops[0].code, stopOrder: 1 });
+  });
+
+  it('exige un código existente y un viaje en curso del vehículo (C46)', async () => {
+    const badCode = await post('/api/v1/links', guests.b, { linkCode: 'VB-999', method: 'CODE' });
+    expect(badCode.status).toBe(404);
+    expect(badCode.body.error.code).toBe('LINK_CODE_NOT_FOUND');
+
+    await Vehicle.create({
+      identifier: 'V90',
+      licensePlate: 'ZZZZ99',
+      linkCode: 'VB-900',
+      capacity: 30,
+    });
+    const noTrip = await post('/api/v1/links', guests.b, { linkCode: 'VB-900', method: 'CODE' });
+    expect(noTrip.status).toBe(409);
+    expect(noTrip.body.error.code).toBe('NO_TRIP_IN_PROGRESS');
+  });
+
+  it('permite una sola vinculación activa por pasajero', async () => {
+    const again = await post('/api/v1/links', guests.a, { linkCode: 'VB-001', method: 'QR' });
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe('ALREADY_LINKED');
+  });
+
+  it('también vincula cuentas de pasajero registradas', async () => {
+    const token = await login('pasajera.pruebas@test.cl', 'Pas#Clave123');
+    const response = await post('/api/v1/links', token, { linkCode: 'VB-002', method: 'CODE' });
+    expect(response.status).toBe(201);
+    expect(response.body.linkage.method).toBe('CODE');
+    expect(response.body.trip.vehicleIdentifier).toBe('V02');
+    guests.passenger = token;
+  });
+
+  it('exige autenticación', async () => {
+    const response = await agent().post('/api/v1/links').send({ linkCode: 'VB-001', method: 'QR' });
+    expect(response.status).toBe(401);
+  });
+});
+
+describe('solicitud de parada (VIA-02, C49, C50, C52)', () => {
+  let linkageId;
+  let requestId;
+
+  it('requiere el header Idempotency-Key (C50)', async () => {
+    const created = await post('/api/v1/links', guests.b, { linkCode: 'VB-001', method: 'CODE' });
+    expect(created.status).toBe(201);
+    linkageId = created.body.linkage.id;
+
+    const missing = await post(`/api/v1/links/${linkageId}/stop-requests`, guests.b, {
+      stopId: stops[2].id,
+    });
+    expect(missing.status).toBe(400);
+    expect(missing.body.error.code).toBe('IDEMPOTENCY_KEY_REQUIRED');
+  });
+
+  it('un destino que no es el siguiente paradero nace ENVIADA (C52)', async () => {
+    const response = await post(
+      `/api/v1/links/${linkageId}/stop-requests`,
+      guests.b,
+      { stopId: stops[2].id },
+      { 'Idempotency-Key': 'clave-via-b-000001' },
+    );
+    expect(response.status).toBe(201);
+    expect(response.body.request).toMatchObject({ status: 'SENT', stopId: stops[2].id });
+    requestId = response.body.request.id;
+  });
+
+  it('rechaza una segunda solicitud abierta en la misma vinculación', async () => {
+    const response = await post(
+      `/api/v1/links/${linkageId}/stop-requests`,
+      guests.b,
+      { stopId: stops[3].id },
+      { 'Idempotency-Key': 'clave-via-b-000002' },
+    );
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('OPEN_REQUEST_EXISTS');
+  });
+
+  it('la misma clave de idempotencia devuelve la misma solicitud; con otro destino, 409', async () => {
+    const retry = await post(
+      `/api/v1/links/${linkageId}/stop-requests`,
+      guests.b,
+      { stopId: stops[2].id },
+      { 'Idempotency-Key': 'clave-via-b-000001' },
+    );
+    expect(retry.status).toBe(200);
+    expect(retry.body.request.id).toBe(requestId);
+    expect(retry.body.duplicated).toBe(true);
+
+    const mismatch = await post(
+      `/api/v1/links/${linkageId}/stop-requests`,
+      guests.b,
+      { stopId: stops[3].id },
+      { 'Idempotency-Key': 'clave-via-b-000001' },
+    );
+    expect(mismatch.status).toBe(409);
+    expect(mismatch.body.error.code).toBe('IDEMPOTENCY_MISMATCH');
+  });
+
+  it('cancelar funciona solo mientras está ENVIADA (C48)', async () => {
+    const cancel = await post(
+      `/api/v1/links/${linkageId}/stop-requests/${requestId}/cancel`,
+      guests.b,
+      {},
+    );
+    expect(cancel.status).toBe(200);
+    expect(cancel.body).toMatchObject({ status: 'CLOSED', closeReason: 'CANCELLED_BY_PASSENGER' });
+
+    const again = await post(
+      `/api/v1/links/${linkageId}/stop-requests/${requestId}/cancel`,
+      guests.b,
+      {},
+    );
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe('REQUEST_NOT_SENT');
+  });
+
+  it('pedir el siguiente paradero con el vehículo lejos nace PRÓXIMA', async () => {
+    // El vehículo queda lejos del primer paradero: la distancia al siguiente
+    // supera los 150 m de C49.
+    await Trip.update(
+      {
+        lastLatitude: stops[3].latitude,
+        lastLongitude: stops[3].longitude,
+        lastLocationAt: new Date(),
+      },
+      { where: { id: trip.id } },
+    );
+    const response = await post(
+      `/api/v1/links/${linkageId}/stop-requests`,
+      guests.b,
+      { stopId: stops[0].id },
+      { 'Idempotency-Key': 'clave-via-b-000003' },
+    );
+    expect(response.status).toBe(201);
+    expect(response.body.request.status).toBe('NEXT');
+    requestId = response.body.request.id; // queda abierta para el GPS
+  });
+
+  it('rechaza pedir el siguiente paradero con el vehículo a menos de 150 m (C49)', async () => {
+    const near = await newGuest();
+    const linked = await post('/api/v1/links', near, { linkCode: 'VB-001', method: 'CODE' });
+    expect(linked.status).toBe(201);
+    // Vehículo a ~100 m del primer paradero.
+    await Trip.update(
+      {
+        lastLatitude: stops[0].latitude + 100 / 111320,
+        lastLongitude: stops[0].longitude,
+        lastLocationAt: new Date(),
+      },
+      { where: { id: trip.id } },
+    );
+    const response = await post(
+      `/api/v1/links/${linked.body.linkage.id}/stop-requests`,
+      near,
+      { stopId: stops[0].id },
+      { 'Idempotency-Key': 'clave-via-near-0001' },
+    );
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('TOO_CLOSE_TO_STOP');
+    await post(`/api/v1/links/${linked.body.linkage.id}/unlink`, near, {});
+  });
+});
+
+describe('transiciones con el lote de GPS (ciclos de vida)', () => {
+  // Al llegar aquí, el invitado B tiene una solicitud NEXT abierta para el
+  // primer paradero (P01) del viaje 1.
+  const c = () => stops.map(({ latitude, longitude }) => ({ latitude, longitude }));
+
+  it('cierra PRÓXIMA con STOP_PASSED al superar el paradero y avisa por Socket.IO', async () => {
+    const [p1, p2] = c();
+    const socket = connectSocket(guests.b);
+    await new Promise((resolve) => socket.on('connect', resolve));
+    const ack = await new Promise((resolve) =>
+      socket.emit('trip:subscribe', { tripId: trip.id }, resolve),
+    );
+    expect(ack).toEqual({ ok: true });
+
+    const event = waitForEvent(
+      socket,
+      'request:status',
+      (payload) => payload.closeReason === 'STOP_PASSED',
+    );
+    const response = await postLocations(driverToken, pair(p1, along(p1, p2, 0.5)));
+    expect(response.status).toBe(200);
+    const payload = await event;
+    expect(payload).toMatchObject({ status: 'CLOSED', closeReason: 'STOP_PASSED' });
+
+    const request = await sequelize.query(
+      'SELECT status, close_reason FROM stop_requests ORDER BY id DESC LIMIT 1',
+      { type: sequelize.QueryTypes.SELECT },
+    );
+    expect(request[0]).toMatchObject({ status: 'CLOSED', close_reason: 'STOP_PASSED' });
+    socket.close();
+  });
+
+  it('pasa ENVIADA a PRÓXIMA cuando el destino se convierte en el siguiente paradero', async () => {
+    const linkage = await sequelize.query(
+      'SELECT id FROM linkages WHERE unlinked_at IS NULL ORDER BY id DESC LIMIT 1',
+      { type: sequelize.QueryTypes.SELECT },
+    );
+    const [, p2, p3] = c();
+    const created = await post(
+      `/api/v1/links/${linkage[0].id}/stop-requests`,
+      guests.b,
+      { stopId: stops[2].id },
+      { 'Idempotency-Key': 'clave-via-b-000004' },
+    );
+    expect(created.status).toBe(201);
+    expect(created.body.request.status).toBe('SENT');
+
+    // Supera P02: P03 pasa a ser el siguiente paradero.
+    const response = await postLocations(driverToken, pair(p2, along(p2, p3, 0.3)));
+    expect(response.status).toBe(200);
+    const request = await sequelize.query(
+      'SELECT status FROM stop_requests ORDER BY id DESC LIMIT 1',
+      { type: sequelize.QueryTypes.SELECT },
+    );
+    expect(request[0].status).toBe('NEXT');
+  });
+
+  it('cierra con STOP_PASSED al superar el destino', async () => {
+    const [, , p3, p4] = c();
+    const response = await postLocations(driverToken, pair(along(p3, p4, 0.4), p3));
+    expect(response.status).toBe(200);
+    const request = await sequelize.query(
+      'SELECT status, close_reason FROM stop_requests ORDER BY id DESC LIMIT 1',
+      { type: sequelize.QueryTypes.SELECT },
+    );
+    expect(request[0]).toMatchObject({ status: 'CLOSED', close_reason: 'STOP_PASSED' });
+  });
+
+  it('cierra con UNREGISTERED_PASS si el vehículo salta el destino sin registrarlo', async () => {
+    const linkage = await sequelize.query(
+      'SELECT id FROM linkages WHERE unlinked_at IS NULL ORDER BY id DESC LIMIT 1',
+      { type: sequelize.QueryTypes.SELECT },
+    );
+    const [, , , p4, p5, p6] = c();
+    const created = await post(
+      `/api/v1/links/${linkage[0].id}/stop-requests`,
+      guests.b,
+      { stopId: stops[4].id },
+      { 'Idempotency-Key': 'clave-via-b-000005' },
+    );
+    expect(created.body.request.status).toBe('SENT'); // el siguiente es P04
+
+    // Pasa P04 y P06 saltándose P05 por una desviación.
+    const detour = offLine(p5, p6, 0.6);
+    const response = await postLocations(driverToken, [
+      { ...p4, accuracyM: 5, recordedAt: new Date().toISOString() },
+      { ...detour, accuracyM: 5, recordedAt: new Date(Date.now() + 5000).toISOString() },
+      { ...p6, accuracyM: 5, recordedAt: new Date(Date.now() + 10000).toISOString() },
+    ]);
+    expect(response.status).toBe(200);
+
+    const tripStops = await TripStop.findAll({
+      where: { tripId: trip.id },
+      order: [['stopOrder', 'ASC']],
+    });
+    expect(tripStops.map((row) => row.passStatus)).toEqual([
+      'PASSED',
+      'PASSED',
+      'PASSED',
+      'PASSED',
+      'UNREGISTERED',
+      'PASSED',
+    ]);
+    const request = await sequelize.query(
+      'SELECT status, close_reason FROM stop_requests ORDER BY id DESC LIMIT 1',
+      { type: sequelize.QueryTypes.SELECT },
+    );
+    expect(request[0]).toMatchObject({ status: 'CLOSED', close_reason: 'UNREGISTERED_PASS' });
+  });
+
+  it('rechaza solicitar un paradero ya superado o ajeno al recorrido', async () => {
+    const linkage = await sequelize.query(
+      'SELECT id FROM linkages WHERE unlinked_at IS NULL ORDER BY id DESC LIMIT 1',
+      { type: sequelize.QueryTypes.SELECT },
+    );
+    const passed = await post(
+      `/api/v1/links/${linkage[0].id}/stop-requests`,
+      guests.b,
+      { stopId: stops[0].id },
+      { 'Idempotency-Key': 'clave-via-b-000006' },
+    );
+    expect(passed.status).toBe(409);
+    expect(passed.body.error.code).toBe('STOP_ALREADY_PASSED');
+
+    const foreign = await post(
+      `/api/v1/links/${linkage[0].id}/stop-requests`,
+      guests.b,
+      { stopId: 999999 },
+      { 'Idempotency-Key': 'clave-via-b-000007' },
+    );
+    expect(foreign.status).toBe(404);
+    expect(foreign.body.error.code).toBe('STOP_NOT_IN_ROUTE');
+  });
+});
+
+describe('desvinculación y estado (VIA-01, VIA-03)', () => {
+  let linkageB;
+
+  it('desvincular cierra la vinculación; repetir responde 409', async () => {
+    const linkage = await sequelize.query(
+      'SELECT id FROM linkages WHERE unlinked_at IS NULL AND guest_session_id IS NOT NULL ORDER BY id DESC LIMIT 1',
+      { type: sequelize.QueryTypes.SELECT },
+    );
+    const id = linkage[0].id;
+    linkageB = id;
+    const response = await post(`/api/v1/links/${id}/unlink`, guests.b, {});
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ id, endReason: 'UNLINKED' });
+
+    const again = await post(`/api/v1/links/${id}/unlink`, guests.b, {});
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe('LINKAGE_CLOSED');
+  });
+
+  it('devuelve el estado de la vinculación al reconectar (VIA-03)', async () => {
+    const response = await agent()
+      .get(`/api/v1/links/${linkageB}`)
+      .set('Authorization', `Bearer ${guests.b}`)
+      .expect(200);
+    expect(response.body).toMatchObject({ status: 'CLOSED', endReason: 'UNLINKED' });
+    expect(response.body.trip.vehicleIdentifier).toBe('V01');
+    expect(response.body.stops).toHaveLength(0); // cerrada: sin paraderos pendientes
+    expect(response.body.requests.length).toBeGreaterThan(0);
+  });
+
+  it('no deja ver vinculaciones ajenas', async () => {
+    const mine = await post('/api/v1/links', guests.b, { linkCode: 'VB-001', method: 'QR' });
+    expect(mine.status).toBe(201);
+    const foreign = await agent()
+      .get(`/api/v1/links/${mine.body.linkage.id}`)
+      .set('Authorization', `Bearer ${guests.a}`);
+    expect(foreign.status).toBe(404);
+    await post(`/api/v1/links/${mine.body.linkage.id}/unlink`, guests.b, {});
+  });
+});
+
+describe('sala del viaje (VIA-03, C43)', () => {
+  it('solo entran el conductor del viaje, los admin y pasajeros vinculados', async () => {
+    const stranger = await newGuest();
+    const strangerSocket = connectSocket(stranger);
+    const driverSocket = connectSocket(driverToken);
+    await Promise.all([
+      new Promise((resolve) => strangerSocket.on('connect', resolve)),
+      new Promise((resolve) => driverSocket.on('connect', resolve)),
+    ]);
+
+    const denied = await new Promise((resolve) =>
+      strangerSocket.emit('trip:subscribe', { tripId: trip.id }, resolve),
+    );
+    expect(denied).toEqual({ ok: false });
+
+    const allowed = await new Promise((resolve) =>
+      driverSocket.emit('trip:subscribe', { tripId: trip.id }, resolve),
+    );
+    expect(allowed).toEqual({ ok: true });
+
+    // El invitado sin vincular no recibe eventos del viaje.
+    let strangerEvents = 0;
+    strangerSocket.on('vehicle:position', () => {
+      strangerEvents += 1;
+    });
+    const position = { latitude: stops[0].latitude, longitude: stops[0].longitude };
+    const response = await postLocations(driverToken, pair(position, position));
+    expect(response.status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(strangerEvents).toBe(0);
+
+    strangerSocket.close();
+    driverSocket.close();
+  });
+});
