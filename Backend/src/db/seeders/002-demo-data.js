@@ -14,6 +14,7 @@ import { defineRouteStop } from '../models/routeStop.js';
 import { defineShift } from '../models/shift.js';
 import { defineStop } from '../models/stop.js';
 import { defineTrip } from '../models/trip.js';
+import { defineTripStop } from '../models/tripStop.js';
 import { defineVehicle } from '../models/vehicle.js';
 import { normalizeSearchText } from '../../modules/red/search.service.js';
 
@@ -120,6 +121,7 @@ export async function up({ context: queryInterface }) {
   const Shift = defineShift(sequelize);
   const Stop = defineStop(sequelize);
   const Trip = defineTrip(sequelize);
+  const TripStop = defineTripStop(sequelize);
   const Vehicle = defineVehicle(sequelize);
 
   // --- Admin con el correo del CEO (C07) ---
@@ -228,7 +230,7 @@ export async function up({ context: queryInterface }) {
       });
       const route = routes[index % routes.length];
       const lastPosition = STOPS[3 + index];
-      await Trip.create({
+      const trip = await Trip.create({
         shiftId: shift.id,
         routeId: route.id,
         sequence: 1,
@@ -239,6 +241,19 @@ export async function up({ context: queryInterface }) {
         lastLongitude: lastPosition.longitude,
         lastLocationAt: new Date(Date.now() - 60 * 1000),
       });
+      // Copia de paraderos del viaje en curso (C03), como hará el inicio de
+      // viaje de la Fase 6.
+      const routeStops = await RouteStop.findAll({
+        where: { routeId: route.id },
+        order: [['stopOrder', 'ASC']],
+      });
+      for (const routeStop of routeStops) {
+        await TripStop.create({
+          tripId: trip.id,
+          stopId: routeStop.stopId,
+          stopOrder: routeStop.stopOrder,
+        });
+      }
     }
   }
 }
