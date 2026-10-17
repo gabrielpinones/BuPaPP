@@ -1,0 +1,249 @@
+import { Op } from 'sequelize';
+import {
+  Line,
+  OperationSettings,
+  Route,
+  RouteStop,
+  Shift,
+  Stop,
+  Trip,
+  TripStop,
+  Vehicle,
+} from '../../db/models/index.js';
+import { sequelize } from '../../db/connection.js';
+import { GPS_ACCURACY_MAX_M } from '../../config/constants.js';
+import { AppError, ConflictError } from '../../shared/errors.js';
+import { publishVehiclePosition } from '../../realtime/index.js';
+import { detectPasses } from './detection.js';
+
+// GPS del conductor en viaje (C79, C03, C51). El lote solo se acepta con un
+// viaje en curso asignado a ese conductor; se descartan las lecturas con
+// precisión peor que 50 m, se guarda solo la última posición (doc 2.2) y se
+// marcan los paraderos superados o sin registro, todo en una transacción.
+
+async function loadSettings() {
+  const settings = await OperationSettings.findOne();
+  if (!settings) {
+    throw new AppError(
+      'La configuración de operación no está inicializada; ejecuta npm run seed',
+      500,
+      'SETTINGS_NOT_INITIALIZED',
+    );
+  }
+  return settings;
+}
+
+// Paraderos del viaje en orden (C03). Si el viaje todavía no tiene copia
+// (se crea al iniciar el viaje, Fase 6), se copia desde el recorrido para
+// que el lote de GPS nunca falle por eso.
+async function loadTripStops(trip, transaction) {
+  const query = {
+    where: { tripId: trip.id },
+    order: [['stopOrder', 'ASC']],
+    include: [{ model: Stop, required: true }],
+    transaction,
+  };
+  const existing = await TripStop.findAll(query);
+  if (existing.length > 0) return existing;
+
+  const routeStops = await RouteStop.findAll({
+    where: { routeId: trip.routeId },
+    order: [['stopOrder', 'ASC']],
+    include: [{ model: Stop, required: true }],
+    transaction,
+  });
+  if (routeStops.length === 0) {
+    throw new ConflictError(
+      'El recorrido del viaje no tiene paraderos; no se puede registrar el GPS',
+    );
+  }
+  await TripStop.bulkCreate(
+    routeStops.map((routeStop) => ({
+      tripId: trip.id,
+      stopId: routeStop.stopId,
+      stopOrder: routeStop.stopOrder,
+    })),
+    { transaction },
+  );
+  return TripStop.findAll(query);
+}
+
+export async function submitLocations({ user, tripId, locations }) {
+  const trip = await Trip.findByPk(tripId, {
+    include: [
+      { model: Route, required: true, include: [{ model: Line, required: true }] },
+      { model: Shift, required: true, include: [{ model: Vehicle, required: true }] },
+    ],
+  });
+  // 404 también cuando el viaje es de otro conductor: no se filtra su existencia.
+  if (!trip || trip.Shift.driverId !== user.id) {
+    throw new AppError(
+      404,
+      'TRIP_NOT_FOUND',
+      'El viaje no existe o no está asignado a este conductor',
+    );
+  }
+  if (trip.status !== 'IN_PROGRESS') {
+    throw new AppError(
+      409,
+      'TRIP_NOT_IN_PROGRESS',
+      'El viaje no está en curso; no se registra la ubicación',
+    );
+  }
+
+  const settings = await loadSettings();
+  const readings = locations
+    .map((location) => ({ ...location, recordedAt: new Date(location.recordedAt) }))
+    .sort((a, b) => a.recordedAt - b.recordedAt);
+  const kept = readings.filter(
+    (reading) => !reading.accuracyM || reading.accuracyM <= GPS_ACCURACY_MAX_M,
+  );
+
+  let passed = [];
+  let unregistered = [];
+  let advancedPosition = null;
+
+  await sequelize.transaction(async (transaction) => {
+    const tripStops = await loadTripStops(trip, transaction);
+    const byId = new Map(tripStops.map((tripStop) => [tripStop.id, tripStop]));
+    const pendingStops = tripStops
+      .filter((tripStop) => tripStop.passStatus === 'PENDING')
+      .map((tripStop) => ({
+        tripStopId: tripStop.id,
+        latitude: tripStop.Stop.latitude,
+        longitude: tripStop.Stop.longitude,
+        done: false,
+      }));
+
+    const detection = detectPasses({
+      readings: kept,
+      pendingStops,
+      radiusM: settings.stopPassRadiusM,
+      maxSegmentSeconds: settings.staleLocationSeconds,
+    });
+
+    for (const hit of detection.passed) {
+      await TripStop.update(
+        { passStatus: 'PASSED', passedAt: hit.passedAt },
+        { where: { id: hit.tripStopId }, transaction },
+      );
+      const tripStop = byId.get(hit.tripStopId);
+      passed.push({
+        tripStopId: hit.tripStopId,
+        stopId: tripStop.stopId,
+        code: tripStop.Stop.code,
+        name: tripStop.Stop.name,
+        passedAt: hit.passedAt,
+      });
+    }
+    for (const missed of detection.unregistered) {
+      await TripStop.update(
+        { passStatus: 'UNREGISTERED' },
+        { where: { id: missed.tripStopId }, transaction },
+      );
+      const tripStop = byId.get(missed.tripStopId);
+      unregistered.push({
+        tripStopId: missed.tripStopId,
+        stopId: tripStop.stopId,
+        code: tripStop.Stop.code,
+        name: tripStop.Stop.name,
+      });
+    }
+
+    const newest = kept.length > 0 ? kept[kept.length - 1] : null;
+    if (newest && (!trip.lastLocationAt || newest.recordedAt > trip.lastLocationAt)) {
+      await Trip.update(
+        {
+          lastLatitude: newest.latitude,
+          lastLongitude: newest.longitude,
+          lastLocationAt: newest.recordedAt,
+        },
+        { where: { id: trip.id }, transaction },
+      );
+      advancedPosition = {
+        latitude: newest.latitude,
+        longitude: newest.longitude,
+        at: newest.recordedAt,
+      };
+    }
+  });
+
+  if (advancedPosition) {
+    publishVehiclePosition({
+      tripId: trip.id,
+      lineId: trip.Route.lineId,
+      direction: trip.Route.direction,
+      vehicleIdentifier: trip.Shift.Vehicle.identifier,
+      ...advancedPosition,
+    });
+  }
+
+  return {
+    received: locations.length,
+    accepted: kept.length,
+    discardedAccuracy: locations.length - kept.length,
+    lastPosition: advancedPosition,
+    passed,
+    unregistered,
+  };
+}
+
+function serializeLiveTrip(trip, settings, nowMs) {
+  const ageSeconds = trip.lastLocationAt
+    ? Math.round((nowMs - trip.lastLocationAt.getTime()) / 1000)
+    : 0;
+  return {
+    tripId: trip.id,
+    line: trip.Route
+      ? { id: trip.Route.Line.id, code: trip.Route.Line.code, name: trip.Route.Line.name }
+      : null,
+    direction: trip.Route?.direction ?? null,
+    vehicleIdentifier: trip.Shift?.Vehicle?.identifier ?? null,
+    latitude: trip.lastLatitude,
+    longitude: trip.lastLongitude,
+    at: trip.lastLocationAt,
+    stale: ageSeconds > settings.staleLocationSeconds,
+  };
+}
+
+// Viajes en curso con posición no perdida (más reciente que
+// lost_location_seconds).
+async function freshTripsWithPosition() {
+  const settings = await loadSettings();
+  const cutoff = new Date(Date.now() - settings.lostLocationSeconds * 1000);
+  const trips = await Trip.findAll({
+    where: { status: 'IN_PROGRESS', lastLocationAt: { [Op.gte]: cutoff } },
+    include: [
+      { model: Route, required: true, include: [{ model: Line, required: true }] },
+      { model: Shift, required: true, include: [{ model: Vehicle, required: true }] },
+    ],
+    order: [['id', 'ASC']],
+  });
+  return { settings, trips };
+}
+
+// RED-03*: vehículos en servicio de una línea ahora. «stale» si la última
+// lectura supera stale_location_seconds; si supera lost_location_seconds el
+// vehículo ni siquiera se lista.
+export async function lineLive(lineId) {
+  const line = await Line.findByPk(lineId);
+  if (!line) throw new AppError(404, 'LINE_NOT_FOUND', 'La línea no existe');
+  const { settings, trips } = await freshTripsWithPosition();
+  const vehicles = trips
+    .filter((trip) => trip.Route.lineId === line.id)
+    .map((trip) => serializeLiveTrip(trip, settings, Date.now()));
+  return {
+    line: { id: line.id, code: line.code, name: line.name, color: line.color },
+    vehicles,
+  };
+}
+
+// ADM-04: monitoreo global de la operación en curso.
+export async function operationLive() {
+  const { settings, trips } = await freshTripsWithPosition();
+  const nowMs = Date.now();
+  return {
+    items: trips.map((trip) => serializeLiveTrip(trip, settings, nowMs)),
+    total: trips.length,
+  };
+}

@@ -46,6 +46,7 @@ export const ALIAS = { MIN: 1, MAX: 15, RE: /^[A-Za-z0-9]{1,15}$/ }; // C23
 export const DRIVER_GPS = { INTERVAL_SECONDS: 5, DISTANCE_M: 10 };
 
 export const GPS_ACCURACY_MAX_M = 50; // se descartan lecturas peores que esto (C03)
+export const GPS_BATCH_MAX = 100; // tope de posiciones por lote (supuesto, ver README)
 
 export const HIDE_VEHICLE_SECONDS = 10 * 60; // ocultar vehículo al pasajero (C43)
 
