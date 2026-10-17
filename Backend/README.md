@@ -37,16 +37,16 @@ src/
 ├── config/        env.js (zod, falla rápido) · constants.js · logger.js (winston)
 ├── db/            connection.js · migrator.js (umzug) · enums.js · models/ (25) · migrations/ · seeders/
 ├── middlewares/   requestId · requestLogger · validate (zod) · auth (JWT) · notFound · errorHandler
-├── modules/       acc (Fase 2) · red · via · veh · adm · ntf (placeholders hasta su fase)
-├── shared/        errors.js · pagination.js · force.js · time.js (Luxon) · password.js · jwt.js · crypto.js (AES-256-GCM) · totp.js · mailer.js · sms.js · rateLimit.js
+├── modules/       acc (Fase 2) · red (Fase 3) · via · veh · adm · ntf (placeholders hasta su fase)
+├── shared/        errors.js · pagination.js · force.js · time.js (Luxon) · password.js · jwt.js · crypto.js (AES-256-GCM) · totp.js · mailer.js · sms.js · rateLimit.js · geo.js (Haversine)
 ├── realtime/      Socket.IO: index.js · socketAuth.js (JWT del handshake, Fase 2)
 ├── jobs/          tareas programadas (node-cron; fases 4 y 8)
-├── routing/       RoutingProvider con OpenRouteService (Fase 3, C35)
+├── routing/       RoutingProvider con OpenRouteService (C35): provider.js
 ├── docs/          openapi.js (esquema OpenAPI base)
 ├── app.js         aplicación Express (sin listen, para las pruebas)
 └── server.js      servidor HTTP + Socket.IO + apagado ordenado
 scripts/           migrate.js · seed.js · simulate.js
-tests/             suite Vitest (98 pruebas)
+tests/             suite Vitest (115 pruebas)
 uploads/           fotos de perfil e incidencias (fases 2 y 6)
 data/              archivo SQLite (ignorado por git, se crea solo)
 ```
@@ -113,9 +113,10 @@ El resto de los parámetros vive en `src/config/constants.js`:
 - El pool de Sequelize queda en **una conexión** para SQLite: los PRAGMA son por conexión y así aplican de forma determinista; SQLite tiene un solo escritor de todas formas (mitigación de R5).
 - **PostgreSQL en producción** cambiando solo `DB_DIALECT=postgres` + `DATABASE_URL`; el código no depende del dialecto (RNF-08, RNF-15).
 - **Migraciones con umzug** (no sequelize-cli): sequelize-cli asume CommonJS y choca con `"type": "module"`; umzug corre módulos ES de forma nativa y da up/down programático para scripts y pruebas.
-- `npm run seed` es idempotente: si la migración se deshizo y rehízo, restaura la fila por defecto de `operation_settings` aunque el seeder ya figure como ejecutado.
+- `npm run seed` es idempotente: si la migración se deshizo y rehízo, restaura la fila por defecto de `operation_settings` aunque el seeder ya figure como ejecutado. El seeder `002-demo-data.js` crea el catálogo de desarrollo: admin con `ADMIN_SEED_EMAIL`, 3 líneas con ida y vuelta y sus horarios, 10 paraderos, 10 vehículos, 3 conductores y turnos de hoy con un viaje en curso cada uno (C44). Las claves iniciales salen de `ADMIN_SEED_PASSWORD` o se generan al azar y se muestran una vez en los logs.
 - **Modelo de datos (Fase 1)**: las 25 tablas del diagrama 7 en 6 migraciones por bloques (cuentas, red, operación, vínculo, avisos); enumeraciones compartidas en `src/db/enums.js`. Únicos simples y compuestos, CHECK (propietario único, day_of_week 0–6) e índices únicos parciales (vinculación activa, solicitud abierta, dedup) creados en las migraciones. La migración 007 agrega `verification_tokens.created_at` (necesario para el reenvío a los 60 s, C10/C12; no estaba en el diagrama 7).
 - Ojo al escribir migraciones nuevas: en SQLite, agregar un CHECK con `addConstraint` reconstruye la tabla y **destruye los índices creados antes**; por eso en estas migraciones el CHECK siempre va primero y los índices después.
+- Ojo al escribir seeders nuevos: umzug los carga con `import()` dinámico y, bajo Vitest, ese módulo puede caer en un segundo grafo con **otra instancia de Sequelize** (otra base `:memory:` vacía). Por eso los seeders trabajan sobre el `context` que les pasa umzug (`queryInterface.sequelize`) definiendo los modelos con las funciones puras `defineX` de `src/db/models/`, nunca sobre el singleton de `models/index.js`.
 
 ## Seguridad
 
@@ -169,6 +170,11 @@ El ayudante pidió documentarlas, fase a fase. Ninguna fue revisada una por una 
 - Límite de `/auth` por IP: 100 solicitudes por ventana de 15 minutos (`constants.js`).
 - `verification_tokens.created_at` (migración 007): agregada para el reenvío a los 60 s; no estaba en el diagrama 7.
 
+**Fase 3 — red de transporte**:
+
+- C39 — radio por defecto de paraderos cercanos 500 m y largo mínimo de búsqueda 2 caracteres (`constants.js`).
+- C44 — el seed crea turnos de hoy con un viaje en curso por conductor (3 en total), listos para el simulador de la Fase 4.
+
 ## Supuestos
 
 Decisiones que no están en los documentos (opción conservadora; se pueden ajustar):
@@ -187,6 +193,10 @@ Decisiones que no están en los documentos (opción conservadora; se pueden ajus
 - Fase 2 — desactivar el 2FA exige un código TOTP válido; quien pierda el autenticador depende del restablecimiento del admin (C13, en la Fase de administración).
 - Fase 2 — sin `GOOGLE_CLIENT_ID`, el acceso con Google responde 503 (`GOOGLE_NOT_CONFIGURED`); el código de verificación se invalida al agotar los 5 intentos (hay que pedir uno nuevo, C10/C12).
 - Fase 2 — las fotos de perfil se sirven sin autenticación en `/uploads` (la app debe poder mostrarlas; la protección no está en los documentos y se deja como mejora); la sesión de invitado se desliza con cada solicitud autenticada (24 h sin actividad, C06).
+- Fase 3 — el listado de líneas muestra las ACTIVE y las SUSPENDED (esta última con su motivo, según RED-01: «las suspendidas se muestran con un aviso») y oculta las INACTIVE; suspender una línea INACTIVE responde 409.
+- Fase 3 — los horarios de un recorrido se entregan ordenados por dayOfWeek (0 a 6) y las horas en formato `HH:MM`.
+- Fase 3 — la geometría de los recorridos sembrados queda PENDING: se calcula con `POST /api/v1/admin/routes/:id/recalculate` una vez definido `ORS_API_KEY` (sin clave responde 503 y el estado no cambia).
+- Fase 3 — contraseñas del seed: los documentos no dicen cómo entra el admin por primera vez; con `ADMIN_SEED_PASSWORD` definida esa es la clave del admin y de los conductores de prueba, y si no se define, el seed genera una aleatoria y la muestra una vez en los logs.
 
 ## Dudas abiertas
 

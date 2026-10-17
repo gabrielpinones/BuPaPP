@@ -730,6 +730,184 @@ export const openapiDocument = {
         },
       },
     },
+    '/lines': {
+      get: {
+        tags: ['RED'],
+        summary: 'Listar líneas visibles (RED-01, C34)',
+        description:
+          'Sin sesión. Incluye inicio y término del recorrido de ida, y si la línea está «en horario» según la hora de Chile. Las desactivadas no aparecen; las suspendidas vienen con su motivo.',
+        operationId: 'listLines',
+        responses: {
+          200: {
+            description: 'Arreglo de líneas ordenadas por código',
+            content: {
+              'application/json': {
+                schema: { type: 'array', items: { $ref: '#/components/schemas/LineSummary' } },
+              },
+            },
+          },
+        },
+      },
+    },
+    '/lines/{id}': {
+      get: {
+        tags: ['RED'],
+        summary: 'Detalle de una línea con recorridos, horarios y paraderos ordenados (RED-01)',
+        operationId: 'getLine',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: {
+            description: 'Detalle de la línea',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/LineDetail' } },
+            },
+          },
+          404: { $ref: '#/components/responses/NotFound' },
+        },
+      },
+    },
+    '/stops': {
+      get: {
+        tags: ['RED'],
+        summary: 'Listar paraderos activos, con filtros (RED-02, C39, C40)',
+        description:
+          'Sin sesión. Filtra por área visible (bbox) o cercanía a un punto (near + radiusM). La ubicación del pasajero es opcional y no se guarda. Los desactivados se ocultan.',
+        operationId: 'listStops',
+        parameters: [
+          {
+            name: 'bbox',
+            in: 'query',
+            schema: { type: 'string' },
+            description: 'minLon,minLat,maxLon,maxLat',
+          },
+          { name: 'near', in: 'query', schema: { type: 'string' }, description: 'lat,lon' },
+          { name: 'radiusM', in: 'query', schema: { type: 'integer', default: 500 } },
+          {
+            name: 'q',
+            in: 'query',
+            schema: { type: 'string' },
+            description: 'Coincidencia parcial por código o nombre',
+          },
+        ],
+        responses: {
+          200: {
+            description: 'Arreglo de paraderos (con distanceM si se filtró por cercanía)',
+            content: {
+              'application/json': {
+                schema: { type: 'array', items: { $ref: '#/components/schemas/Stop' } },
+              },
+            },
+          },
+          400: { $ref: '#/components/responses/BadRequest' },
+        },
+      },
+    },
+    '/stops/{id}': {
+      get: {
+        tags: ['RED'],
+        summary: 'Detalle de un paradero con las líneas que pasan y sus sentidos (RED-02)',
+        operationId: 'getStop',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: {
+            description: 'Detalle del paradero',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/StopDetail' } },
+            },
+          },
+          404: { $ref: '#/components/responses/NotFound' },
+        },
+      },
+    },
+    '/search': {
+      get: {
+        tags: ['RED'],
+        summary: 'Buscar líneas y paraderos por código o nombre (C38)',
+        description:
+          'Sin sesión. Coincidencia parcial sin distinguir mayúsculas ni tildes sobre la columna normalizada search_text.',
+        operationId: 'search',
+        parameters: [
+          { name: 'q', in: 'query', required: true, schema: { type: 'string', minLength: 2 } },
+        ],
+        responses: {
+          200: {
+            description: '{ lines, stops }',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/SearchResult' } },
+            },
+          },
+          400: { $ref: '#/components/responses/BadRequest' },
+          429: { $ref: '#/components/responses/RateLimited' },
+        },
+      },
+    },
+    '/admin/lines/{id}/suspend': {
+      post: {
+        tags: ['RED'],
+        summary: 'Suspender una línea con motivo y fecha estimada opcional (C37)',
+        operationId: 'suspendLine',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['reason'],
+                properties: {
+                  reason: { type: 'string', minLength: 3 },
+                  expectedResumeAt: { type: 'string', format: 'date-time' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Línea suspendida' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { $ref: '#/components/responses/NotFound' },
+          409: { $ref: '#/components/responses/Conflict' },
+        },
+      },
+    },
+    '/admin/lines/{id}/reactivate': {
+      post: {
+        tags: ['RED'],
+        summary: 'Reactivar una línea suspendida (C37)',
+        operationId: 'reactivateLine',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: { description: 'Línea activa de nuevo' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { $ref: '#/components/responses/NotFound' },
+          409: { $ref: '#/components/responses/Conflict' },
+        },
+      },
+    },
+    '/admin/routes/{id}/recalculate': {
+      post: {
+        tags: ['RED'],
+        summary: 'Recalcular el trazado de un recorrido con OpenRouteService (C35)',
+        description:
+          'Guarda geometría, distancia y duración estimada. Si falla, el recorrido queda FAILED y no se usa en nuevas asignaciones hasta recalcularlo. Requiere ORS_API_KEY.',
+        operationId: 'recalculateRoute',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: { description: 'Trazado calculado (geometryStatus READY)' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { $ref: '#/components/responses/NotFound' },
+          409: { description: 'El recorrido necesita al menos 2 paraderos' },
+          502: { description: 'El proveedor de rutas falló (geometryStatus FAILED)' },
+          503: { description: 'ORS no configurado (ORS_NOT_CONFIGURED)' },
+        },
+      },
+    },
   },
   components: {
     securitySchemes: {
@@ -758,6 +936,123 @@ export const openapiDocument = {
       },
     },
     schemas: {
+      LineSummary: {
+        type: 'object',
+        properties: {
+          id: { type: 'integer' },
+          code: { type: 'string', example: '101' },
+          name: { type: 'string' },
+          color: { type: 'string', example: '#E53935' },
+          status: { type: 'string', enum: ['ACTIVE', 'SUSPENDED'] },
+          statusReason: { type: ['string', 'null'] },
+          expectedResumeAt: { type: ['string', 'null'], format: 'date-time' },
+          inServiceNow: {
+            type: 'boolean',
+            description: '¿Algún recorrido dentro de su horario hoy (hora de Chile)?',
+          },
+          endpoints: {
+            type: 'object',
+            properties: {
+              start: { $ref: '#/components/schemas/StopRef' },
+              end: { $ref: '#/components/schemas/StopRef' },
+            },
+          },
+        },
+      },
+      LineDetail: {
+        allOf: [
+          { $ref: '#/components/schemas/LineSummary' },
+          {
+            type: 'object',
+            properties: {
+              routes: { type: 'array', items: { $ref: '#/components/schemas/RouteDetail' } },
+            },
+          },
+        ],
+      },
+      RouteDetail: {
+        type: 'object',
+        properties: {
+          id: { type: 'integer' },
+          direction: { type: 'string', enum: ['OUTBOUND', 'INBOUND'] },
+          isActive: { type: 'boolean' },
+          geometryStatus: { type: 'string', enum: ['PENDING', 'READY', 'FAILED'] },
+          geometry: {
+            nullable: true,
+            description: 'GeoJSON del trazado (null hasta calcular, C35)',
+          },
+          distanceM: { type: ['integer', 'null'] },
+          estimatedDurationS: { type: ['integer', 'null'] },
+          schedules: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                dayOfWeek: { type: 'integer', minimum: 0, maximum: 6 },
+                startTime: { type: 'string', example: '06:30' },
+                endTime: { type: 'string', example: '22:30' },
+              },
+            },
+          },
+          stops: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                stopOrder: { type: 'integer' },
+                stop: { $ref: '#/components/schemas/Stop' },
+              },
+            },
+          },
+        },
+      },
+      StopRef: {
+        type: ['object', 'null'],
+        properties: { code: { type: 'string' }, name: { type: 'string' } },
+      },
+      Stop: {
+        type: 'object',
+        properties: {
+          id: { type: 'integer' },
+          code: { type: 'string' },
+          name: { type: 'string' },
+          latitude: { type: 'number' },
+          longitude: { type: 'number' },
+          distanceM: { type: 'integer', description: 'Solo cuando se filtra por cercanía' },
+        },
+      },
+      StopDetail: {
+        allOf: [
+          { $ref: '#/components/schemas/Stop' },
+          {
+            type: 'object',
+            properties: {
+              isActive: { type: 'boolean' },
+              lines: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    lineId: { type: 'integer' },
+                    code: { type: 'string' },
+                    name: { type: 'string' },
+                    color: { type: 'string' },
+                    direction: { type: 'string', enum: ['OUTBOUND', 'INBOUND'] },
+                    routeId: { type: 'integer' },
+                  },
+                },
+              },
+            },
+          },
+        ],
+      },
+      SearchResult: {
+        type: 'object',
+        properties: {
+          lines: { type: 'array', items: { $ref: '#/components/schemas/LineSummary' } },
+          stops: { type: 'array', items: { $ref: '#/components/schemas/Stop' } },
+        },
+      },
       UserProfile: {
         type: 'object',
         properties: {
