@@ -16,6 +16,41 @@ import { AppError } from '../../shared/errors.js';
 import { haversineM } from '../../shared/geo.js';
 import { publishToTripRoom } from '../../realtime/index.js';
 
+// Cierra el contexto VIA de un viaje que termina o se cancela (ciclos de
+// vida): las vinculaciones activas quedan con endReason TRIP_FINISHED o
+// TRIP_CANCELLED y las solicitudes abiertas con el mismo closeReason. Corre
+// dentro de la transacción del evento (cierre de viaje y desvinculación);
+// devuelve los eventos para publicarlos tras el commit, como
+// advanceStopRequests. Con linkageId cierra solo esa vinculación (UNLINKED).
+export async function closeTripContext({ tripId, reason, linkageId, transaction }) {
+  const closedAt = new Date();
+  const linkages = await Linkage.findAll({
+    where: { tripId, unlinkedAt: null, ...(linkageId ? { id: linkageId } : {}) },
+    transaction,
+  });
+  const events = [];
+  for (const linkage of linkages) {
+    await linkage.update({ unlinkedAt: closedAt, endReason: reason }, { transaction });
+    const open = await StopRequest.findAll({
+      where: { linkageId: linkage.id, status: { [Op.ne]: 'CLOSED' } },
+      include: [{ model: Stop }],
+      transaction,
+    });
+    for (const request of open) {
+      await request.update({ status: 'CLOSED', closeReason: reason, closedAt }, { transaction });
+      events.push({
+        tripId,
+        requestId: request.id,
+        linkageId: linkage.id,
+        status: 'CLOSED',
+        closeReason: reason,
+        stop: { code: request.Stop.code, name: request.Stop.name },
+      });
+    }
+  }
+  return { closedAt, events };
+}
+
 // Vínculo y solicitud de parada (VIA-01 a VIA-03, C45 a C52). El CEO definió
 // el 13-10-2026: vincular solo exige un viaje en curso del vehículo (C46, sin
 // validar la ubicación del pasajero); una vinculación activa por pasajero;
@@ -142,32 +177,24 @@ export async function unlink({ auth, linkageId }) {
   const linkage = await ownedLinkage(auth, linkageId);
   requireActive(linkage);
 
-  const closedAt = new Date();
-  const events = [];
+  let closed;
   await sequelize.transaction(async (transaction) => {
-    await linkage.update({ unlinkedAt: closedAt, endReason: 'UNLINKED' }, { transaction });
-    const open = await StopRequest.findAll({
-      where: { linkageId: linkage.id, status: { [Op.ne]: 'CLOSED' } },
-      include: [{ model: Stop }],
+    closed = await closeTripContext({
+      tripId: linkage.tripId,
+      reason: 'UNLINKED',
+      linkageId: linkage.id,
       transaction,
     });
-    for (const request of open) {
-      await request.update(
-        { status: 'CLOSED', closeReason: 'UNLINKED', closedAt },
-        { transaction },
-      );
-      events.push({ requestId: request.id, status: 'CLOSED', closeReason: 'UNLINKED' });
-    }
   });
 
-  for (const event of events) {
+  for (const event of closed.events) {
     publishToTripRoom(linkage.tripId, 'request:status', { tripId: linkage.tripId, ...event });
   }
   return {
     id: linkage.id,
-    unlinkedAt: closedAt,
+    unlinkedAt: closed.closedAt,
     endReason: 'UNLINKED',
-    closedRequests: events.length,
+    closedRequests: closed.events.length,
   };
 }
 
