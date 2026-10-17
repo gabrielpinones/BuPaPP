@@ -1154,6 +1154,323 @@ export const openapiDocument = {
         },
       },
     },
+    '/driver/shifts': {
+      get: {
+        tags: ['VEH'],
+        summary: 'Turnos asignados al conductor (VEH-01)',
+        description: 'Lista paginada de turnos propios con sus viajes. Requiere rol DRIVER.',
+        operationId: 'listDriverShifts',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          {
+            name: 'status',
+            in: 'query',
+            required: false,
+            schema: {
+              type: 'string',
+              enum: ['SCHEDULED', 'IN_PROGRESS', 'FINISHED', 'CANCELLED', 'NOT_PERFORMED'],
+            },
+          },
+          { name: 'page', in: 'query', schema: { type: 'integer' } },
+          { name: 'pageSize', in: 'query', schema: { type: 'integer' } },
+        ],
+        responses: {
+          200: {
+            description: 'Turnos del conductor',
+            content: {
+              'application/json': {
+                schema: {
+                  allOf: [
+                    { $ref: '#/components/schemas/PagedList' },
+                    {
+                      type: 'object',
+                      properties: {
+                        items: {
+                          type: 'array',
+                          items: { $ref: '#/components/schemas/ShiftDetail' },
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol DRIVER' },
+        },
+      },
+    },
+    '/driver/shifts/{id}': {
+      get: {
+        tags: ['VEH'],
+        summary: 'Detalle de un turno propio con sus viajes (VEH-01)',
+        operationId: 'getDriverShift',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: {
+            description: 'Turno con viajes y justificación',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/ShiftDetail' } },
+            },
+          },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol DRIVER' },
+          404: { description: 'Turno inexistente o ajeno' },
+        },
+      },
+    },
+    '/driver/shifts/{id}/start': {
+      post: {
+        tags: ['VEH'],
+        summary: 'Iniciar el turno registrando el estado del vehículo (VEH-03, C53, C58, C59)',
+        description:
+          'Desde 30 min antes de la hora prevista (C53). El conductor registra el vehículo ' +
+          'como operativo o con observaciones (descripción de al menos 10 caracteres, C58); ' +
+          'no puede iniciar con el vehículo fuera de servicio (C60) ni ponerlo en mantenimiento ' +
+          '(C59). Guarda el atraso de inicio (C62).',
+        operationId: 'startShift',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/StartShiftRequest' } },
+          },
+        },
+        responses: {
+          200: {
+            description: 'Turno en curso',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/ShiftDetail' } },
+            },
+          },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol DRIVER' },
+          404: { description: 'Turno inexistente o ajeno' },
+          409: {
+            description:
+              'No está programado (SHIFT_NOT_SCHEDULED); antes de la ventana anticipada (TOO_EARLY); vehículo fuera de servicio (VEHICLE_NOT_OPERATIONAL)',
+          },
+        },
+      },
+    },
+    '/driver/shifts/{id}/finish': {
+      post: {
+        tags: ['VEH'],
+        summary: 'Finalizar el turno (VEH-03, C62, C64)',
+        description:
+          'Sus viajes sin iniciar quedan CANCELLED con NOT_PERFORMED (C64) y se evalúa el ' +
+          'término anticipado contra la tolerancia (C62). No se puede cerrar con un viaje en curso.',
+        operationId: 'finishShift',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: {
+            description: 'Turno finalizado con la cuenta de viajes cancelados',
+            content: {
+              'application/json': {
+                schema: {
+                  allOf: [
+                    { $ref: '#/components/schemas/ShiftDetail' },
+                    { type: 'object', properties: { cancelledTrips: { type: 'integer' } } },
+                  ],
+                },
+              },
+            },
+          },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol DRIVER' },
+          404: { description: 'Turno inexistente o ajeno' },
+          409: {
+            description:
+              'El turno no está en curso (SHIFT_NOT_IN_PROGRESS); hay un viaje en curso (TRIP_IN_PROGRESS)',
+          },
+        },
+      },
+    },
+    '/driver/shifts/{id}/vehicle-status': {
+      post: {
+        tags: ['VEH'],
+        summary: 'Cambiar el estado del vehículo durante el turno (C58, C59, C60)',
+        description:
+          'El conductor solo puede marcar «operativo con observaciones» o «fuera de servicio», ' +
+          'con descripción de al menos 10 caracteres (C58); volver a operativo es del admin (C59). ' +
+          'Fuera de servicio con un viaje en curso lo finaliza con VEHICLE_OUT_OF_SERVICE, cierra ' +
+          'vínculos y solicitudes (TRIP_FINISHED) y avisa al admin; los viajes pendientes quedan ' +
+          'bloqueados hasta que el admin reasigne o cancele (C60).',
+        operationId: 'setVehicleStatus',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/VehicleStatusRequest' } },
+          },
+        },
+        responses: {
+          200: {
+            description: 'Estado registrado; finishedTripId indica el viaje cerrado por C60',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/VehicleStatusResult' } },
+            },
+          },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol DRIVER' },
+          404: { description: 'Turno inexistente o ajeno' },
+          409: { description: 'El turno no está en curso (SHIFT_NOT_IN_PROGRESS)' },
+        },
+      },
+    },
+    '/driver/shifts/{id}/justification': {
+      put: {
+        tags: ['VEH'],
+        summary: 'Justificar el atraso del turno (C63)',
+        description:
+          'Opcional, una por turno, editable hasta 24 h después de su término (el real si ' +
+          'ya cerró, o el previsto). El admin la lee; no hay aprobación.',
+        operationId: 'setJustification',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/JustificationRequest' } },
+          },
+        },
+        responses: {
+          200: {
+            description: 'Justificación guardada',
+            content: {
+              'application/json': {
+                type: 'object',
+                properties: {
+                  id: { type: 'integer' },
+                  justification: { type: 'string' },
+                  updated: { type: 'boolean' },
+                },
+              },
+            },
+          },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol DRIVER' },
+          404: { description: 'Turno inexistente o ajeno' },
+          409: { description: 'Fuera de la ventana de 24 h (JUSTIFICATION_WINDOW_CLOSED)' },
+        },
+      },
+    },
+    '/driver/trips/{id}/start': {
+      post: {
+        tags: ['VEH'],
+        summary: 'Iniciar un viaje del turno (VEH-01, C53, C65)',
+        description:
+          'Con el turno en curso, en el orden asignado, uno a la vez y desde 15 min antes de ' +
+          'su hora (C53). Copia los paraderos y la geometría del recorrido (C65). Si el vehículo ' +
+          'no está operativo el viaje queda bloqueado (C60).',
+        operationId: 'startTrip',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: {
+            description: 'Viaje en curso con sus paraderos',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/TripStarted' } },
+            },
+          },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol DRIVER' },
+          404: { description: 'Viaje inexistente o ajeno' },
+          409: {
+            description:
+              'Turno no iniciado (SHIFT_NOT_IN_PROGRESS); viaje no programado (TRIP_NOT_SCHEDULED); ya hay uno en curso (TRIP_ALREADY_IN_PROGRESS); fuera de orden (TRIP_OUT_OF_ORDER); antes de la ventana (TOO_EARLY); vehículo no operativo (VEHICLE_NOT_OPERATIONAL)',
+          },
+        },
+      },
+    },
+    '/driver/trips/{id}/finish': {
+      post: {
+        tags: ['VEH'],
+        summary: 'Finalizar el viaje (VEH-01, C55)',
+        description:
+          'Si el último paradero está superado queda TERMINAL_REACHED; si no, se exige motivo ' +
+          'y queda EARLY_FINISH. Cierra las vinculaciones y solicitudes abiertas con TRIP_FINISHED; ' +
+          'el aviso a pasajeros con solicitud llega en la Fase 8.',
+        operationId: 'finishTrip',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        requestBody: {
+          required: false,
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/FinishTripRequest' } },
+          },
+        },
+        responses: {
+          200: {
+            description: 'Viaje finalizado',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/TripBrief' } },
+            },
+          },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol DRIVER' },
+          404: { description: 'Viaje inexistente o ajeno' },
+          409: {
+            description:
+              'El viaje no está en curso (TRIP_NOT_IN_PROGRESS); sin motivo lejos del terminal (TRIP_TERMINAL_NOT_REACHED)',
+          },
+        },
+      },
+    },
+    '/driver/incidents': {
+      post: {
+        tags: ['VEH'],
+        summary: 'Reportar una incidencia (VEH-03, C61)',
+        description:
+          'Tipo, gravedad, comentario y foto opcional (JPG/PNG, máximo 5 MB, reescalada a ' +
+          '1600 px). Requiere un turno en curso: el vehículo es el del turno y el viaje en curso ' +
+          'queda asociado. Nace ABIERTA y el aviso va solo al admin (C61), que decide escalarla.',
+        operationId: 'createIncident',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'multipart/form-data': {
+              schema: {
+                type: 'object',
+                required: ['type', 'severity', 'description'],
+                properties: {
+                  type: { type: 'string', enum: ['VEHICLE', 'ROUTE'] },
+                  severity: { type: 'string', enum: ['LOW', 'MEDIUM', 'HIGH'] },
+                  description: { type: 'string' },
+                  photo: {
+                    type: 'string',
+                    format: 'binary',
+                    description: 'Foto opcional (JPG/PNG, máximo 5 MB)',
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: {
+            description: 'Incidencia registrada',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/IncidentReported' } },
+            },
+          },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol DRIVER' },
+          409: { description: 'Sin un turno en curso (NO_ACTIVE_SHIFT)' },
+        },
+      },
+    },
   },
   components: {
     securitySchemes: {
@@ -1404,6 +1721,11 @@ export const openapiDocument = {
             items: { $ref: '#/components/schemas/DetectedStop' },
             description: 'Paraderos saltados sin registro, para revisión del admin (C03)',
           },
+          arrivedTerminal: {
+            type: 'boolean',
+            description:
+              'true cuando el lote superó el último paradero; fija arrivedTerminalAt para el cierre automático (C55)',
+          },
         },
       },
       LiveVehicle: {
@@ -1571,6 +1893,174 @@ export const openapiDocument = {
             type: 'boolean',
             description: 'true cuando es un reintento con la misma clave y destino',
           },
+        },
+      },
+      ShiftDetail: {
+        type: 'object',
+        properties: {
+          id: { type: 'integer' },
+          status: {
+            type: 'string',
+            enum: ['SCHEDULED', 'IN_PROGRESS', 'FINISHED', 'CANCELLED', 'NOT_PERFORMED'],
+          },
+          scheduledStart: { type: 'string', format: 'date-time' },
+          scheduledEnd: { type: 'string', format: 'date-time' },
+          actualStart: { type: ['string', 'null'], format: 'date-time' },
+          actualEnd: { type: ['string', 'null'], format: 'date-time' },
+          startDelayMin: {
+            type: ['integer', 'null'],
+            description: 'Atraso de inicio; negativo = adelanto (C62)',
+          },
+          endedEarly: {
+            type: 'boolean',
+            description: 'Cerró antes de lo previsto menos la tolerancia (C62)',
+          },
+          vehicle: {
+            type: ['object', 'null'],
+            properties: {
+              id: { type: 'integer' },
+              identifier: { type: 'string', example: 'V04' },
+              status: {
+                type: 'string',
+                enum: [
+                  'OPERATIONAL',
+                  'OPERATIONAL_WITH_OBSERVATIONS',
+                  'MAINTENANCE',
+                  'OUT_OF_SERVICE',
+                ],
+              },
+            },
+          },
+          justification: {
+            type: ['string', 'null'],
+            description: 'Solo en el detalle del turno propio (C63)',
+          },
+          trips: { type: 'array', items: { $ref: '#/components/schemas/TripBrief' } },
+        },
+      },
+      TripBrief: {
+        type: 'object',
+        properties: {
+          id: { type: 'integer' },
+          sequence: { type: 'integer' },
+          routeId: { type: 'integer' },
+          scheduledStart: { type: 'string', format: 'date-time' },
+          actualStart: { type: ['string', 'null'], format: 'date-time' },
+          actualEnd: { type: ['string', 'null'], format: 'date-time' },
+          status: { type: 'string', enum: ['SCHEDULED', 'IN_PROGRESS', 'FINISHED', 'CANCELLED'] },
+          endReason: {
+            type: ['string', 'null'],
+            enum: [
+              'TERMINAL_REACHED',
+              'EARLY_FINISH',
+              'VEHICLE_OUT_OF_SERVICE',
+              'AUTO_CLOSED',
+              null,
+            ],
+          },
+          cancelReason: {
+            type: ['string', 'null'],
+            enum: ['ADMIN', 'NOT_PERFORMED', 'FORCED_DEACTIVATION', null],
+          },
+          reasonNote: {
+            type: ['string', 'null'],
+            description: 'Motivo del término anticipado o de la cancelación (C55)',
+          },
+          startDelayMin: { type: ['integer', 'null'] },
+        },
+      },
+      TripStarted: {
+        type: 'object',
+        properties: {
+          trip: { $ref: '#/components/schemas/TripBrief' },
+          stops: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                tripStopId: { type: 'integer' },
+                stopId: { type: 'integer' },
+                code: { type: 'string' },
+                name: { type: 'string' },
+                stopOrder: { type: 'integer' },
+                latitude: { type: 'number' },
+                longitude: { type: 'number' },
+                passStatus: { type: 'string', enum: ['PENDING', 'PASSED', 'UNREGISTERED'] },
+              },
+            },
+          },
+        },
+      },
+      StartShiftRequest: {
+        type: 'object',
+        required: ['vehicleStatus'],
+        properties: {
+          vehicleStatus: {
+            type: 'string',
+            enum: ['OPERATIONAL', 'OPERATIONAL_WITH_OBSERVATIONS'],
+            description: 'C59/C60: no se puede iniciar con el vehículo fuera de servicio',
+          },
+          reason: {
+            type: 'string',
+            description: 'Obligatoria (mínimo 10 caracteres) con observaciones (C58)',
+          },
+        },
+      },
+      VehicleStatusRequest: {
+        type: 'object',
+        required: ['status', 'reason'],
+        properties: {
+          status: {
+            type: 'string',
+            enum: ['OPERATIONAL_WITH_OBSERVATIONS', 'OUT_OF_SERVICE'],
+            description: 'El conductor no puede volver a operativo ni poner mantenimiento (C59)',
+          },
+          reason: { type: 'string', minLength: 10, description: 'Descripción obligatoria (C58)' },
+        },
+      },
+      VehicleStatusResult: {
+        type: 'object',
+        properties: {
+          vehicleStatus: { type: 'string' },
+          finishedTripId: {
+            type: ['integer', 'null'],
+            description: 'Viaje cerrado por C60, si había uno en curso',
+          },
+          closedRequests: {
+            type: 'integer',
+            description: 'Solicitudes cerradas con TRIP_FINISHED',
+          },
+        },
+      },
+      JustificationRequest: {
+        type: 'object',
+        required: ['justification'],
+        properties: {
+          justification: { type: 'string', description: 'Una por turno, editable 24 h (C63)' },
+        },
+      },
+      FinishTripRequest: {
+        type: 'object',
+        properties: {
+          reasonNote: {
+            type: 'string',
+            description:
+              'Obligatorio si el viaje no ha llegado al terminal (C55); entonces queda EARLY_FINISH',
+          },
+        },
+      },
+      IncidentReported: {
+        type: 'object',
+        properties: {
+          id: { type: 'integer' },
+          type: { type: 'string', enum: ['VEHICLE', 'ROUTE'] },
+          severity: { type: 'string', enum: ['LOW', 'MEDIUM', 'HIGH'] },
+          description: { type: 'string' },
+          photoUrl: { type: ['string', 'null'] },
+          status: { type: 'string', enum: ['OPEN', 'REVIEWED', 'RESOLVED'] },
+          tripId: { type: ['integer', 'null'] },
+          vehicleId: { type: 'integer' },
+          reportedAt: { type: 'string', format: 'date-time' },
         },
       },
     },

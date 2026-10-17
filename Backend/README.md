@@ -37,16 +37,16 @@ src/
 ├── config/        env.js (zod, falla rápido) · constants.js · logger.js (winston)
 ├── db/            connection.js · migrator.js (umzug) · enums.js · models/ (25) · migrations/ · seeders/
 ├── middlewares/   requestId · requestLogger · validate (zod) · auth (JWT) · notFound · errorHandler
-├── modules/       acc (Fase 2) · red (Fase 3) · gps (Fase 4) · via (Fase 5) · veh · adm · ntf (placeholders hasta su fase)
+├── modules/       acc (Fase 2) · red (Fase 3) · gps (Fase 4) · via (Fase 5) · veh (Fase 6) · adm · ntf (placeholders hasta su fase)
 ├── shared/        errors.js · pagination.js · force.js · time.js (Luxon) · password.js · jwt.js · crypto.js (AES-256-GCM) · totp.js · mailer.js · sms.js · rateLimit.js · geo.js (Haversine y punto–tramo)
 ├── realtime/      Socket.IO: index.js (salas line:{id} · trip:{id} · admin y vehicle:position) · socketAuth.js (JWT del handshake)
-├── jobs/          tareas programadas (node-cron; fases 4 y 8)
+├── jobs/          tareas programadas (node-cron): cierre en el terminal (C55) y turno no realizado (C64); retención de avisos en la Fase 8
 ├── routing/       RoutingProvider con OpenRouteService (C35): provider.js
 ├── docs/          openapi.js (esquema OpenAPI base)
 ├── app.js         aplicación Express (sin listen, para las pruebas)
 └── server.js      servidor HTTP + Socket.IO + apagado ordenado
 scripts/           migrate.js · seed.js · simulate.js
-tests/             suite Vitest (152 pruebas)
+tests/             suite Vitest (182 pruebas)
 uploads/           fotos de perfil e incidencias (fases 2 y 6)
 data/              archivo SQLite (ignorado por git, se crea solo)
 ```
@@ -263,6 +263,12 @@ El ayudante pidió documentarlas, fase a fase. Ninguna fue revisada una por una 
 - Ciclos de vida — el cierre `STOP_PASSED` aplica también desde ENVIADA (el diagrama lo dibuja solo desde PRÓXIMA): un mismo lote de GPS puede registrar el paso por varios paraderos y cerrar el destino sin que la solicitud haya sido PRÓXIMA antes; si no se cerrara desde ENVIADA, la solicitud quedaría abierta para siempre. Publicado como `request:status` a la sala del viaje.
 - Ciclos de vida — la sala `trip:{id}` se restringe: entran el conductor de ese viaje, los admin y pasajeros/invitados con una vinculación activa en él (unión por `trip:subscribe` con ack; sin acceso no recibe los eventos).
 
+**Fase 6 — conductor, turnos y vehículos**:
+
+- C55 — `arrived_terminal_at` se fija cuando el GPS supera el último paradero del recorrido (la llegada solo la detecta el servidor); con ese dato el job cierra el viaje con `AUTO_CLOSED` 15 min después.
+- C60 — «los viajes pendientes quedan bloqueados» se implementa como regla de negocio: `POST /driver/trips/:id/start` responde 409 `VEHICLE_NOT_OPERATIONAL` mientras el vehículo del turno no esté en un estado operativo, sin columna extra. El admin reasigna o cancela en la Fase 7.
+- C62 — el atraso de inicio se guarda en minutos enteros (`Math.round` sobre la diferencia; negativo = adelanto) en `shifts.start_delay_min` y `trips.start_delay_min`; el término anticipado del turno (`ended_early`) compara contra la tolerancia global.
+
 ## Supuestos
 
 Decisiones que no están en los documentos (opción conservadora; se pueden ajustar):
@@ -294,6 +300,12 @@ Decisiones que no están en los documentos (opción conservadora; se pueden ajus
 - Fase 4 — corrección del almacenamiento de umzug: seeders y migraciones usan tablas separadas (`sequelize_seeders` con su propio modelo); antes compartían modelo por nombre (`SequelizeMeta`) y el seeder `001-operation-settings.js` se saltaba al coincidir su nombre con la migración 001, dejando la tabla `operation_settings` vacía.
 - Fase 5 — `stop:requested` y `request:status` se publican a la sala del viaje `trip:{id}`; el conductor verá las alertas de parada conectándose a esa sala (VEH-02 se implementa en la Fase 6).
 - Fase 5 — `advanceStopRequests` corre dentro de la misma transacción del lote de GPS y solo publica los eventos después del commit, para que la sala nunca reciba un cierre que luego se revierta.
+- Fase 6 — no se puede iniciar un turno con el vehículo fuera de servicio (la app debe ofrecer avisar al admin); tampoco durante el turno el conductor puede volver a operativo: eso es del admin (C59), así que sus opciones mid-turno son «con observaciones» y «fuera de servicio».
+- Fase 6 — finalizar el turno con un viaje en curso responde 409: primero hay que finalizar el viaje (los documentos dicen que el turno en curso solo se cierra cuando sus viajes ya cerraron).
+- Fase 6 — TERMINAL_REACHED cuando el último paradero del recorrido está PASSED (aunque queden pendientes intermedios, que pasan a «sin registro» por el GPS); si el último está UNREGISTERED y hay motivo, queda EARLY_FINISH.
+- Fase 6 — la justificación (C63) se puede editar hasta 24 h después del término real del turno (`actual_end`) o del previsto si nunca se inició; texto de 1 a 2000 caracteres.
+- Fase 6 — reportar una incidencia exige un turno en curso: el vehículo es el del turno y se asocia el viaje en curso si existe (los documentos no definen el momento exacto del reporte).
+- Fase 6 — los avisos a pasajeros con solicitud por término anticipado o cancelación quedan para la Fase 8 (ciclo de vida); ahora se cierran vínculos y solicitudes con `TRIP_FINISHED`/`TRIP_CANCELLED` y se publica `request:status`. Al admin sí se le avisa ya (fila en `notifications`): `NEW_INCIDENT` (C61) y `VEHICLE_OUT_OF_SERVICE` (C60).
 
 ## Dudas abiertas
 
