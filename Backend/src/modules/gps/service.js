@@ -104,6 +104,7 @@ export async function submitLocations({ user, tripId, locations }) {
   let unregistered = [];
   let advancedPosition = null;
   let requestEvents = [];
+  let arrivedTerminal = false;
 
   await sequelize.transaction(async (transaction) => {
     const tripStops = await loadTripStops(trip, transaction);
@@ -152,6 +153,19 @@ export async function submitLocations({ user, tripId, locations }) {
       });
     }
 
+    // Llegada al terminal (C55): si el lote supera el último paradero del
+    // recorrido, se fija arrivedTerminalAt para el cierre automático a los
+    // 15 min (job de la Fase 6).
+    const lastStop = tripStops[tripStops.length - 1];
+    if (lastStop && detection.passed.some((hit) => hit.tripStopId === lastStop.id)) {
+      const arrival = detection.passed.find((hit) => hit.tripStopId === lastStop.id);
+      await Trip.update(
+        { arrivedTerminalAt: arrival.passedAt },
+        { where: { id: trip.id, arrivedTerminalAt: null }, transaction },
+      );
+      arrivedTerminal = true;
+    }
+
     const newest = kept.length > 0 ? kept[kept.length - 1] : null;
     if (newest && (!trip.lastLocationAt || newest.recordedAt > trip.lastLocationAt)) {
       await Trip.update(
@@ -193,6 +207,7 @@ export async function submitLocations({ user, tripId, locations }) {
     accepted: kept.length,
     discardedAccuracy: locations.length - kept.length,
     lastPosition: advancedPosition,
+    arrivedTerminal,
     passed,
     unregistered,
   };
