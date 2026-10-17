@@ -13,8 +13,9 @@ import {
 import { sequelize } from '../../db/connection.js';
 import { GPS_ACCURACY_MAX_M, HIDE_VEHICLE_AFTER_SECONDS } from '../../config/constants.js';
 import { AppError, ConflictError } from '../../shared/errors.js';
-import { publishVehiclePosition } from '../../realtime/index.js';
+import { publishToTripRoom, publishVehiclePosition } from '../../realtime/index.js';
 import { detectPasses } from './detection.js';
+import { advanceStopRequests } from '../via/service.js';
 
 // GPS del conductor en viaje (C79, C03, C51). El lote solo se acepta con un
 // viaje en curso asignado a ese conductor; se descartan las lecturas con
@@ -102,6 +103,7 @@ export async function submitLocations({ user, tripId, locations }) {
   let passed = [];
   let unregistered = [];
   let advancedPosition = null;
+  let requestEvents = [];
 
   await sequelize.transaction(async (transaction) => {
     const tripStops = await loadTripStops(trip, transaction);
@@ -166,6 +168,11 @@ export async function submitLocations({ user, tripId, locations }) {
         at: newest.recordedAt,
       };
     }
+
+    // Transiciones de las solicitudes de parada del viaje (ciclos de vida):
+    // paso a PRÓXIMA y cierres por paradero superado o saltado, en la misma
+    // transacción que los paraderos.
+    requestEvents = await advanceStopRequests({ tripId: trip.id, transaction });
   });
 
   if (advancedPosition) {
@@ -176,6 +183,9 @@ export async function submitLocations({ user, tripId, locations }) {
       vehicleIdentifier: trip.Shift.Vehicle.identifier,
       ...advancedPosition,
     });
+  }
+  for (const event of requestEvents) {
+    publishToTripRoom(trip.id, 'request:status', event);
   }
 
   return {

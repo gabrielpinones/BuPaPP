@@ -24,7 +24,7 @@ async function authenticateGuest(payload, req) {
   guest.lastSeenAt = now;
   guest.expiresAt = new Date(now.getTime() + SESSION.GUEST_HOURS * 60 * 60 * 1000);
   await guest.save();
-  req.auth = { kind: 'guest', guestSession: guest, role: 'GUEST' };
+  req.auth = { kind: 'guest', guestSession: guest, guestSessionId: guest.id, role: 'GUEST' };
 }
 
 async function authenticateUser(payload, req) {

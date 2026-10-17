@@ -369,6 +369,14 @@ describe('estado actual por REST (RED-03*, ADM-04)', () => {
 
 describe('difusión Socket.IO (doc 2.2, C05)', () => {
   it('publica vehicle:position en las salas line, trip y admin', async () => {
+    // La sala del viaje exige vinculación activa (VIA-03): el invitado se
+    // vincula al vehículo del viaje antes de suscribirse.
+    const link = await agent()
+      .post('/api/v1/links')
+      .set('Authorization', `Bearer ${guestToken}`)
+      .send({ linkCode: 'VB-001', method: 'QR' });
+    expect(link.status).toBe(201);
+
     const adminSocket = ioClient(socketUrl, { auth: { token: adminToken } });
     const guestSocket = ioClient(socketUrl, { auth: { token: guestToken } });
     await Promise.all([
@@ -376,7 +384,10 @@ describe('difusión Socket.IO (doc 2.2, C05)', () => {
       new Promise((resolve) => guestSocket.on('connect', resolve)),
     ]);
     guestSocket.emit('line:subscribe', { lineId });
-    guestSocket.emit('trip:subscribe', { tripId: driverTrip.id });
+    const ack = await new Promise((resolve) =>
+      guestSocket.emit('trip:subscribe', { tripId: driverTrip.id }, resolve),
+    );
+    expect(ack).toEqual({ ok: true });
 
     const lineEvent = waitForEvent(
       guestSocket,
