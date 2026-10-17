@@ -1,3 +1,3 @@
-// RoutingProvider: calcula el trazado del recorrido (geometría, distancia y
-// duración) con OpenRouteService al guardar un recorrido (C35). Fase 3.
-export {};
+// RoutingProvider con OpenRouteService (C35): calcula el trazado por las
+// calles al guardar o recalcular un recorrido.
+export { RoutingProvider, getRoutingProvider, setRoutingProvider } from './provider.js';

@@ -72,6 +72,9 @@ export const BCRYPT_ROUNDS = 12; // Convenciones · seguridad
 
 export const ROUTE_STOPS = { MIN: 2, MAX: 50 }; // C68
 
+export const STOPS_NEAR_RADIUS_DEFAULT_M = 500; // radio por defecto de paraderos cercanos (C39)
+export const SEARCH_MIN_LENGTH = 2; // largo mínimo de la búsqueda (propuesta equipo)
+
 // Zona horaria de los horarios de negocio (recorridos y turnos); la API y la BD
 // usan UTC en ISO 8601.
 export const BUSINESS_TIMEZONE = 'America/Santiago';
