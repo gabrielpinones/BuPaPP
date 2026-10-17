@@ -12,6 +12,7 @@ import { errorHandler } from './middlewares/errorHandler.js';
 import { accRouter } from './modules/acc/index.js';
 import { redAdminRouter, redRouter } from './modules/red/index.js';
 import { driverGpsRouter, liveAdminRouter, liveRouter } from './modules/gps/index.js';
+import { viaRouter } from './modules/via/index.js';
 
 export function createApp() {
   const app = express();
@@ -47,7 +48,7 @@ export function createApp() {
   // Fotos de perfil reprocesadas (C22) servidas como estáticas.
   app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')));
 
-  // Routers de los módulos (acc, red y gps en sus fases; via, veh, adm y ntf
+  // Routers de los módulos (acc, red, gps y via en sus fases; veh, adm y ntf
   // se montan aquí en las siguientes).
   app.use('/api/v1', accRouter());
   app.use('/api/v1', redRouter());
@@ -55,6 +56,7 @@ export function createApp() {
   app.use('/api/v1/driver', driverGpsRouter);
   app.use('/api/v1', liveRouter);
   app.use('/api/v1/admin', liveAdminRouter);
+  app.use('/api/v1', viaRouter);
 
   app.use(notFound);
   app.use(errorHandler);
