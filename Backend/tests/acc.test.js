@@ -45,6 +45,8 @@ import { sequelize, applySqlitePragmas } from '../src/db/connection.js';
 import { createMigrator } from '../src/db/migrator.js';
 import { createApp } from '../src/app.js';
 import { clearRateLimits } from '../src/shared/rateLimit.js';
+import { DateTime } from 'luxon';
+import { BUSINESS_TIMEZONE } from '../src/config/constants.js';
 import {
   User,
   Driver,
@@ -826,14 +828,16 @@ describe('favoritos e historial (ACC-05, ACC-07, C25, C31, C32)', () => {
       .expect(200);
     expect(byLine.body.total).toBe(0);
 
-    const today = new Date().toISOString().slice(0, 10);
+    // El servicio interpreta from/to como fechas de negocio en America/Santiago,
+    // no en UTC; cerca de medianoche local ambas fechas difieren.
+    const santiagoToday = DateTime.now().setZone(BUSINESS_TIMEZONE).toISODate();
     const byDate = await agent()
-      .get(`/api/v1/me/history?from=${today}&to=${today}`)
+      .get(`/api/v1/me/history?from=${santiagoToday}&to=${santiagoToday}`)
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
     expect(byDate.body.total).toBe(1);
 
-    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const yesterday = DateTime.now().setZone(BUSINESS_TIMEZONE).minus({ days: 1 }).toISODate();
     const emptyDate = await agent()
       .get(`/api/v1/me/history?from=${yesterday}&to=${yesterday}`)
       .set('Authorization', `Bearer ${token}`)
