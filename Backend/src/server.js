@@ -4,6 +4,7 @@ import { logger } from './config/logger.js';
 import { createApp } from './app.js';
 import { connectDatabase, sequelize } from './db/connection.js';
 import { attachRealtime } from './realtime/index.js';
+import { startJobs } from './jobs/index.js';
 
 try {
   await connectDatabase();
@@ -15,18 +16,21 @@ try {
 const app = createApp();
 const server = http.createServer(app);
 const io = attachRealtime(server);
+const stopJobs = startJobs();
 
 server.listen(env.PORT, () => {
   logger.info(`VoyBus API escuchando en http://localhost:${env.PORT} (docs en /api/docs)`);
 });
 
-// Apagado ordenado: deja de aceptar conexiones, cierra Socket.IO y la BD.
+// Apagado ordenado: deja de aceptar conexiones, detiene los cron, cierra
+// Socket.IO y la BD.
 let shuttingDown = false;
 function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
   logger.info(`Señal ${signal}: apagado ordenado`);
   setTimeout(() => process.exit(1), 5000).unref();
+  stopJobs();
   io.close();
   server.close(async () => {
     await sequelize.close();
