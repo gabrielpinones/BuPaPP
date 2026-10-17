@@ -10,6 +10,7 @@ import { requestLogger } from './middlewares/requestLogger.js';
 import { notFound } from './middlewares/notFound.js';
 import { errorHandler } from './middlewares/errorHandler.js';
 import { accRouter } from './modules/acc/index.js';
+import { redAdminRouter, redRouter } from './modules/red/index.js';
 
 export function createApp() {
   const app = express();
@@ -45,9 +46,11 @@ export function createApp() {
   // Fotos de perfil reprocesadas (C22) servidas como estáticas.
   app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')));
 
-  // Routers de los módulos (acc en la Fase 2; red, via, veh, adm y ntf
-  // se montan aquí en sus respectivas fases).
+  // Routers de los módulos (acc y red en sus fases; via, veh, adm y ntf
+  // se montan aquí en las siguientes).
   app.use('/api/v1', accRouter());
+  app.use('/api/v1', redRouter());
+  app.use('/api/v1/admin', redAdminRouter());
 
   app.use(notFound);
   app.use(errorHandler);
