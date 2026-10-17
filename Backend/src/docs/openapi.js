@@ -945,7 +945,7 @@ export const openapiDocument = {
         tags: ['GPS'],
         summary: 'Vehículos en servicio de una línea ahora (RED-03*)',
         description:
-          'Estado actual al reconectar (doc 2.2): los mapas no hacen polling (C05). Oculta los vehículos con posición perdida (más de lost_location_seconds sin señal) y marca stale a los que superan stale_location_seconds. Acepta sesión de invitado.',
+          'Estado actual al reconectar (doc 2.2): los mapas no hacen polling (C05). Entre 30 s y 10 min sin datos el vehículo se muestra «en gris» (stale) con la hora de su última señal; a los 10 min se oculta al público (C43, HIDE_VEHICLE_AFTER_SECONDS). Acepta sesión de invitado.',
         operationId: 'getLineLive',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
@@ -1258,7 +1258,13 @@ export const openapiDocument = {
           at: { type: 'string', format: 'date-time' },
           stale: {
             type: 'boolean',
-            description: 'Última señal más antigua que stale_location_seconds (30 s por defecto)',
+            description:
+              'Sin datos entre 30 s y 10 min: se muestra «en gris» con la hora de su última señal (C43)',
+          },
+          signalLost: {
+            type: 'boolean',
+            description:
+              'Sin señal desde lost_location_seconds (120 s). Solo el monitoreo del admin lo sigue viendo (C43)',
           },
         },
       },

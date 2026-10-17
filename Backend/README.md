@@ -107,6 +107,82 @@ El resto de los parámetros vive en `src/config/constants.js`:
 
 > Nota: la tabla «Parámetros» original incluía la cercanía pasajero–vehículo (200 m, C46). El CEO **rechazó** esa validación el 13-10-2026, así que ese parámetro no existe ni aquí ni en `operation_settings`.
 
+## Ciclos de vida
+
+Contenido de las cinco tablas que el documento de decisiones referencia como diagrama incrustado. El CEO confirmó su contenido el 17-10-2026: **donde algo de aquí choque con el documento de decisiones, gana esta sección**. Los estados finales no tienen salida y cada cierre guarda su motivo en `close_reason`, `end_reason` o `cancel_reason`. Los nombres en inglés son los de la sección 5 de los diagramas.
+
+### Solicitud de parada (`stop_requests`)
+
+ENVIADA `SENT` → PRÓXIMA `NEXT` → CERRADA `CLOSED` (final).
+
+| Transición                  | Cuándo                                                                    | close_reason                       |
+| --------------------------- | ------------------------------------------------------------------------- | ---------------------------------- |
+| nace en ENVIADA             | el destino todavía no es el siguiente paradero                            |                                    |
+| nace en PRÓXIMA             | el destino ya es el siguiente paradero (C52)                              |                                    |
+| ENVIADA → PRÓXIMA           | el destino pasa a ser el siguiente paradero                               |                                    |
+| PRÓXIMA → CERRADA           | el vehículo supera el paradero                                            | `STOP_PASSED`                      |
+| ENVIADA o PRÓXIMA → CERRADA | el vehículo alcanza un paradero posterior sin haber registrado el destino | `UNREGISTERED_PASS`                |
+| ENVIADA o PRÓXIMA → CERRADA | el pasajero se desvincula                                                 | `UNLINKED`                         |
+| ENVIADA o PRÓXIMA → CERRADA | el viaje finaliza o el admin lo cancela                                   | `TRIP_FINISHED` o `TRIP_CANCELLED` |
+| solo ENVIADA → CERRADA      | el pasajero la cancela (C48)                                              | `CANCELLED_BY_PASSENGER`           |
+
+El diagrama dibuja los cierres directos desde ENVIADA; también valen desde PRÓXIMA, porque si no la solicitud quedaría abierta para siempre. No existe un estado «atendida»: pasar cerca de un paradero no demuestra que el vehículo se detuvo (VIA-03). El paso a PRÓXIMA y el cierre por paradero superado ocurren al procesar cada lote de GPS (diagrama 2.2).
+
+### Paso por paradero (`trip_stops.pass_status`)
+
+PENDIENTE `PENDING`, SUPERADO `PASSED` o SIN REGISTRO `UNREGISTERED`.
+
+| Transición                      | Cuándo                                                                   | Qué se guarda                 |
+| ------------------------------- | ------------------------------------------------------------------------ | ----------------------------- |
+| PENDIENTE → SUPERADO (final)    | el GPS pasa a menos de 40 m del paradero, respetando el orden (C03, C51) | `passed_at`                   |
+| PENDIENTE → SIN REGISTRO        | el vehículo alcanza un paradero posterior sin haber registrado este      | queda para revisión del admin |
+| SIN REGISTRO → revisado (final) | el admin lo revisa                                                       | `reviewed_by` y `reviewed_at` |
+
+El diagrama dibuja REVISADO como un cuarto estado, pero `pass_status` tiene solo tres valores: un paso revisado sigue en `UNREGISTERED` con `reviewed_at` lleno, porque un paso sin registro nunca cuenta como superado. Los paraderos que quedan PENDIENTE al terminar el viaje no se marcan superados (supuesto conservador).
+
+### Viaje (`trips`)
+
+PROGRAMADO `SCHEDULED` → EN CURSO `IN_PROGRESS` → FINALIZADO `FINISHED` (final), o CANCELADO `CANCELLED` (final).
+
+| Transición                        | Cuándo                                                                                                       | Motivo                          |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------- |
+| PROGRAMADO → EN CURSO             | el conductor lo inicia: con el turno ya iniciado, en el orden asignado y desde 15 min antes de su hora (C53) |                                 |
+| EN CURSO → FINALIZADO             | el conductor lo finaliza al llegar al terminal                                                               | `end_reason = TERMINAL_REACHED` |
+| EN CURSO → FINALIZADO             | el conductor lo finaliza antes del último paradero, indicando un motivo (C55)                                | `EARLY_FINISH`                  |
+| EN CURSO → FINALIZADO             | el vehículo queda fuera de servicio y la app obliga a finalizarlo (C60)                                      | `VEHICLE_OUT_OF_SERVICE`        |
+| EN CURSO → FINALIZADO             | el servidor lo cierra 15 min después de llegar al terminal (C55)                                             | `AUTO_CLOSED`                   |
+| PROGRAMADO o EN CURSO → CANCELADO | el admin lo cancela                                                                                          | `cancel_reason = ADMIN`         |
+| PROGRAMADO → CANCELADO            | se cierra el turno con el viaje sin iniciar (C64)                                                            | `NOT_PERFORMED`                 |
+| PROGRAMADO → CANCELADO            | una desactivación con `force=true` lo cancela (C66, C71)                                                     | `FORCED_DEACTIVATION`           |
+
+Solo el admin cancela viajes (C55). Al finalizar o cancelarse un viaje, sus vinculaciones y solicitudes abiertas se cierran con el motivo correspondiente (`TRIP_FINISHED` o `TRIP_CANCELLED`), y si fue un término anticipado o una cancelación, los pasajeros con solicitud reciben aviso (fase 8).
+
+### Turno (`shifts`)
+
+PROGRAMADO `SCHEDULED` → EN CURSO `IN_PROGRESS` → FINALIZADO `FINISHED` (final); CANCELADO `CANCELLED` y NO REALIZADO `NOT_PERFORMED` también son finales.
+
+| Transición                | Cuándo                                                                                                                                       |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| PROGRAMADO → EN CURSO     | el conductor lo inicia, desde 30 min antes, registrando el estado del vehículo (C53)                                                         |
+| EN CURSO → FINALIZADO     | el conductor lo finaliza; sus viajes sin iniciar quedan CANCELADOS con `NOT_PERFORMED` (C64)                                                 |
+| PROGRAMADO → NO REALIZADO | nunca se inicia: 1 h después de su término previsto, por tarea programada (C64). Sus viajes quedan CANCELADOS con `NOT_PERFORMED` (supuesto) |
+| PROGRAMADO → CANCELADO    | el admin lo cancela. Un turno EN CURSO no se cancela: solo se modifican sus viajes no iniciados (C75)                                        |
+
+Al iniciar y al finalizar se guardan `start_delay_min` y `ended_early`, comparados con la tolerancia de `operation_settings` (C62).
+
+### Incidencia (`incidents`)
+
+ABIERTA `OPEN` → REVISADA `REVIEWED` → RESUELTA `RESOLVED` (final).
+
+| Transición          | Cuándo                                                                                 |
+| ------------------- | -------------------------------------------------------------------------------------- |
+| nace en ABIERTA     | el conductor la reporta; el aviso va solo al admin (C61)                               |
+| ABIERTA → REVISADA  | el admin la revisa y puede dejar una nota (`reviewed_by`, `reviewed_at`, `admin_note`) |
+| REVISADA → RESUELTA | el admin la resuelve (`resolved_at`)                                                   |
+| ABIERTA → RESUELTA  | el admin la resuelve sin revisión previa                                               |
+
+Marcar el aviso como leído no cambia el estado de la incidencia (C73).
+
 ## Base de datos
 
 - **SQLite en desarrollo** (`data/voybus.sqlite`), modo WAL y claves foráneas activas — ambos verificados con pruebas (`tests/database.test.js`).
@@ -203,9 +279,10 @@ Decisiones que no están en los documentos (opción conservadora; se pueden ajus
 - Fase 3 — los horarios de un recorrido se entregan ordenados por dayOfWeek (0 a 6) y las horas en formato `HH:MM`.
 - Fase 3 — la geometría de los recorridos sembrados queda PENDING: se calcula con `POST /api/v1/admin/routes/:id/recalculate` una vez definido `ORS_API_KEY` (sin clave responde 503 y el estado no cambia).
 - Fase 3 — contraseñas del seed: los documentos no dicen cómo entra el admin por primera vez; con `ADMIN_SEED_PASSWORD` definida esa es la clave del admin y de los conductores de prueba, y si no se define, el seed genera una aleatoria y la muestra una vez en los logs.
-- Fase 4 — la sala `trip:{id}` acepta cualquier cliente autenticado por ahora; la restricción a pasajeros vinculados (y el ocultamiento a los 10 min del desvínculo, C43) llega con la Fase 5 (VIA).
+- Fase 4 — la sala `trip:{id}` acepta cualquier cliente autenticado por ahora; en la Fase 5 (VIA) pasará a admitir solo al conductor de ese viaje, a los admin y a pasajeros/invitados con una vinculación activa en él.
+- Fase 4 — el límite de 30 s entre lecturas consecutivas del cálculo de paso (C51) reutiliza `stale_location_seconds`: son la misma noción de «señal atrasada».
+- Fase 4 — ocultación de vehículos según C43: entre 30 s y 10 min sin datos el vehículo se muestra a pasajeros e invitados «en gris» (`stale: true`) con la hora de su última señal; a los 10 min (`HIDE_VEHICLE_AFTER_SECONDS = 600`, constante de `constants.js`) se oculta. El admin lo sigue viendo marcado `signalLost: true` desde los 120 s (`lost_location_seconds`) — ese umbral de marcado es decisión nuestra; los 120 s solo sirven, según el CEO, para los avisos de GPS perdido (C04, C85, fase 8).
 - Fase 4 — el radio de paso se mide con distancia punto–tramo en proyección equirectangular local (exacta a escala de ciudad), y solo en tramos separados por 30 s o menos (C51).
-- Fase 4 — los vehículos con la última señal más antigua que `lost_location_seconds` (120 s) no aparecen en los mapas; entre 30 s y 120 s aparecen marcados `stale` (uso propuesto de los parámetros de C04).
 - Fase 4 — si un viaje en curso no tiene copia de paraderos (por ejemplo datos creados a mano), el primer lote la copia desde el recorrido; el inicio formal de viaje (Fase 6) hará lo mismo.
 - Fase 4 — un lote cuya lectura más nueva es anterior a la última posición guardada actualiza paraderos pero no retrocede la última posición del viaje (los lotes pueden llegar desordenados desde la app en segundo plano).
 - Fase 4 — corrección del almacenamiento de umzug: seeders y migraciones usan tablas separadas (`sequelize_seeders` con su propio modelo); antes compartían modelo por nombre (`SequelizeMeta`) y el seeder `001-operation-settings.js` se saltaba al coincidir su nombre con la migración 001, dejando la tabla `operation_settings` vacía.

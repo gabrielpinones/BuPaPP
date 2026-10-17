@@ -11,7 +11,7 @@ import {
   Vehicle,
 } from '../../db/models/index.js';
 import { sequelize } from '../../db/connection.js';
-import { GPS_ACCURACY_MAX_M } from '../../config/constants.js';
+import { GPS_ACCURACY_MAX_M, HIDE_VEHICLE_AFTER_SECONDS } from '../../config/constants.js';
 import { AppError, ConflictError } from '../../shared/errors.js';
 import { publishVehiclePosition } from '../../realtime/index.js';
 import { detectPasses } from './detection.js';
@@ -191,7 +191,7 @@ export async function submitLocations({ user, tripId, locations }) {
 function serializeLiveTrip(trip, settings, nowMs) {
   const ageSeconds = trip.lastLocationAt
     ? Math.round((nowMs - trip.lastLocationAt.getTime()) / 1000)
-    : 0;
+    : null;
   return {
     tripId: trip.id,
     line: trip.Route
@@ -202,15 +202,19 @@ function serializeLiveTrip(trip, settings, nowMs) {
     latitude: trip.lastLatitude,
     longitude: trip.lastLongitude,
     at: trip.lastLocationAt,
-    stale: ageSeconds > settings.staleLocationSeconds,
+    // Entre stale_location_seconds y HIDE_VEHICLE_AFTER_SECONDS el vehículo
+    // se muestra «en gris» (stale) con la hora de su última señal (C43).
+    stale: ageSeconds !== null && ageSeconds > settings.staleLocationSeconds,
+    // Solo para el monitoreo del admin: sin señal desde lost_location_seconds.
+    signalLost: ageSeconds === null || ageSeconds > settings.lostLocationSeconds,
   };
 }
 
-// Viajes en curso con posición no perdida (más reciente que
-// lost_location_seconds).
-async function freshTripsWithPosition() {
+// Viajes en curso cuya última posición no supera maxAgeSeconds (los que el
+// público aún puede ver, C43).
+async function tripsWithPosition(maxAgeSeconds) {
   const settings = await loadSettings();
-  const cutoff = new Date(Date.now() - settings.lostLocationSeconds * 1000);
+  const cutoff = new Date(Date.now() - maxAgeSeconds * 1000);
   const trips = await Trip.findAll({
     where: { status: 'IN_PROGRESS', lastLocationAt: { [Op.gte]: cutoff } },
     include: [
@@ -222,13 +226,14 @@ async function freshTripsWithPosition() {
   return { settings, trips };
 }
 
-// RED-03*: vehículos en servicio de una línea ahora. «stale» si la última
-// lectura supera stale_location_seconds; si supera lost_location_seconds el
-// vehículo ni siquiera se lista.
+// RED-03*: vehículos en servicio de una línea ahora. El pasajero/invitado ve
+// los de menos de HIDE_VEHICLE_AFTER_SECONDS (10 min) sin datos; los de más
+// de stale_location_seconds (30 s) van «en gris», con la hora de su última
+// señal. Los de más de 10 min sin datos se ocultan (C43).
 export async function lineLive(lineId) {
   const line = await Line.findByPk(lineId);
   if (!line) throw new AppError(404, 'LINE_NOT_FOUND', 'La línea no existe');
-  const { settings, trips } = await freshTripsWithPosition();
+  const { settings, trips } = await tripsWithPosition(HIDE_VEHICLE_AFTER_SECONDS);
   const vehicles = trips
     .filter((trip) => trip.Route.lineId === line.id)
     .map((trip) => serializeLiveTrip(trip, settings, Date.now()));
@@ -238,9 +243,18 @@ export async function lineLive(lineId) {
   };
 }
 
-// ADM-04: monitoreo global de la operación en curso.
+// ADM-04: monitoreo global de la operación en curso. El admin sigue viendo
+// los vehículos ocultos al público, marcados como signalLost (C43).
 export async function operationLive() {
-  const { settings, trips } = await freshTripsWithPosition();
+  const settings = await loadSettings();
+  const trips = await Trip.findAll({
+    where: { status: 'IN_PROGRESS' },
+    include: [
+      { model: Route, required: true, include: [{ model: Line, required: true }] },
+      { model: Shift, required: true, include: [{ model: Vehicle, required: true }] },
+    ],
+    order: [['id', 'ASC']],
+  });
   const nowMs = Date.now();
   return {
     items: trips.map((trip) => serializeLiveTrip(trip, settings, nowMs)),

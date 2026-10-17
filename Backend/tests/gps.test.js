@@ -304,16 +304,26 @@ describe('estado actual por REST (RED-03*, ADM-04)', () => {
     expect(vehicle.vehicleIdentifier).toMatch(/^V\d{2}$/); // identificador interno (V01…V10)
   });
 
-  it('oculta los vehículos con posición perdida (más de 120 s sin señal)', async () => {
+  it('oculta al público los vehículos con más de 10 min sin datos, pero el admin los ve como sin señal (C43)', async () => {
     await Trip.update(
-      { lastLocationAt: new Date(Date.now() - 10 * 60 * 1000) },
+      { lastLocationAt: new Date(Date.now() - 11 * 60 * 1000) },
       { where: { id: driverTrip.id } },
     );
-    const response = await agent()
+
+    const publicView = await agent()
       .get(`/api/v1/lines/${lineId}/live`)
       .set('Authorization', `Bearer ${guestToken}`)
       .expect(200);
-    expect(response.body.vehicles.find((item) => item.tripId === driverTrip.id)).toBeUndefined();
+    expect(publicView.body.vehicles.find((item) => item.tripId === driverTrip.id)).toBeUndefined();
+
+    const adminView = await agent()
+      .get('/api/v1/admin/live')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const vehicle = adminView.body.items.find((item) => item.tripId === driverTrip.id);
+    expect(vehicle.signalLost).toBe(true);
+    expect(vehicle.stale).toBe(true);
+    expect(vehicle.at).toBeTruthy(); // la hora de su última señal sigue disponible
 
     await Trip.update({ lastLocationAt: new Date() }, { where: { id: driverTrip.id } });
   });
