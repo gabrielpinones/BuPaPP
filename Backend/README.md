@@ -17,16 +17,16 @@ npm run dev            # http://localhost:3000 — docs en http://localhost:3000
 
 Generar secretos válidos: `openssl rand -hex 32` (sirve tanto para `JWT_SECRET` como para `TOTP_ENCRYPTION_KEY`).
 
-| Script                 | Qué hace                                                      |
-| ---------------------- | ------------------------------------------------------------- |
-| `npm run dev`          | Servidor con recarga automática (`node --watch`)              |
-| `npm start`            | Servidor en modo normal                                       |
-| `npm test`             | Suite de pruebas (Vitest + Supertest)                         |
-| `npm run lint`         | ESLint + verificación de formato Prettier                     |
-| `npm run migrate`      | Aplica las migraciones pendientes                             |
-| `npm run migrate:undo` | Deshace la última migración                                   |
-| `npm run seed`         | Aplica los seeders pendientes y garantiza la fila por defecto |
-| `npm run simulate`     | Marcador de posición: disponible en la Fase 4                 |
+| Script                 | Qué hace                                                                                                                  |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `npm run dev`          | Servidor con recarga automática (`node --watch`)                                                                          |
+| `npm start`            | Servidor en modo normal                                                                                                   |
+| `npm test`             | Suite de pruebas (Vitest + Supertest)                                                                                     |
+| `npm run lint`         | ESLint + verificación de formato Prettier                                                                                 |
+| `npm run migrate`      | Aplica las migraciones pendientes                                                                                         |
+| `npm run migrate:undo` | Deshace la última migración                                                                                               |
+| `npm run seed`         | Aplica los seeders pendientes y garantiza la fila por defecto                                                             |
+| `npm run simulate`     | Mueve los vehículos en viaje por su recorrido y envía GPS (C44; requiere la API en `npm run dev` y `ADMIN_SEED_PASSWORD`) |
 
 Correo en desarrollo (opcional, requiere Docker): `docker compose up -d` levanta Mailpit — interfaz web en <http://localhost:8025>, SMTP en `localhost:1025`.
 
@@ -37,16 +37,16 @@ src/
 ├── config/        env.js (zod, falla rápido) · constants.js · logger.js (winston)
 ├── db/            connection.js · migrator.js (umzug) · enums.js · models/ (25) · migrations/ · seeders/
 ├── middlewares/   requestId · requestLogger · validate (zod) · auth (JWT) · notFound · errorHandler
-├── modules/       acc (Fase 2) · red (Fase 3) · via · veh · adm · ntf (placeholders hasta su fase)
-├── shared/        errors.js · pagination.js · force.js · time.js (Luxon) · password.js · jwt.js · crypto.js (AES-256-GCM) · totp.js · mailer.js · sms.js · rateLimit.js · geo.js (Haversine)
-├── realtime/      Socket.IO: index.js · socketAuth.js (JWT del handshake, Fase 2)
+├── modules/       acc (Fase 2) · red (Fase 3) · gps (Fase 4) · via · veh · adm · ntf (placeholders hasta su fase)
+├── shared/        errors.js · pagination.js · force.js · time.js (Luxon) · password.js · jwt.js · crypto.js (AES-256-GCM) · totp.js · mailer.js · sms.js · rateLimit.js · geo.js (Haversine y punto–tramo)
+├── realtime/      Socket.IO: index.js (salas line:{id} · trip:{id} · admin y vehicle:position) · socketAuth.js (JWT del handshake)
 ├── jobs/          tareas programadas (node-cron; fases 4 y 8)
 ├── routing/       RoutingProvider con OpenRouteService (C35): provider.js
 ├── docs/          openapi.js (esquema OpenAPI base)
 ├── app.js         aplicación Express (sin listen, para las pruebas)
 └── server.js      servidor HTTP + Socket.IO + apagado ordenado
 scripts/           migrate.js · seed.js · simulate.js
-tests/             suite Vitest (115 pruebas)
+tests/             suite Vitest (131 pruebas)
 uploads/           fotos de perfil e incidencias (fases 2 y 6)
 data/              archivo SQLite (ignorado por git, se crea solo)
 ```
@@ -175,6 +175,12 @@ El ayudante pidió documentarlas, fase a fase. Ninguna fue revisada una por una 
 - C39 — radio por defecto de paraderos cercanos 500 m y largo mínimo de búsqueda 2 caracteres (`constants.js`).
 - C44 — el seed crea turnos de hoy con un viaje en curso por conductor (3 en total), listos para el simulador de la Fase 4.
 
+**Fase 4 — tiempo real y GPS**:
+
+- C44 — `npm run simulate` mueve los vehículos en curso por la polilínea de paraderos de su recorrido y envía lotes con el login real de cada conductor.
+- C05 — al reconectar, el estado actual se pide por REST (`GET /api/v1/lines/:id/live` para el mapa, `GET /api/v1/admin/live` para el monitoreo) porque los mapas no hacen polling.
+- Tope de 100 posiciones por lote y aceptación de lecturas sin `accuracyM` (`constants.js` + validación zod).
+
 ## Supuestos
 
 Decisiones que no están en los documentos (opción conservadora; se pueden ajustar):
@@ -197,6 +203,12 @@ Decisiones que no están en los documentos (opción conservadora; se pueden ajus
 - Fase 3 — los horarios de un recorrido se entregan ordenados por dayOfWeek (0 a 6) y las horas en formato `HH:MM`.
 - Fase 3 — la geometría de los recorridos sembrados queda PENDING: se calcula con `POST /api/v1/admin/routes/:id/recalculate` una vez definido `ORS_API_KEY` (sin clave responde 503 y el estado no cambia).
 - Fase 3 — contraseñas del seed: los documentos no dicen cómo entra el admin por primera vez; con `ADMIN_SEED_PASSWORD` definida esa es la clave del admin y de los conductores de prueba, y si no se define, el seed genera una aleatoria y la muestra una vez en los logs.
+- Fase 4 — la sala `trip:{id}` acepta cualquier cliente autenticado por ahora; la restricción a pasajeros vinculados (y el ocultamiento a los 10 min del desvínculo, C43) llega con la Fase 5 (VIA).
+- Fase 4 — el radio de paso se mide con distancia punto–tramo en proyección equirectangular local (exacta a escala de ciudad), y solo en tramos separados por 30 s o menos (C51).
+- Fase 4 — los vehículos con la última señal más antigua que `lost_location_seconds` (120 s) no aparecen en los mapas; entre 30 s y 120 s aparecen marcados `stale` (uso propuesto de los parámetros de C04).
+- Fase 4 — si un viaje en curso no tiene copia de paraderos (por ejemplo datos creados a mano), el primer lote la copia desde el recorrido; el inicio formal de viaje (Fase 6) hará lo mismo.
+- Fase 4 — un lote cuya lectura más nueva es anterior a la última posición guardada actualiza paraderos pero no retrocede la última posición del viaje (los lotes pueden llegar desordenados desde la app en segundo plano).
+- Fase 4 — corrección del almacenamiento de umzug: seeders y migraciones usan tablas separadas (`sequelize_seeders` con su propio modelo); antes compartían modelo por nombre (`SequelizeMeta`) y el seeder `001-operation-settings.js` se saltaba al coincidir su nombre con la migración 001, dejando la tabla `operation_settings` vacía.
 
 ## Dudas abiertas
 

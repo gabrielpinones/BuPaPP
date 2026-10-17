@@ -15,6 +15,7 @@ export const openapiDocument = {
     { name: 'Salud', description: 'Estado del servicio' },
     { name: 'ACC', description: 'Acceso y cuentas (Fase 2)' },
     { name: 'RED', description: 'Red de transporte (Fase 3)' },
+    { name: 'GPS', description: 'Tiempo real y GPS del conductor (Fase 4)' },
     { name: 'VIA', description: 'Vínculo y solicitud de parada (Fase 5)' },
     { name: 'VEH', description: 'Conductor, turnos y vehículos (Fase 6)' },
     { name: 'ADM', description: 'Administración (Fase 7)' },
@@ -908,6 +909,84 @@ export const openapiDocument = {
         },
       },
     },
+    '/driver/trips/{id}/locations': {
+      post: {
+        tags: ['GPS'],
+        summary: 'Enviar un lote de posiciones del GPS del conductor (C79, C54)',
+        description:
+          'Solo con un viaje en curso asignado al conductor. Descarta lecturas con precisión peor que 50 m (C03), guarda la última posición, marca los paraderos superados o sin registro (C03, C51) y publica vehicle:position por Socket.IO. Requiere rol DRIVER.',
+        operationId: 'submitTripLocations',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/LocationBatch' } },
+          },
+        },
+        responses: {
+          200: {
+            description:
+              'Resumen del lote: aceptadas, descartadas, paraderos detectados y última posición',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/LocationBatchResult' } },
+            },
+          },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol DRIVER' },
+          404: { description: 'Viaje inexistente o de otro conductor (TRIP_NOT_FOUND)' },
+          409: { description: 'El viaje no está en curso (TRIP_NOT_IN_PROGRESS)' },
+        },
+      },
+    },
+    '/lines/{id}/live': {
+      get: {
+        tags: ['GPS'],
+        summary: 'Vehículos en servicio de una línea ahora (RED-03*)',
+        description:
+          'Estado actual al reconectar (doc 2.2): los mapas no hacen polling (C05). Oculta los vehículos con posición perdida (más de lost_location_seconds sin señal) y marca stale a los que superan stale_location_seconds. Acepta sesión de invitado.',
+        operationId: 'getLineLive',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: {
+            description: 'Vehículos en servicio de la línea',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/LineLive' } },
+            },
+          },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          404: { description: 'Línea inexistente (LINE_NOT_FOUND)' },
+        },
+      },
+    },
+    '/admin/live': {
+      get: {
+        tags: ['GPS'],
+        summary: 'Monitoreo global de la operación en curso (ADM-04)',
+        operationId: 'getOperationLive',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: {
+            description: 'Viajes en curso con posición reciente',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    items: { type: 'array', items: { $ref: '#/components/schemas/LiveVehicle' } },
+                    total: { type: 'integer' },
+                  },
+                },
+              },
+            },
+          },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+        },
+      },
+    },
   },
   components: {
     securitySchemes: {
@@ -1101,6 +1180,101 @@ export const openapiDocument = {
           total: { type: 'integer', example: 57 },
           page: { type: 'integer', example: 1 },
           pageSize: { type: 'integer', example: 20 },
+        },
+      },
+      LocationBatch: {
+        type: 'object',
+        required: ['locations'],
+        properties: {
+          locations: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 100,
+            items: { $ref: '#/components/schemas/LocationReading' },
+          },
+        },
+      },
+      LocationReading: {
+        type: 'object',
+        required: ['latitude', 'longitude', 'recordedAt'],
+        properties: {
+          latitude: { type: 'number', example: -23.6465 },
+          longitude: { type: 'number', example: -70.395 },
+          accuracyM: {
+            type: 'number',
+            description: 'Precisión del GPS; las lecturas peores que 50 m se descartan (C03)',
+          },
+          recordedAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      DetectedStop: {
+        type: 'object',
+        properties: {
+          tripStopId: { type: 'integer' },
+          stopId: { type: 'integer' },
+          code: { type: 'string', example: 'P02' },
+          name: { type: 'string' },
+          passedAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      LocationBatchResult: {
+        type: 'object',
+        properties: {
+          received: { type: 'integer' },
+          accepted: { type: 'integer' },
+          discardedAccuracy: { type: 'integer' },
+          lastPosition: {
+            type: ['object', 'null'],
+            properties: {
+              latitude: { type: 'number' },
+              longitude: { type: 'number' },
+              at: { type: 'string', format: 'date-time' },
+            },
+          },
+          passed: { type: 'array', items: { $ref: '#/components/schemas/DetectedStop' } },
+          unregistered: {
+            type: 'array',
+            items: { $ref: '#/components/schemas/DetectedStop' },
+            description: 'Paraderos saltados sin registro, para revisión del admin (C03)',
+          },
+        },
+      },
+      LiveVehicle: {
+        type: 'object',
+        properties: {
+          tripId: { type: 'integer' },
+          line: {
+            type: ['object', 'null'],
+            properties: {
+              id: { type: 'integer' },
+              code: { type: 'string' },
+              name: { type: 'string' },
+            },
+          },
+          direction: { type: 'string', enum: ['OUTBOUND', 'INBOUND'] },
+          vehicleIdentifier: { type: 'string', example: 'V01' },
+          latitude: { type: 'number' },
+          longitude: { type: 'number' },
+          at: { type: 'string', format: 'date-time' },
+          stale: {
+            type: 'boolean',
+            description: 'Última señal más antigua que stale_location_seconds (30 s por defecto)',
+          },
+        },
+      },
+      LineLive: {
+        type: 'object',
+        properties: {
+          line: {
+            type: 'object',
+            properties: {
+              id: { type: 'integer' },
+              code: { type: 'string' },
+              name: { type: 'string' },
+              color: { type: 'string' },
+            },
+          },
+          vehicles: { type: 'array', items: { $ref: '#/components/schemas/LiveVehicle' } },
         },
       },
     },
