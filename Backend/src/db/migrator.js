@@ -21,7 +21,14 @@ export function createSeeder(sequelize) {
   return new Umzug({
     migrations: { glob: path.join(here, 'seeders/*.js') },
     context: sequelize.getQueryInterface(),
-    storage: new SequelizeStorage({ sequelize, tableName: 'sequelize_seeders' }),
+    // modelName distinto: SequelizeStorage reutiliza el modelo ya definido en
+    // la instancia (isDefined) y sin esto los seeders se registrarían en la
+    // misma tabla de las migraciones, colisionando por nombre de archivo.
+    storage: new SequelizeStorage({
+      sequelize,
+      tableName: 'sequelize_seeders',
+      modelName: 'SequelizeSeeder',
+    }),
     logger: console,
   });
 }
