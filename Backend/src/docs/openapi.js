@@ -987,6 +987,173 @@ export const openapiDocument = {
         },
       },
     },
+    '/links': {
+      post: {
+        tags: ['VIA'],
+        summary: 'Vincularse a un vehículo por QR o código (VIA-01, C45, C46)',
+        description:
+          'Solo exige que el código corresponda a un vehículo con un viaje en curso (C46): ' +
+          'no se valida la ubicación del pasajero. Una vinculación activa por pasajero o ' +
+          'invitado. Devuelve el resumen del viaje y los paraderos aún no superados (doc 2.2). ' +
+          'Acepta cuenta de pasajero o sesión de invitado (C06).',
+        operationId: 'createLinkage',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/CreateLinkage' } },
+          },
+        },
+        responses: {
+          201: {
+            description: 'Vinculación creada con el estado del viaje',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/LinkageCreated' } },
+            },
+          },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          404: { description: 'Código sin vehículo (LINK_CODE_NOT_FOUND)' },
+          409: {
+            description: 'Sin viaje en curso (NO_TRIP_IN_PROGRESS) o ya vinculado (ALREADY_LINKED)',
+          },
+        },
+      },
+    },
+    '/links/{id}': {
+      get: {
+        tags: ['VIA'],
+        summary: 'Estado de la vinculación al reconectar (VIA-03)',
+        description:
+          'Estado actual de la vinculación: resumen del viaje, paraderos aún no superados y ' +
+          'solicitudes con su estado. Solo el dueño de la vinculación (usuario o invitado).',
+        operationId: 'getLinkageState',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: {
+            description: 'Estado de la vinculación',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/LinkageState' } },
+            },
+          },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          404: { description: 'Vinculación inexistente o ajena (LINKAGE_NOT_FOUND)' },
+        },
+      },
+    },
+    '/links/{id}/unlink': {
+      post: {
+        tags: ['VIA'],
+        summary: 'Desvincularse del vehículo (VIA-01)',
+        description:
+          'Cierra la vinculación (endReason UNLINKED) y, en la misma transacción, las ' +
+          'solicitudes abiertas con closeReason UNLINKED; cada cierre publica request:status ' +
+          'a la sala del viaje.',
+        operationId: 'unlink',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: {
+            description: 'Vinculación cerrada',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/UnlinkResult' } },
+            },
+          },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          404: { description: 'Vinculación inexistente o ajena (LINKAGE_NOT_FOUND)' },
+          409: { description: 'La vinculación ya está cerrada (LINKAGE_CLOSED)' },
+        },
+      },
+    },
+    '/links/{id}/stop-requests': {
+      post: {
+        tags: ['VIA'],
+        summary: 'Solicitar parada en un paradero del recorrido (VIA-02, C48 a C52)',
+        description:
+          'Exige el header Idempotency-Key (C50): con la misma clave y destino devuelve la ' +
+          'solicitud existente (200 duplicated), con otro destino responde 409 ' +
+          '(IDEMPOTENCY_MISMATCH). Una solicitud abierta por vinculación; para cambiar de ' +
+          'destino se cancela y se crea otra (C48). Nace PRÓXIMA si el destino ya es el ' +
+          'siguiente paradero y el vehículo está a 150 m o más (C49, C52); si no, ENVIADA. ' +
+          'Publica stop:requested a la sala del viaje.',
+        operationId: 'createStopRequest',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'integer' } },
+          {
+            name: 'Idempotency-Key',
+            in: 'header',
+            required: true,
+            schema: { type: 'string', minLength: 8, maxLength: 128 },
+            description: 'Clave de idempotencia del cliente (C50)',
+          },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/CreateStopRequest' } },
+          },
+        },
+        responses: {
+          201: {
+            description: 'Solicitud creada',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/StopRequestResult' } },
+            },
+          },
+          200: {
+            description: 'Reintento con la misma clave y destino (duplicated: true)',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/StopRequestResult' } },
+            },
+          },
+          400: { description: 'Falta o es inválida la Idempotency-Key (IDEMPOTENCY_KEY_REQUIRED)' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          404: {
+            description:
+              'Vinculación inexistente o ajena (LINKAGE_NOT_FOUND); paradero fuera del recorrido (STOP_NOT_IN_ROUTE)',
+          },
+          409: {
+            description:
+              'Vinculación cerrada (LINKAGE_CLOSED); solicitud abierta (OPEN_REQUEST_EXISTS); clave con otro destino (IDEMPOTENCY_MISMATCH); paradero ya superado (STOP_ALREADY_PASSED); vehículo a menos de 150 m del siguiente paradero (TOO_CLOSE_TO_STOP, C49)',
+          },
+        },
+      },
+    },
+    '/links/{id}/stop-requests/{requestId}/cancel': {
+      post: {
+        tags: ['VIA'],
+        summary: 'Cancelar una solicitud mientras está ENVIADA (C48)',
+        description:
+          'Solo se puede cancelar en estado ENVIADA; si ya pasó a PRÓXIMA se rechaza con 409 ' +
+          '(para cambiar de destino se cancela y se crea otra). Cierra con closeReason ' +
+          'CANCELLED_BY_PASSENGER y publica request:status a la sala del viaje.',
+        operationId: 'cancelStopRequest',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'integer' } },
+          { name: 'requestId', in: 'path', required: true, schema: { type: 'integer' } },
+        ],
+        responses: {
+          200: {
+            description: 'Solicitud cancelada',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/StopRequest' } },
+            },
+          },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          404: {
+            description:
+              'Vinculación inexistente o ajena (LINKAGE_NOT_FOUND); solicitud inexistente (REQUEST_NOT_FOUND)',
+          },
+          409: {
+            description:
+              'Vinculación cerrada (LINKAGE_CLOSED); la solicitud ya no está ENVIADA (REQUEST_NOT_SENT)',
+          },
+        },
+      },
+    },
   },
   components: {
     securitySchemes: {
@@ -1281,6 +1448,129 @@ export const openapiDocument = {
             },
           },
           vehicles: { type: 'array', items: { $ref: '#/components/schemas/LiveVehicle' } },
+        },
+      },
+      CreateLinkage: {
+        type: 'object',
+        required: ['linkCode', 'method'],
+        properties: {
+          linkCode: {
+            type: 'string',
+            example: 'VB-001',
+            description: 'Código del QR o tecleado (C45)',
+          },
+          method: { type: 'string', enum: ['QR', 'CODE'] },
+        },
+      },
+      LinkedTrip: {
+        type: 'object',
+        properties: {
+          id: { type: 'integer' },
+          line: {
+            type: 'object',
+            properties: {
+              id: { type: 'integer' },
+              code: { type: 'string' },
+              name: { type: 'string' },
+            },
+          },
+          direction: { type: 'string', enum: ['OUTBOUND', 'INBOUND'] },
+          vehicleIdentifier: { type: 'string', example: 'V01' },
+        },
+      },
+      PendingStop: {
+        type: 'object',
+        properties: {
+          tripStopId: { type: 'integer' },
+          stopId: { type: 'integer' },
+          code: { type: 'string', example: 'P02' },
+          name: { type: 'string' },
+          stopOrder: { type: 'integer' },
+          latitude: { type: 'number' },
+          longitude: { type: 'number' },
+        },
+      },
+      LinkageCreated: {
+        type: 'object',
+        properties: {
+          linkage: {
+            type: 'object',
+            properties: {
+              id: { type: 'integer' },
+              tripId: { type: 'integer' },
+              method: { type: 'string', enum: ['QR', 'CODE'] },
+              linkedAt: { type: 'string', format: 'date-time' },
+            },
+          },
+          trip: { $ref: '#/components/schemas/LinkedTrip' },
+          stops: { type: 'array', items: { $ref: '#/components/schemas/PendingStop' } },
+        },
+      },
+      LinkageState: {
+        type: 'object',
+        properties: {
+          id: { type: 'integer' },
+          status: { type: 'string', enum: ['ACTIVE', 'CLOSED'] },
+          endReason: {
+            type: ['string', 'null'],
+            enum: ['UNLINKED', 'TRIP_FINISHED', 'TRIP_CANCELLED', null],
+          },
+          linkedAt: { type: 'string', format: 'date-time' },
+          unlinkedAt: { type: ['string', 'null'], format: 'date-time' },
+          trip: { type: ['object', 'null'], allOf: [{ $ref: '#/components/schemas/LinkedTrip' }] },
+          stops: {
+            type: 'array',
+            items: { $ref: '#/components/schemas/PendingStop' },
+            description: 'Vacío cuando la vinculación está cerrada',
+          },
+          requests: { type: 'array', items: { $ref: '#/components/schemas/StopRequest' } },
+        },
+      },
+      UnlinkResult: {
+        type: 'object',
+        properties: {
+          id: { type: 'integer' },
+          unlinkedAt: { type: 'string', format: 'date-time' },
+          endReason: { type: 'string', example: 'UNLINKED' },
+          closedRequests: {
+            type: 'integer',
+            description: 'Solicitudes abiertas cerradas con UNLINKED',
+          },
+        },
+      },
+      CreateStopRequest: {
+        type: 'object',
+        required: ['stopId'],
+        properties: {
+          stopId: { type: 'integer', description: 'Paradero destino, del recorrido de este viaje' },
+        },
+      },
+      StopRequest: {
+        type: 'object',
+        properties: {
+          id: { type: 'integer' },
+          stopId: { type: 'integer' },
+          stop: {
+            type: ['object', 'null'],
+            properties: { code: { type: 'string' }, name: { type: 'string' } },
+          },
+          status: { type: 'string', enum: ['SENT', 'NEXT', 'CLOSED'] },
+          closeReason: {
+            type: ['string', 'null'],
+            enum: ['STOP_PASSED', 'UNREGISTERED_PASS', 'UNLINKED', 'CANCELLED_BY_PASSENGER', null],
+          },
+          requestedAt: { type: 'string', format: 'date-time' },
+          closedAt: { type: ['string', 'null'], format: 'date-time' },
+        },
+      },
+      StopRequestResult: {
+        type: 'object',
+        properties: {
+          request: { $ref: '#/components/schemas/StopRequest' },
+          duplicated: {
+            type: 'boolean',
+            description: 'true cuando es un reintento con la misma clave y destino',
+          },
         },
       },
     },

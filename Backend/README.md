@@ -37,7 +37,7 @@ src/
 ├── config/        env.js (zod, falla rápido) · constants.js · logger.js (winston)
 ├── db/            connection.js · migrator.js (umzug) · enums.js · models/ (25) · migrations/ · seeders/
 ├── middlewares/   requestId · requestLogger · validate (zod) · auth (JWT) · notFound · errorHandler
-├── modules/       acc (Fase 2) · red (Fase 3) · gps (Fase 4) · via · veh · adm · ntf (placeholders hasta su fase)
+├── modules/       acc (Fase 2) · red (Fase 3) · gps (Fase 4) · via (Fase 5) · veh · adm · ntf (placeholders hasta su fase)
 ├── shared/        errors.js · pagination.js · force.js · time.js (Luxon) · password.js · jwt.js · crypto.js (AES-256-GCM) · totp.js · mailer.js · sms.js · rateLimit.js · geo.js (Haversine y punto–tramo)
 ├── realtime/      Socket.IO: index.js (salas line:{id} · trip:{id} · admin y vehicle:position) · socketAuth.js (JWT del handshake)
 ├── jobs/          tareas programadas (node-cron; fases 4 y 8)
@@ -46,7 +46,7 @@ src/
 ├── app.js         aplicación Express (sin listen, para las pruebas)
 └── server.js      servidor HTTP + Socket.IO + apagado ordenado
 scripts/           migrate.js · seed.js · simulate.js
-tests/             suite Vitest (131 pruebas)
+tests/             suite Vitest (152 pruebas)
 uploads/           fotos de perfil e incidencias (fases 2 y 6)
 data/              archivo SQLite (ignorado por git, se crea solo)
 ```
@@ -257,6 +257,12 @@ El ayudante pidió documentarlas, fase a fase. Ninguna fue revisada una por una 
 - C05 — al reconectar, el estado actual se pide por REST (`GET /api/v1/lines/:id/live` para el mapa, `GET /api/v1/admin/live` para el monitoreo) porque los mapas no hacen polling.
 - Tope de 100 posiciones por lote y aceptación de lecturas sin `accuracyM` (`constants.js` + validación zod).
 
+**Fase 5 — vínculo y solicitud de parada**:
+
+- C50 — la clave de idempotencia es el header `Idempotency-Key`, obligatoria en `POST /links/:id/stop-requests` (8–128 caracteres): la misma clave con el mismo destino devuelve la solicitud existente (200 `duplicated`), con otro destino responde 409 `IDEMPOTENCY_MISMATCH`. La columna `stop_requests.idempotency_key` es única pero opcional a nivel de datos (el flujo del diagrama 2.2 siempre la muestra).
+- Ciclos de vida — el cierre `STOP_PASSED` aplica también desde ENVIADA (el diagrama lo dibuja solo desde PRÓXIMA): un mismo lote de GPS puede registrar el paso por varios paraderos y cerrar el destino sin que la solicitud haya sido PRÓXIMA antes; si no se cerrara desde ENVIADA, la solicitud quedaría abierta para siempre. Publicado como `request:status` a la sala del viaje.
+- Ciclos de vida — la sala `trip:{id}` se restringe: entran el conductor de ese viaje, los admin y pasajeros/invitados con una vinculación activa en él (unión por `trip:subscribe` con ack; sin acceso no recibe los eventos).
+
 ## Supuestos
 
 Decisiones que no están en los documentos (opción conservadora; se pueden ajustar):
@@ -279,14 +285,17 @@ Decisiones que no están en los documentos (opción conservadora; se pueden ajus
 - Fase 3 — los horarios de un recorrido se entregan ordenados por dayOfWeek (0 a 6) y las horas en formato `HH:MM`.
 - Fase 3 — la geometría de los recorridos sembrados queda PENDING: se calcula con `POST /api/v1/admin/routes/:id/recalculate` una vez definido `ORS_API_KEY` (sin clave responde 503 y el estado no cambia).
 - Fase 3 — contraseñas del seed: los documentos no dicen cómo entra el admin por primera vez; con `ADMIN_SEED_PASSWORD` definida esa es la clave del admin y de los conductores de prueba, y si no se define, el seed genera una aleatoria y la muestra una vez en los logs.
-- Fase 4 — la sala `trip:{id}` acepta cualquier cliente autenticado por ahora; en la Fase 5 (VIA) pasará a admitir solo al conductor de ese viaje, a los admin y a pasajeros/invitados con una vinculación activa en él.
+- Fase 4 — la sala `trip:{id}` se restringió en la Fase 5: solo entran el conductor de ese viaje, los admin y pasajeros/invitados con una vinculación activa en él.
 - Fase 4 — el límite de 30 s entre lecturas consecutivas del cálculo de paso (C51) reutiliza `stale_location_seconds`: son la misma noción de «señal atrasada».
 - Fase 4 — ocultación de vehículos según C43: entre 30 s y 10 min sin datos el vehículo se muestra a pasajeros e invitados «en gris» (`stale: true`) con la hora de su última señal; a los 10 min (`HIDE_VEHICLE_AFTER_SECONDS = 600`, constante de `constants.js`) se oculta. El admin lo sigue viendo marcado `signalLost: true` desde los 120 s (`lost_location_seconds`) — ese umbral de marcado es decisión nuestra; los 120 s solo sirven, según el CEO, para los avisos de GPS perdido (C04, C85, fase 8).
 - Fase 4 — el radio de paso se mide con distancia punto–tramo en proyección equirectangular local (exacta a escala de ciudad), y solo en tramos separados por 30 s o menos (C51).
 - Fase 4 — si un viaje en curso no tiene copia de paraderos (por ejemplo datos creados a mano), el primer lote la copia desde el recorrido; el inicio formal de viaje (Fase 6) hará lo mismo.
 - Fase 4 — un lote cuya lectura más nueva es anterior a la última posición guardada actualiza paraderos pero no retrocede la última posición del viaje (los lotes pueden llegar desordenados desde la app en segundo plano).
 - Fase 4 — corrección del almacenamiento de umzug: seeders y migraciones usan tablas separadas (`sequelize_seeders` con su propio modelo); antes compartían modelo por nombre (`SequelizeMeta`) y el seeder `001-operation-settings.js` se saltaba al coincidir su nombre con la migración 001, dejando la tabla `operation_settings` vacía.
+- Fase 5 — `stop:requested` y `request:status` se publican a la sala del viaje `trip:{id}`; el conductor verá las alertas de parada conectándose a esa sala (VEH-02 se implementa en la Fase 6).
+- Fase 5 — `advanceStopRequests` corre dentro de la misma transacción del lote de GPS y solo publica los eventos después del commit, para que la sala nunca reciba un cierre que luego se revierta.
 
 ## Dudas abiertas
 
-- La sección «Ciclos de vida» del documento de decisiones referencia 5 tablas incrustadas que no están en el archivo. Se necesitan antes de implementar las máquinas de estado (fases 5 y 6).
+- El cierre `STOP_PASSED` desde ENVIADA (propuesta de la Fase 5, en «Propuestas del equipo implementadas») no fue revisado por el CEO: el diagrama lo dibuja solo desde PRÓXIMA, pero sin ese cierre una solicitud ENVIADA cuyo destino se supera quedaría abierta para siempre.
+- Los cierres de vinculaciones y solicitudes al finalizar o cancelar un viaje (`TRIP_FINISHED` / `TRIP_CANCELLED`) quedan para la Fase 6 (VEH), cuando exista el cierre formal del viaje.
