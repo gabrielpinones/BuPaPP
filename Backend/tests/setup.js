@@ -8,3 +8,4 @@ process.env.DB_STORAGE = ':memory:';
 process.env.JWT_SECRET = 'test-secret-de-al-menos-32-caracteres-ok';
 process.env.TOTP_ENCRYPTION_KEY = 'a'.repeat(64);
 process.env.ADMIN_SEED_EMAIL = 'admin@voybus.cl';
+process.env.ADMIN_SEED_PASSWORD = 'Seed#Clave123';
