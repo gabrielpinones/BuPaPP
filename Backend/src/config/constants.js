@@ -45,6 +45,8 @@ export const PROFILE_PHOTO = { MAX_BYTES: 2 * 1024 * 1024, SIZE_PX: 512 }; // C2
 
 export const INCIDENT_PHOTO = { MAX_BYTES: 5 * 1024 * 1024, MAX_SIDE_PX: 1600 }; // C61
 
+export const UPLOAD_NAME_BYTES = 16; // 128 bits de nombre aleatorio por foto subida (propuesta equipo, seguridad)
+
 export const ALIAS = { MIN: 1, MAX: 15, RE: /^[A-Za-z0-9]{1,15}$/ }; // C23
 
 // Frecuencia con que la app del conductor envía posiciones (lado app, C05).

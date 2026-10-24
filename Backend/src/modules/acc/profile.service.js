@@ -1,5 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import bcrypt from 'bcrypt';
 import sharp from 'sharp';
 import { PROFILE_PHOTO, VERIFICATION_CODE } from '../../config/constants.js';
@@ -11,6 +9,7 @@ import {
   ValidationError,
 } from '../../shared/errors.js';
 import { sendVerificationCodeEmail } from '../../shared/mailer.js';
+import { removePhoto, writePhoto } from '../../shared/uploads.js';
 import { configurableTypes, LOCKED_TYPES } from '../ntf/preferences.js';
 import { toPublicUser } from './serializers.js';
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
@@ -50,16 +49,6 @@ export async function updateProfile(user, { name, alias }) {
 
 // ---------- foto de perfil (C22) ----------
 
-function uploadsDir() {
-  const dir = path.resolve(process.cwd(), 'uploads', 'profiles');
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
-}
-
-export function photoPublicUrl(userId) {
-  return `/uploads/profiles/${userId}.jpg`;
-}
-
 export async function saveProfilePhoto(user, buffer) {
   let image;
   try {
@@ -72,23 +61,32 @@ export async function saveProfilePhoto(user, buffer) {
     if (err instanceof ValidationError) throw err;
     throw new ValidationError('El archivo no es una imagen válida');
   }
-  const filePath = path.join(uploadsDir(), `${user.id}.jpg`);
-  // Reescalada a 512 × 512 y sin metadatos (sharp los elimina por defecto).
-  await image
-    .resize(PROFILE_PHOTO.SIZE_PX, PROFILE_PHOTO.SIZE_PX, { fit: 'cover' })
-    .jpeg({ quality: 85 })
-    .toFile(filePath);
-  user.photoUrl = photoPublicUrl(user.id);
-  await user.save();
+  // Reescalada a 512 × 512 y sin metadatos (sharp los elimina por defecto). Cada
+  // foto tiene un nombre aleatorio nuevo; la anterior se borra una vez guardada la nueva.
+  const previousUrl = user.photoUrl;
+  const photoUrl = await writePhoto(
+    'profiles',
+    image
+      .resize(PROFILE_PHOTO.SIZE_PX, PROFILE_PHOTO.SIZE_PX, { fit: 'cover' })
+      .jpeg({ quality: 85 }),
+  );
+  try {
+    user.photoUrl = photoUrl;
+    await user.save();
+  } catch (err) {
+    await removePhoto(photoUrl);
+    throw err;
+  }
+  await removePhoto(previousUrl);
   return profileOf(user);
 }
 
 export async function removeProfilePhoto(user) {
   if (user.photoUrl) {
-    const filePath = path.join(uploadsDir(), `${user.id}.jpg`);
-    await fs.promises.rm(filePath, { force: true });
+    const previousUrl = user.photoUrl;
     user.photoUrl = null;
     await user.save();
+    await removePhoto(previousUrl);
   }
   return profileOf(user);
 }

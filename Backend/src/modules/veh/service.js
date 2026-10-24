@@ -1,5 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import sharp from 'sharp';
 import { Op } from 'sequelize';
 import {
@@ -24,6 +22,7 @@ import {
 } from '../../config/constants.js';
 import { AppError, NotFoundError, ValidationError } from '../../shared/errors.js';
 import { parsePagination, toPagedList } from '../../shared/pagination.js';
+import { writePhoto } from '../../shared/uploads.js';
 import { publishToTripRoom } from '../../realtime/index.js';
 import { closeTripContext } from '../via/service.js';
 import { notifyAdmins } from '../ntf/service.js';
@@ -578,14 +577,12 @@ export async function createIncident(driverId, { type, severity, description, ph
   });
 
   if (image) {
-    const dir = path.resolve(process.cwd(), 'uploads', 'incidents');
-    fs.mkdirSync(dir, { recursive: true });
-    const filePath = path.join(dir, `${incident.id}.jpg`);
-    await image
-      .resize(INCIDENT_PHOTO.MAX_SIDE_PX, INCIDENT_PHOTO.MAX_SIDE_PX, { fit: 'inside' })
-      .jpeg({ quality: 85 })
-      .toFile(filePath);
-    incident.photoUrl = `/uploads/incidents/${incident.id}.jpg`;
+    incident.photoUrl = await writePhoto(
+      'incidents',
+      image
+        .resize(INCIDENT_PHOTO.MAX_SIDE_PX, INCIDENT_PHOTO.MAX_SIDE_PX, { fit: 'inside' })
+        .jpeg({ quality: 85 }),
+    );
     await incident.save();
   }
 

@@ -12,6 +12,7 @@ import { createMigrator, createSeeder } from '../src/db/migrator.js';
 import { createApp } from '../src/app.js';
 import { attachRealtime } from '../src/realtime/index.js';
 import { clearRateLimits } from '../src/shared/rateLimit.js';
+import { uploadsRoot } from '../src/shared/uploads.js';
 import {
   Driver,
   Linkage,
@@ -700,11 +701,14 @@ describe('incidencias (VEH-03, C61)', () => {
       .field('description', 'Parabrisas roto por piedra en la ruta')
       .attach('photo', photo, { filename: 'danio.png', contentType: 'image/png' });
     expect(response.status).toBe(201);
-    expect(response.body.photoUrl).toBe(`/uploads/incidents/${response.body.id}.jpg`);
-    const filePath = path.join(process.cwd(), 'uploads', 'incidents', `${response.body.id}.jpg`);
+    expect(response.body.photoUrl).toMatch(/^\/uploads\/incidents\/[0-9a-f]{32}\.jpg$/);
+    const filePath = path.join(uploadsRoot(), response.body.photoUrl.slice('/uploads/'.length));
     expect(fs.existsSync(filePath)).toBe(true);
     const served = await agent().get(response.body.photoUrl);
     expect(served.status).toBe(200);
+    // El id de la incidencia no sirve para llegar a la foto.
+    const guessed = await agent().get(`/uploads/incidents/${response.body.id}.jpg`);
+    expect(guessed.status).toBe(404);
   });
 
   it('rechaza datos inválidos', async () => {

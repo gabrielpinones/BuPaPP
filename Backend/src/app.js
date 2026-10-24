@@ -1,9 +1,9 @@
 import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
-import path from 'node:path';
 import swaggerUi from 'swagger-ui-express';
 import { env } from './config/env.js';
+import { UPLOADS_URL_PREFIX, uploadsRoot } from './shared/uploads.js';
 import { openapiDocument } from './docs/openapi.js';
 import { requestId } from './middlewares/requestId.js';
 import { requestLogger } from './middlewares/requestLogger.js';
@@ -49,8 +49,9 @@ export function createApp() {
     swaggerUi.setup(openapiDocument, { customSiteTitle: 'VoyBus API · Documentación' }),
   );
 
-  // Fotos de perfil reprocesadas (C22) servidas como estáticas.
-  app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')));
+  // Fotos de perfil (C22) e incidencias (C61) reprocesadas, servidas como estáticas
+  // con nombre aleatorio (shared/uploads.js). Sin índice ni redirección de carpetas.
+  app.use(UPLOADS_URL_PREFIX, express.static(uploadsRoot(), { index: false, redirect: false }));
 
   // Routers de los módulos (acc, red, gps, via, veh, adm y ntf).
   app.use('/api/v1', accRouter());

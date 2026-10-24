@@ -781,7 +781,7 @@ describe('perfil (ACC-05, C22, C23)', () => {
     expect(conflict.body.error.details.alias).toBe('MARIAJ');
   });
 
-  it('sube una foto real, la reescala a 512×512 y la sirve; quitarla vuelve a la predeterminada', async () => {
+  it('sube una foto real, la reescala a 512×512 y la sirve con nombre aleatorio; quitarla vuelve a la predeterminada', async () => {
     const fake = await agent()
       .post('/api/v1/me/photo')
       .set('Authorization', `Bearer ${token}`)
@@ -794,23 +794,34 @@ describe('perfil (ACC-05, C22, C23)', () => {
     })
       .png()
       .toBuffer();
-    const uploaded = await agent()
-      .post('/api/v1/me/photo')
-      .set('Authorization', `Bearer ${token}`)
-      .attach('photo', big, 'perfil.png')
-      .expect(200);
-    expect(uploaded.body.photoUrl).toMatch(/^\/uploads\/profiles\/\d+\.jpg$/);
+    const upload = () =>
+      agent()
+        .post('/api/v1/me/photo')
+        .set('Authorization', `Bearer ${token}`)
+        .attach('photo', big, 'perfil.png');
+    const uploaded = await upload().expect(200);
+    expect(uploaded.body.photoUrl).toMatch(/^\/uploads\/profiles\/[0-9a-f]{32}\.jpg$/);
 
     const served = await agent().get(uploaded.body.photoUrl).expect(200);
     const resized = await sharp(served.body).metadata();
     expect(resized.width).toBe(512);
     expect(resized.height).toBe(512);
 
+    // El nombre no sale del id: la ruta que se adivina con el id no existe.
+    await agent().get(`/uploads/profiles/${uploaded.body.id}.jpg`).expect(404);
+
+    // Reemplazarla da una URL nueva y borra el archivo anterior.
+    const replaced = await upload().expect(200);
+    expect(replaced.body.photoUrl).not.toBe(uploaded.body.photoUrl);
+    await agent().get(uploaded.body.photoUrl).expect(404);
+    await agent().get(replaced.body.photoUrl).expect(200);
+
     const removed = await agent()
       .delete('/api/v1/me/photo')
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
     expect(removed.body.photoUrl).toBeNull();
+    await agent().get(replaced.body.photoUrl).expect(404);
   });
 });
 

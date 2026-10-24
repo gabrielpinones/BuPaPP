@@ -26,6 +26,10 @@ export const envSchema = z
     DB_STORAGE: z.string().min(1).default('data/voybus.sqlite'),
     DATABASE_URL: z.string().url().optional(),
 
+    // Carpeta de las fotos subidas (perfil e incidencias), relativa al directorio de
+    // trabajo; en un despliegue va en un volumen que sobreviva a los reinicios.
+    UPLOADS_DIR: z.string().min(1).default('uploads'),
+
     JWT_SECRET: z.string().min(32, 'debe tener al menos 32 caracteres'),
     TOTP_ENCRYPTION_KEY: z
       .string()
