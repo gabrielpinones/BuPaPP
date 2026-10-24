@@ -2,9 +2,15 @@ import 'dotenv/config';
 import { z } from 'zod';
 import './zod.js';
 
+// Secretos que no protegen nada: el valor de ejemplo que tuvo .env.example y
+// los de un solo carácter repetido (p. ej. una clave de ceros). Producción los
+// rechaza, porque cualquiera que lea el repositorio los conoce.
+const EXAMPLE_JWT_SECRET_PREFIX = 'cambia-esto';
+const isSingleCharacter = (value) => /^(.)\1*$/.test(value);
+
 // Configuración por variables de entorno, validada al arrancar: si falta una
 // obligatoria el proceso termina de inmediato con el detalle de cada variable.
-const schema = z
+export const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     PORT: z.coerce.number().int().min(1).max(65535).default(3000),
@@ -40,9 +46,30 @@ const schema = z
         message: 'es obligatoria cuando DB_DIALECT=postgres',
       });
     }
+    if (env.NODE_ENV === 'production') {
+      if (
+        env.JWT_SECRET.startsWith(EXAMPLE_JWT_SECRET_PREFIX) ||
+        isSingleCharacter(env.JWT_SECRET)
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['JWT_SECRET'],
+          message:
+            'es un valor de ejemplo; en producción genera uno propio con openssl rand -hex 32',
+        });
+      }
+      if (isSingleCharacter(env.TOTP_ENCRYPTION_KEY)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['TOTP_ENCRYPTION_KEY'],
+          message:
+            'no puede ser un solo carácter repetido (p. ej. ceros); genera una con openssl rand -hex 32',
+        });
+      }
+    }
   });
 
-const parsed = schema.safeParse(process.env);
+const parsed = envSchema.safeParse(process.env);
 
 if (!parsed.success) {
   console.error('Variables de entorno inválidas o faltantes:');
