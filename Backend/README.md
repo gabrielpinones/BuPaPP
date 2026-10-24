@@ -37,7 +37,7 @@ src/
 ├── config/        env.js (zod, falla rápido) · constants.js · logger.js (winston)
 ├── db/            connection.js · migrator.js (umzug) · enums.js · models/ (25) · migrations/ · seeders/
 ├── middlewares/   requestId · requestLogger · validate (zod) · auth (JWT) · notFound · errorHandler
-├── modules/       acc (Fase 2) · red (Fase 3) · gps (Fase 4) · via (Fase 5) · veh (Fase 6) · adm · ntf (placeholders hasta su fase)
+├── modules/       acc (Fase 2) · red (Fase 3) · gps (Fase 4) · via (Fase 5) · veh (Fase 6) · adm (Fase 7) · ntf (placeholder hasta la Fase 8)
 ├── shared/        errors.js · pagination.js · force.js · time.js (Luxon) · password.js · jwt.js · crypto.js (AES-256-GCM) · totp.js · mailer.js · sms.js · rateLimit.js · geo.js (Haversine y punto–tramo)
 ├── realtime/      Socket.IO: index.js (salas line:{id} · trip:{id} · admin y vehicle:position) · socketAuth.js (JWT del handshake)
 ├── jobs/          tareas programadas (node-cron): cierre en el terminal (C55) y turno no realizado (C64); retención de avisos en la Fase 8
@@ -46,7 +46,7 @@ src/
 ├── app.js         aplicación Express (sin listen, para las pruebas)
 └── server.js      servidor HTTP + Socket.IO + apagado ordenado
 scripts/           migrate.js · seed.js · simulate.js
-tests/             suite Vitest (182 pruebas)
+tests/             suite Vitest (244 pruebas)
 uploads/           fotos de perfil e incidencias (fases 2 y 6)
 data/              archivo SQLite (ignorado por git, se crea solo)
 ```
@@ -271,14 +271,17 @@ El ayudante pidió documentarlas, fase a fase. Ninguna fue revisada una por una 
 
 **Fase 7 — administración**:
 
-- C07/C72 — conductor creado sin contraseña (`passwordHash: null`), con enlace de activación de 72 h enviado por correo; RUT único validado en creación y edición.
+- C07/C72 — conductor creado sin contraseña (`passwordHash: null`), con enlace de activación de 72 h que se envía **solo por correo**: el token no viaja en la respuesta HTTP (`activationSent: true`). RUT único validado en creación y edición.
 - C13 — restablecer 2FA apaga el doble factor y limpia el secreto cifrado; la acción queda registrada en los logs del servidor (el modelo no incluye tabla de auditoría).
-- C26/C71 — deshabilitar una cuenta de conductor con turnos abiertos responde 409 con la lista de turnos; con `force=true` los cancela (turnos `CANCELLED`, viajes programados `CANCELLED` con `FORCED_DEACTIVATION`, viajes en curso con `ADMIN` cerrando contexto VIA con `TRIP_CANCELLED`) y revoca todas sus sesiones activas.
-- C59 — solo el administrador puede poner un vehículo en mantenimiento (`MAINTENANCE`) y devolverlo a operativo (`OPERATIONAL`) desde mantenimiento o fuera de servicio, registrando el cambio en `vehicle_status_changes` con `changed_by = admin.id`.
-- C60/C75 — reasignar el vehículo de un turno en curso valida que el nuevo vehículo esté habilitado y operativo; si el vehículo anterior estaba fuera de servicio, desbloquea los viajes pendientes y notifica al conductor (`ASSIGNMENT_CHANGED`).
-- C61/C80 — escalamiento de incidencias: `POST /admin/incidents/:id/notify-drivers` avisa solo a los otros conductores con viaje en curso en el mismo recorrido; `POST /admin/incidents/:id/notify-passengers` avisa a los usuarios/invitados con vinculación activa a viajes del recorrido y a los usuarios con la línea en favoritos.
-- C65/C69 — borrado físico solo de registros nunca usados (sin viajes/recorridos asociados); de lo contrario responde 409 `IN_USE`. La edición de paraderos en un recorrido invalida su geometría guardada a `PENDING`.
-- C74/C78 — consulta y actualización de `tolerance_minutes` en `operation_settings`. Métricas de cumplimiento, puntualidad e incidencias. Detección de desvíos en el lote de GPS a más de 100 m de la polilínea del recorrido (`TripDeviation`).
+- C26/C71 — deshabilitar un conductor o un vehículo: con un **turno en curso** responde 409 `ACTIVE_SHIFT` y **no se confirma con `force`** (los viajes en curso siguen, C66); con turnos **programados** responde 409 `SHIFTS_IN_PROGRESS` con la lista y `force=true` los cancela (turno `CANCELLED`, viajes programados `CANCELLED` con `FORCED_DEACTIVATION`) y avisa a sus conductores. Deshabilitar una cuenta revoca todas sus sesiones.
+- C59 — solo el administrador puede poner un vehículo en mantenimiento (`MAINTENANCE`) y devolverlo a operativo (`OPERATIONAL`) desde mantenimiento o fuera de servicio, registrando el cambio en `vehicle_status_changes` con `changed_by = admin.id`. `GET /admin/vehicles/:id/status-changes` lista el historial (fecha, responsable y motivo; ADM-02).
+- C60/C75 — reasignar el vehículo de un turno (programado o en curso) valida que el nuevo vehículo esté habilitado, operativo y libre en ese horario; si el vehículo anterior estaba fuera de servicio, desbloquea los viajes pendientes y notifica al conductor (`ASSIGNMENT_CHANGED`).
+- C61/C80 — escalamiento de incidencias por **recorrido** (la ruta del viaje de la incidencia, un sentido de la línea): `POST /admin/incidents/:id/notify-drivers` avisa solo a los otros conductores con viaje en curso en esa ruta; `POST /admin/incidents/:id/notify-passengers` avisa a los usuarios e invitados vinculados a viajes en curso de esa ruta y a los usuarios con la línea en favoritos (los favoritos son por línea).
+- C65/C69 — borrado físico solo de registros nunca usados (sin viajes/recorridos asociados); de lo contrario 409 `IN_USE`. La edición de paraderos de un recorrido invalida su geometría guardada a `PENDING`. Un recorrido se desactiva y reactiva con `POST /admin/routes/:id/deactivate|reactivate` (con viajes programados, 409 `ROUTE_HAS_FUTURE_TRIPS` y `force=true`, como las líneas, C66); una línea desactivada se reactiva con `POST /admin/lines/:id/reactivate`.
+- ADM-01/C35/C67 — un turno solo admite recorridos activos, de línea no desactivada (una línea suspendida sí admite turnos) y con trazado no fallido (`ROUTE_INACTIVE`, `LINE_INACTIVE`, `ROUTE_GEOMETRY_FAILED`).
+- C74/C04 — el admin edita `tolerance_minutes`, `stale_location_seconds` y `lost_location_seconds` (`PUT /admin/operation-settings`); la ubicación perdida debe quedar después de la atrasada.
+- C78 — `GET /admin/metrics` (cumplimiento, puntualidad, viajes y vehículos activos, tiempo real frente al estimado, incidencias, paraderos sin registro y desvíos) acotado por fechas y línea. Detección de desvíos en el lote de GPS a más de 100 m de la polilínea del recorrido (`TripDeviation`).
+- ADM-04 — `GET /admin/live/trips/:id`: conductor y turno, línea, recorrido y sentido, última ubicación con su hora, paraderos con solicitudes abiertas, estado del vehículo e incidencias.
 
 ## Supuestos
 
@@ -318,12 +321,18 @@ Decisiones que no están en los documentos (opción conservadora; se pueden ajus
 - Fase 6 — reportar una incidencia exige un turno en curso: el vehículo es el del turno y se asocia el viaje en curso si existe (los documentos no definen el momento exacto del reporte).
 - Fase 6 — los avisos a pasajeros con solicitud por término anticipado o cancelación quedan para la Fase 8 (ciclo de vida); ahora se cierran vínculos y solicitudes con `TRIP_FINISHED`/`TRIP_CANCELLED` y se publica `request:status`. Al admin sí se le avisa ya (fila en `notifications`): `NEW_INCIDENT` (C61) y `VEHICLE_OUT_OF_SERVICE` (C60).
 - Fase 7 — Un administrador no puede deshabilitar su propia cuenta (protección de consistencia).
-- Fase 7 — El restablecimiento de 2FA "queda registrado" en los logs estructurados con winston (sin tabla de auditoría en el modelo relacional).
-- Fase 7 — En el escalamiento de incidencias, `notify-drivers` alcanza exclusivamente a conductores con viajes en curso en el mismo recorrido (C61), excluyendo al conductor que reportó la incidencia.
-- Fase 7 — En el escalamiento de incidencias a pasajeros (C80), se notifica a vínculos activos de viajes del recorrido (usuarios e invitados) y a usuarios con la línea en favoritos.
-- Fase 7 — La detección de desvíos (C78) utiliza la lectura más reciente del lote comparada contra los tramos de la polilínea (`LineString`) del recorrido del viaje (`Trip.routeGeometry` o `Route.geometry`); si el viaje o recorrido no tiene geometría READY, no se evalúa desvío.
+- Fase 7 — El restablecimiento de 2FA «queda registrado» en los logs estructurados con winston (sin tabla de auditoría en el modelo relacional).
+- Fase 7 — C71 dice «viaje en curso»; como un turno EN CURSO no se cancela (C75), cualquier turno en curso bloquea la deshabilitación aunque entre viajes no haya uno iniciado.
+- Fase 7 — «Mismo recorrido» (C61, C80) se lee como la misma ruta (un sentido de la línea), no toda la línea; el cambio a la línea completa es una sola condición en `incidents.service.js`.
+- Fase 7 — La detección de desvíos (C78) compara la lectura más reciente del lote contra los tramos de la polilínea (`LineString`) del viaje (`Trip.routeGeometry` o `Route.geometry`); si el viaje o recorrido no tiene geometría, no se evalúa desvío.
+- Fase 7 — Rangos al editar `operation_settings` (propuesta; los documentos fijan los valores por defecto, no los límites): tolerancia 0–60 min, ubicación atrasada 5–300 s y perdida 10–600 s (`SETTINGS_LIMITS` en `constants.js`). `stop_pass_radius_m` y `min_request_distance_m` quedan de solo lectura.
+- Fase 7 — `completionRate` = viajes finalizados / (finalizados + cancelados): los programados y en curso aún no cuentan. `onTimeRate` y el atraso promedio salen de los viajes iniciados, comparados con la tolerancia vigente. `from` y `to` de las métricas acotan por la hora programada de inicio.
+- Fase 7 — El monitoreo de un vehículo (`/admin/live/trips/:id`) solo atiende viajes en curso (409 `TRIP_NOT_IN_PROGRESS` en otro caso); sus incidencias son las del viaje y las no resueltas del vehículo.
 
 ## Dudas abiertas
 
 - El cierre `STOP_PASSED` desde ENVIADA (propuesta de la Fase 5, en «Propuestas del equipo implementadas») no fue revisado por el CEO: el diagrama lo dibuja solo desde PRÓXIMA, pero sin ese cierre una solicitud ENVIADA cuyo destino se supera quedaría abierta para siempre.
 - El envío de notificaciones push vía Expo (servicio externo) y las tareas de retención (90 días) se completarán en la Fase 8 (NTF).
+- Los documentos no definen cómo reenviar un enlace de activación vencido (72 h): no se agregó un endpoint «por si acaso». Consecuencia: un conductor que no activó su cuenta a tiempo no puede usar la recuperación de contraseña (exige cuenta verificada) y queda sin acceso. Propuesta pendiente de tu visto bueno: `POST /admin/drivers/:id/resend-activation`, que genera y envía un enlace nuevo con `createDriverActivation`.
+- La carpeta `Docs/` (decisiones, diagramas y ERS) sigue sin versionar en git; el README la enlaza con rutas relativas.
+- Las propuestas de esta fase que el CEO no revisó (rangos de `operation_settings`, definición de `completionRate`, recorrido como ruta en las incidencias) quedan listadas arriba para que el equipo las confirme.

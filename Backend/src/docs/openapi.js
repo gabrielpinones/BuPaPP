@@ -876,7 +876,7 @@ export const openapiDocument = {
     '/admin/lines/{id}/reactivate': {
       post: {
         tags: ['RED'],
-        summary: 'Reactivar una línea suspendida (C37)',
+        summary: 'Reactivar una línea suspendida (C37) o desactivada (ADM-01)',
         operationId: 'reactivateLine',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
@@ -984,6 +984,24 @@ export const openapiDocument = {
           },
           401: { $ref: '#/components/responses/Unauthorized' },
           403: { description: 'Se requiere rol ADMIN' },
+        },
+      },
+    },
+    '/admin/live/trips/{id}': {
+      get: {
+        tags: ['ADM'],
+        summary: 'Detalle de monitoreo de un vehículo en circulación (ADM-04)',
+        description:
+          'Conductor y turno, línea, recorrido y sentido, última ubicación con su hora (`at`, `stale`, `signalLost`), estado del vehículo, paraderos con solicitudes abiertas e incidencias del viaje o no resueltas del vehículo.',
+        operationId: 'getTripMonitor',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: { description: 'Detalle del viaje en curso' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Viaje no encontrado' },
+          409: { description: 'El viaje no está en curso (TRIP_NOT_IN_PROGRESS)' },
         },
       },
     },
@@ -1500,7 +1518,10 @@ export const openapiDocument = {
           },
         },
         responses: {
-          201: { description: 'Conductor creado con enlace de activación' },
+          201: {
+            description:
+              'Conductor creado; el enlace de activación (72 h, un solo uso) se envía por correo y no viaja en la respuesta',
+          },
           400: { $ref: '#/components/responses/BadRequest' },
           401: { $ref: '#/components/responses/Unauthorized' },
           403: { description: 'Se requiere rol ADMIN' },
@@ -1559,7 +1580,8 @@ export const openapiDocument = {
           403: { description: 'Se requiere rol ADMIN' },
           404: { description: 'Cuenta no encontrada' },
           409: {
-            description: 'Turnos abiertos (requiere force=true) o intento de auto-deshabilitación',
+            description:
+              'Turno en curso (ACTIVE_SHIFT, no se confirma con force), turnos programados (SHIFTS_IN_PROGRESS, requiere force=true) o intento de auto-deshabilitación',
           },
         },
       },
@@ -1605,7 +1627,19 @@ export const openapiDocument = {
         parameters: [
           { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
           { name: 'pageSize', in: 'query', schema: { type: 'integer', default: 20 } },
-          { name: 'status', in: 'query', schema: { type: 'string' } },
+          {
+            name: 'status',
+            in: 'query',
+            schema: {
+              type: 'string',
+              enum: [
+                'OPERATIONAL',
+                'OPERATIONAL_WITH_OBSERVATIONS',
+                'MAINTENANCE',
+                'OUT_OF_SERVICE',
+              ],
+            },
+          },
           { name: 'isEnabled', in: 'query', schema: { type: 'boolean' } },
         ],
         responses: {
@@ -1655,7 +1689,10 @@ export const openapiDocument = {
           401: { $ref: '#/components/responses/Unauthorized' },
           403: { description: 'Se requiere rol ADMIN' },
           404: { description: 'Vehículo no encontrado' },
-          409: { description: 'Patente duplicada o turnos abiertos (requiere force=true)' },
+          409: {
+            description:
+              'Patente o número duplicados; turno en curso (ACTIVE_SHIFT, no se confirma con force) o turnos programados (SHIFTS_IN_PROGRESS, requiere force=true)',
+          },
         },
       },
     },
@@ -1668,6 +1705,25 @@ export const openapiDocument = {
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
         responses: {
           200: { description: 'Código QR regenerado' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Vehículo no encontrado' },
+        },
+      },
+    },
+    '/admin/vehicles/{id}/status-changes': {
+      get: {
+        tags: ['ADM'],
+        summary: 'Historial de estados del vehículo: fecha, responsable y motivo (ADM-02, C58)',
+        operationId: 'listVehicleStatusChanges',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'integer' } },
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+          { name: 'pageSize', in: 'query', schema: { type: 'integer', default: 20 } },
+        ],
+        responses: {
+          200: { description: 'Lista paginada, del cambio más reciente al más antiguo' },
           401: { $ref: '#/components/responses/Unauthorized' },
           403: { description: 'Se requiere rol ADMIN' },
           404: { description: 'Vehículo no encontrado' },
@@ -1741,7 +1797,10 @@ export const openapiDocument = {
           401: { $ref: '#/components/responses/Unauthorized' },
           403: { description: 'Se requiere rol ADMIN' },
           404: { description: 'Conductor, vehículo o recorrido no encontrado' },
-          409: { description: 'Superposición de turnos, conductor/vehículo no disponible' },
+          409: {
+            description:
+              'Superposición de turnos; conductor o vehículo no disponible; recorrido desactivado (ROUTE_INACTIVE), de línea desactivada (LINE_INACTIVE) o con trazado fallido (ROUTE_GEOMETRY_FAILED)',
+          },
         },
       },
     },
@@ -2193,6 +2252,44 @@ export const openapiDocument = {
         },
       },
     },
+    '/admin/routes/{id}/deactivate': {
+      post: {
+        tags: ['ADM'],
+        summary: 'Desactivar un recorrido (ADM-01, C66, C69)',
+        operationId: 'deactivateRoute',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'integer' } },
+          { name: 'force', in: 'query', schema: { type: 'boolean', default: false } },
+        ],
+        responses: {
+          200: { description: 'Recorrido desactivado; los viajes en curso siguen' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Recorrido no encontrado' },
+          409: {
+            description:
+              'Ya está desactivado, o tiene viajes programados (ROUTE_HAS_FUTURE_TRIPS; requiere force=true)',
+          },
+        },
+      },
+    },
+    '/admin/routes/{id}/reactivate': {
+      post: {
+        tags: ['ADM'],
+        summary: 'Reactivar un recorrido desactivado (ADM-01)',
+        operationId: 'reactivateRoute',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: { description: 'Recorrido activo de nuevo' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Recorrido no encontrado' },
+          409: { description: 'El recorrido ya está activo' },
+        },
+      },
+    },
     '/admin/incidents': {
       get: {
         tags: ['ADM'],
@@ -2347,6 +2444,8 @@ export const openapiDocument = {
       get: {
         tags: ['ADM'],
         summary: 'Métricas operativas y de cumplimiento (ADM-06, C78)',
+        description:
+          'Viajes (planificados, finalizados, cancelados, cumplimiento, puntualidad, atraso promedio, viajes y vehículos activos y `durationVsEstimate`: minutos reales frente a los estimados del recorrido), turnos, incidencias por estado y gravedad, paraderos sin registro pendientes y desvíos de ruta. `from` y `to` acotan por la hora programada de inicio.',
         operationId: 'getOperationMetrics',
         security: [{ bearerAuth: [] }],
         parameters: [
@@ -2376,7 +2475,7 @@ export const openapiDocument = {
       },
       put: {
         tags: ['ADM'],
-        summary: 'Actualizar configuración operativa (C74)',
+        summary: 'Actualizar tolerancia y umbrales de ubicación (C04, C74)',
         operationId: 'updateOperationSettings',
         security: [{ bearerAuth: [] }],
         requestBody: {
@@ -2385,8 +2484,13 @@ export const openapiDocument = {
             'application/json': {
               schema: {
                 type: 'object',
-                required: ['toleranceMinutes'],
-                properties: { toleranceMinutes: { type: 'integer', minimum: 0, maximum: 60 } },
+                description:
+                  'Al menos un campo. `lostLocationSeconds` debe quedar mayor que `staleLocationSeconds`. El radio de paso y la distancia mínima de solicitud son de solo lectura.',
+                properties: {
+                  toleranceMinutes: { type: 'integer', minimum: 0, maximum: 60 },
+                  staleLocationSeconds: { type: 'integer', minimum: 5, maximum: 300 },
+                  lostLocationSeconds: { type: 'integer', minimum: 10, maximum: 600 },
+                },
               },
             },
           },
