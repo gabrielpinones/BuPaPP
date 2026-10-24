@@ -38,6 +38,9 @@ vi.mock('../src/modules/acc/google.js', () => ({
     if (idToken === 'id-token-de-google-en-conflicto') {
       return { email: 'maria@correo.cl', name: 'María', providerUserId: 'sub-conflicto' };
     }
+    if (idToken === 'id-token-de-google-otra-cuenta') {
+      return { email: 'google.user@gmail.com', name: 'Otra cuenta', providerUserId: 'sub-otra' };
+    }
     return { email: 'google.user@gmail.com', name: 'Usuario Google', providerUserId: 'sub-123' };
   }),
 }));
@@ -370,6 +373,29 @@ describe('acceso con Google (C11)', () => {
       .send({ idToken: 'id-token-de-google-en-conflicto' })
       .expect(409);
     expect(response.body.error.details.method).toBe('EMAIL');
+  });
+
+  it('otra cuenta de Google con el mismo correo no entra a la cuenta existente', async () => {
+    const response = await agent()
+      .post('/api/v1/auth/google')
+      .send({ idToken: 'id-token-de-google-otra-cuenta' });
+    expect(response.status).toBe(401);
+    expect(response.body.token).toBeUndefined();
+  });
+
+  it('una cuenta deshabilitada no entra con Google (403, como con la contraseña)', async () => {
+    const user = await User.findOne({ where: { email: 'google.user@gmail.com' } });
+    await user.update({ status: 'DISABLED' });
+    try {
+      const response = await agent()
+        .post('/api/v1/auth/google')
+        .send({ idToken: 'id-token-de-google-prueba-valido' });
+      expect(response.status).toBe(403);
+      expect(response.body.error.code).toBe('ACCOUNT_DISABLED');
+      expect(response.body.token).toBeUndefined();
+    } finally {
+      await user.update({ status: 'ACTIVE' });
+    }
   });
 });
 

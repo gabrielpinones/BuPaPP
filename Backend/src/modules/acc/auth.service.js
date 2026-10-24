@@ -281,6 +281,16 @@ export async function registerWithPhone({ name, phone, password }) {
   return { user };
 }
 
+function assertAccountActive(user) {
+  if (user.status !== 'ACTIVE') {
+    throw new AppError(
+      403,
+      'ACCOUNT_DISABLED',
+      'La cuenta está deshabilitada; contacta al administrador',
+    );
+  }
+}
+
 export async function registerOrLoginWithGoogle({ idToken, verifyGoogleIdToken }) {
   const profile = await verifyGoogleIdToken(idToken);
   const existing = await User.findOne({ where: { email: profile.email } });
@@ -291,6 +301,12 @@ export async function registerOrLoginWithGoogle({ idToken, verifyGoogleIdToken }
     );
   }
   if (existing) {
+    assertAccountActive(existing);
+    // La cuenta es de un identificador de Google (sub), no solo de un correo: un
+    // correo reasignado a otra cuenta de Google no hereda la sesión de VoyBus.
+    if (existing.providerUserId && existing.providerUserId !== profile.providerUserId) {
+      throw new UnauthorizedError('Esta cuenta de Google no es la registrada para ese correo');
+    }
     await clearFailedAttempts(existing.id);
     const session = await createSession(existing);
     return { user: toPublicUser(existing), ...session, isNew: false };
@@ -368,13 +384,7 @@ export async function login({ identifier, password }) {
   if (!user) throw new UnauthorizedError(GENERIC_CREDENTIALS_MESSAGE);
 
   assertNotLocked(user);
-  if (user.status !== 'ACTIVE') {
-    throw new AppError(
-      403,
-      'ACCOUNT_DISABLED',
-      'La cuenta está deshabilitada; contacta al administrador',
-    );
-  }
+  assertAccountActive(user);
   const attempt = await reserveAttempt(user.id);
   if (!user.passwordHash || !(await bcrypt.compare(password, user.passwordHash))) {
     await failAttempt(user.id, attempt);

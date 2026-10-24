@@ -119,6 +119,10 @@ export const openapiDocument = {
       post: {
         tags: ['ACC'],
         summary: 'Inicio/registro con Google (C11)',
+        description:
+          'Exige que Google declare verificado el correo del token (email_verified). Una cuenta ya ' +
+          'registrada solo entra con la misma cuenta de Google (el sub guardado al crearla): otra ' +
+          'cuenta de Google con el mismo correo recibe 401. Una cuenta deshabilitada recibe 403.',
         operationId: 'loginGoogle',
         requestBody: {
           required: true,
@@ -135,8 +139,13 @@ export const openapiDocument = {
         responses: {
           200: { description: 'Sesión creada para cuenta existente' },
           201: { description: 'Cuenta de Google creada y sesión iniciada' },
-          401: { $ref: '#/components/responses/Unauthorized' },
+          401: {
+            description:
+              'Token de Google inválido, con el correo sin verificar o de otra cuenta de Google',
+          },
+          403: { description: 'Cuenta deshabilitada (ACCOUNT_DISABLED)' },
           409: { description: 'El correo ya existe con otro método (details.method indica cuál)' },
+          503: { description: 'Sin GOOGLE_CLIENT_ID (GOOGLE_NOT_CONFIGURED)' },
         },
       },
     },

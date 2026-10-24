@@ -17,6 +17,11 @@ export async function verifyGoogleIdToken(idToken) {
     if (!payload?.email) {
       throw new UnauthorizedError('No se pudo verificar la cuenta de Google');
     }
+    // Sin email_verified, Google no garantiza que el correo sea de quien firma el
+    // token: crear la cuenta con él dejaría a cualquiera tomar el correo de otra persona.
+    if (payload.email_verified !== true) {
+      throw new UnauthorizedError('El correo de tu cuenta de Google no está verificado');
+    }
     return {
       email: payload.email.toLowerCase(),
       name: payload.name ?? payload.email.split('@')[0],
