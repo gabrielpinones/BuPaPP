@@ -5,6 +5,7 @@ import { rateLimit } from '../../shared/rateLimit.js';
 import { UnauthorizedError } from '../../shared/errors.js';
 import { verifyGoogleIdToken } from './google.js';
 import { schemas } from './schemas.js';
+import { renderTokenPage, TOKEN_FORM_SCRIPT } from './tokenPage.js';
 import * as authService from './auth.service.js';
 
 // Autenticación y acceso (ACC-01 a ACC-04). Las rutas sensibles llevan
@@ -138,37 +139,31 @@ authRouter.post(
   },
 );
 
-// Página simple para fijar la nueva contraseña (C19). Si el token es válido
-// muestra un formulario que envía JSON al POST de abajo.
-authRouter.get('/password/reset', async (req, res, next) => {
-  try {
-    res.type('html').send(`<!doctype html>
-<html lang="es">
-  <head><meta charset="utf-8"><title>VoyBus · Nueva contraseña</title></head>
-  <body style="font-family: system-ui; max-width: 24rem; margin: 3rem auto;">
-    <h1>Nueva contraseña</h1>
-    <form method="post" action="/api/v1/auth/password/reset" id="form">
-      <input type="hidden" name="token" value="${String(req.query.token ?? '').replace(/[^a-f0-9]/g, '')}">
-      <label>Contraseña nueva<br><input name="password" type="password" minlength="8" required></label><br><br>
-      <label>Confirmar contraseña<br><input name="confirmPassword" type="password" required></label><br><br>
-      <button type="submit">Guardar</button>
-    </form>
-    <pre id="out"></pre>
-    <script>
-      document.getElementById('form').addEventListener('submit', async (event) => {
-        event.preventDefault();
-        const data = Object.fromEntries(new FormData(event.target).entries());
-        const response = await fetch('/api/v1/auth/password/reset', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
-        });
-        document.getElementById('out').textContent = JSON.stringify(await response.json(), null, 2);
-      });
-    </script>
-  </body>
-</html>`);
-  } catch (err) {
-    next(err);
-  }
+// Páginas simples para los enlaces de correo (C19 recuperación, C07
+// activación): un formulario que envía JSON al POST de la misma ruta con el
+// script de /token-form.js. La página no valida el token; lo hace el POST.
+authRouter.get('/password/reset', (req, res) => {
+  res.type('html').send(
+    renderTokenPage({
+      heading: 'Nueva contraseña',
+      action: '/api/v1/auth/password/reset',
+      token: req.query.token,
+    }),
+  );
+});
+
+authRouter.get('/activate', (req, res) => {
+  res.type('html').send(
+    renderTokenPage({
+      heading: 'Activa tu cuenta',
+      action: '/api/v1/auth/activate',
+      token: req.query.token,
+    }),
+  );
+});
+
+authRouter.get('/token-form.js', (_req, res) => {
+  res.type('js').send(TOKEN_FORM_SCRIPT);
 });
 
 authRouter.post(

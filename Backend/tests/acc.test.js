@@ -463,6 +463,10 @@ describe('recuperación y cambio de contraseña (ACC-04, C18, C19, C20)', () => 
     expect(mail.kind).toBe('passwordReset');
     const tokenFromUrl = new URL(mail.url).searchParams.get('token');
 
+    // El enlace del correo abre una página de verdad (C19).
+    const page = new URL(mail.url);
+    await agent().get(`${page.pathname}${page.search}`).expect(200);
+
     const nueva = 'Nueva#Clave77';
     await agent()
       .post('/api/v1/auth/password/reset')
@@ -555,6 +559,10 @@ describe('activación de cuenta de conductor (C07)', () => {
     expect(mail.kind).toBe('activation');
     const rawToken = new URL(mail.url).searchParams.get('token');
 
+    // El enlace del correo abre la página de activación (C07).
+    const page = new URL(mail.url);
+    await agent().get(`${page.pathname}${page.search}`).expect(200);
+
     const clave = 'Conductor#123';
     await agent()
       .post('/api/v1/auth/activate')
@@ -570,6 +578,46 @@ describe('activación de cuenta de conductor (C07)', () => {
     const response = await login('conductora@voybus.cl', clave);
     expect(response.status).toBe(200);
     expect(response.body.user.role).toBe('DRIVER');
+  });
+});
+
+describe('páginas de los enlaces de correo (C19, C07)', () => {
+  const TOKEN = 'ab12'.repeat(16);
+
+  it.each([
+    ['/api/v1/auth/password/reset', 'Nueva contraseña'],
+    ['/api/v1/auth/activate', 'Activa tu cuenta'],
+  ])('%s sirve el formulario con un script externo y nada en línea', async (path, heading) => {
+    const response = await agent().get(`${path}?token=${TOKEN}`).expect(200);
+    expect(response.type).toBe('text/html');
+    expect(response.text).toContain(`<h1>${heading}</h1>`);
+    expect(response.text).toContain(`action="${path}"`);
+    expect(response.text).toContain(`name="token" value="${TOKEN}"`);
+
+    // helmet fija `script-src 'self'`: un <script> con código en línea queda bloqueado.
+    expect(response.headers['content-security-policy']).toContain("script-src 'self'");
+    const scripts = [...response.text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
+    expect(scripts).toHaveLength(1);
+    expect(scripts[0][1]).toContain('src="/api/v1/auth/token-form.js"');
+    expect(scripts[0][2].trim()).toBe('');
+  });
+
+  it('sirve el script con tipo JavaScript y lo apunta al action del formulario', async () => {
+    const response = await agent().get('/api/v1/auth/token-form.js').expect(200);
+    expect(response.headers['content-type']).toMatch(/javascript/);
+    expect(response.headers['x-content-type-options']).toBe('nosniff');
+    expect(response.text).toContain('fetch(form.action');
+    expect(response.text).toContain("'Content-Type': 'application/json'");
+  });
+
+  it('solo refleja el token si es hexadecimal', async () => {
+    const response = await agent()
+      .get('/api/v1/auth/password/reset')
+      .query({ token: '"><script>alert(1)</script>' })
+      .expect(200);
+    expect(response.text).not.toContain('alert(1)');
+    const [, reflected] = response.text.match(/name="token" value="([^"]*)"/);
+    expect(reflected).toMatch(/^[a-f0-9]*$/);
   });
 });
 
