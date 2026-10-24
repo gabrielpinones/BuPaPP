@@ -3,6 +3,7 @@ import { validate } from '../../middlewares/validate.js';
 import { isForceRequested } from '../../shared/force.js';
 import { schemas } from './schemas.js';
 import * as service from './accounts.service.js';
+import { parseId } from '../../shared/params.js';
 
 // Conductores y cuentas (ADM-02; C07, C13, C26, C71, C72).
 export const accountsRouter = Router();
@@ -21,7 +22,7 @@ accountsRouter.get(
 
 accountsRouter.get('/drivers/:id', async (req, res, next) => {
   try {
-    res.json(await service.getDriver(Number.parseInt(req.params.id, 10)));
+    res.json(await service.getDriver(parseId(req.params.id)));
   } catch (err) {
     next(err);
   }
@@ -45,7 +46,7 @@ accountsRouter.patch(
   validate({ body: schemas.updateDriver }),
   async (req, res, next) => {
     try {
-      res.json(await service.updateDriver(Number.parseInt(req.params.id, 10), req.validated.body));
+      res.json(await service.updateDriver(parseId(req.params.id), req.validated.body));
     } catch (err) {
       next(err);
     }
@@ -54,9 +55,7 @@ accountsRouter.patch(
 
 accountsRouter.post('/drivers/:id/resend-activation', async (req, res, next) => {
   try {
-    res.json(
-      await service.resendDriverActivation(Number.parseInt(req.params.id, 10), req.auth.user),
-    );
+    res.json(await service.resendDriverActivation(parseId(req.params.id), req.auth.user));
   } catch (err) {
     next(err);
   }
@@ -68,7 +67,7 @@ accountsRouter.post('/users/:id/disable', async (req, res, next) => {
   try {
     res.json(
       await service.setUserEnabled(
-        Number.parseInt(req.params.id, 10),
+        parseId(req.params.id),
         false,
         { force: isForceRequested(req) },
         req.auth.user,
@@ -81,9 +80,7 @@ accountsRouter.post('/users/:id/disable', async (req, res, next) => {
 
 accountsRouter.post('/users/:id/enable', async (req, res, next) => {
   try {
-    res.json(
-      await service.setUserEnabled(Number.parseInt(req.params.id, 10), true, {}, req.auth.user),
-    );
+    res.json(await service.setUserEnabled(parseId(req.params.id), true, {}, req.auth.user));
   } catch (err) {
     next(err);
   }
@@ -91,7 +88,7 @@ accountsRouter.post('/users/:id/enable', async (req, res, next) => {
 
 accountsRouter.post('/users/:id/reset-2fa', async (req, res, next) => {
   try {
-    res.json(await service.resetTwoFactor(Number.parseInt(req.params.id, 10), req.auth.user));
+    res.json(await service.resetTwoFactor(parseId(req.params.id), req.auth.user));
   } catch (err) {
     next(err);
   }

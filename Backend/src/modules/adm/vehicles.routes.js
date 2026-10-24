@@ -3,6 +3,7 @@ import { validate } from '../../middlewares/validate.js';
 import { schemas } from './schemas.js';
 import { isForceRequested } from '../../shared/force.js';
 import * as service from './vehicles.service.js';
+import { parseId } from '../../shared/params.js';
 
 // Vehículos (ADM-02; C45, C59, C70, C71).
 export const vehiclesRouter = Router();
@@ -39,7 +40,7 @@ vehiclesRouter.patch(
     try {
       res.json(
         await service.updateVehicle(
-          Number.parseInt(req.params.id, 10),
+          parseId(req.params.id),
           req.validated.body,
           { force: isForceRequested(req) },
           req.auth.user,
@@ -53,7 +54,7 @@ vehiclesRouter.patch(
 
 vehiclesRouter.post('/vehicles/:id/regenerate-link-code', async (req, res, next) => {
   try {
-    res.json(await service.regenerateLinkCode(Number.parseInt(req.params.id, 10), req.auth.user));
+    res.json(await service.regenerateLinkCode(parseId(req.params.id), req.auth.user));
   } catch (err) {
     next(err);
   }
@@ -65,11 +66,7 @@ vehiclesRouter.post(
   async (req, res, next) => {
     try {
       res.json(
-        await service.setVehicleStatus(
-          Number.parseInt(req.params.id, 10),
-          req.validated.body,
-          req.auth.user,
-        ),
+        await service.setVehicleStatus(parseId(req.params.id), req.validated.body, req.auth.user),
       );
     } catch (err) {
       next(err);
@@ -82,9 +79,7 @@ vehiclesRouter.get(
   validate({ query: schemas.pageQuery }),
   async (req, res, next) => {
     try {
-      res.json(
-        await service.listStatusChanges(Number.parseInt(req.params.id, 10), req.validated.query),
-      );
+      res.json(await service.listStatusChanges(parseId(req.params.id), req.validated.query));
     } catch (err) {
       next(err);
     }

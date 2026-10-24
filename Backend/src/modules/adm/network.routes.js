@@ -3,6 +3,7 @@ import { validate } from '../../middlewares/validate.js';
 import { schemas } from './schemas.js';
 import { isForceRequested } from '../../shared/force.js';
 import * as service from './network.service.js';
+import { parseId } from '../../shared/params.js';
 
 // Gestión del catálogo de red (ADM-01; C35, C36, C40, C65–C69). La suspensión
 // y reactivación de líneas (C37) quedó en /api/v1/admin del módulo RED.
@@ -21,7 +22,7 @@ networkRouter.patch(
   validate({ body: schemas.updateLine }),
   async (req, res, next) => {
     try {
-      res.json(await service.updateLine(Number.parseInt(req.params.id, 10), req.validated.body));
+      res.json(await service.updateLine(parseId(req.params.id), req.validated.body));
     } catch (err) {
       next(err);
     }
@@ -32,7 +33,7 @@ networkRouter.post('/lines/:id/deactivate', async (req, res, next) => {
   try {
     res.json(
       await service.deactivateLine(
-        Number.parseInt(req.params.id, 10),
+        parseId(req.params.id),
         {
           force: isForceRequested(req),
         },
@@ -46,7 +47,7 @@ networkRouter.post('/lines/:id/deactivate', async (req, res, next) => {
 
 networkRouter.delete('/lines/:id', async (req, res, next) => {
   try {
-    res.json(await service.deleteLine(Number.parseInt(req.params.id, 10)));
+    res.json(await service.deleteLine(parseId(req.params.id)));
   } catch (err) {
     next(err);
   }
@@ -65,7 +66,7 @@ networkRouter.patch(
   validate({ body: schemas.updateStop }),
   async (req, res, next) => {
     try {
-      res.json(await service.updateStop(Number.parseInt(req.params.id, 10), req.validated.body));
+      res.json(await service.updateStop(parseId(req.params.id), req.validated.body));
     } catch (err) {
       next(err);
     }
@@ -74,7 +75,7 @@ networkRouter.patch(
 
 networkRouter.delete('/stops/:id', async (req, res, next) => {
   try {
-    res.json(await service.deleteStop(Number.parseInt(req.params.id, 10)));
+    res.json(await service.deleteStop(parseId(req.params.id)));
   } catch (err) {
     next(err);
   }
@@ -94,11 +95,7 @@ networkRouter.put(
   async (req, res, next) => {
     try {
       res.json(
-        await service.updateRoute(
-          Number.parseInt(req.params.id, 10),
-          req.validated.body,
-          req.auth.user,
-        ),
+        await service.updateRoute(parseId(req.params.id), req.validated.body, req.auth.user),
       );
     } catch (err) {
       next(err);
@@ -110,7 +107,7 @@ networkRouter.post('/routes/:id/deactivate', async (req, res, next) => {
   try {
     res.json(
       await service.deactivateRoute(
-        Number.parseInt(req.params.id, 10),
+        parseId(req.params.id),
         { force: isForceRequested(req) },
         req.auth.user,
       ),
@@ -122,7 +119,7 @@ networkRouter.post('/routes/:id/deactivate', async (req, res, next) => {
 
 networkRouter.post('/routes/:id/reactivate', async (req, res, next) => {
   try {
-    res.json(await service.reactivateRoute(Number.parseInt(req.params.id, 10), req.auth.user));
+    res.json(await service.reactivateRoute(parseId(req.params.id), req.auth.user));
   } catch (err) {
     next(err);
   }
@@ -130,7 +127,7 @@ networkRouter.post('/routes/:id/reactivate', async (req, res, next) => {
 
 networkRouter.delete('/routes/:id', async (req, res, next) => {
   try {
-    res.json(await service.deleteRoute(Number.parseInt(req.params.id, 10)));
+    res.json(await service.deleteRoute(parseId(req.params.id)));
   } catch (err) {
     next(err);
   }

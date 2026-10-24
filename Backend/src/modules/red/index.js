@@ -7,6 +7,7 @@ import { getLine, listLines, reactivateLine, suspendLine } from './lines.service
 import { getStop, listStops } from './stops.service.js';
 import { search } from './search.service.js';
 import { recalculateRoute } from './routes.service.js';
+import { parseId } from '../../shared/params.js';
 
 // Consulta pública de la red (RED-01, RED-02, C34, C38, C39): no requiere
 // sesión; los usuarios e invitados la usan igual.
@@ -23,7 +24,7 @@ export function redRouter() {
 
   router.get('/lines/:id', async (req, res, next) => {
     try {
-      res.json(await getLine(Number(req.params.id)));
+      res.json(await getLine(parseId(req.params.id)));
     } catch (err) {
       next(err);
     }
@@ -39,7 +40,7 @@ export function redRouter() {
 
   router.get('/stops/:id', async (req, res, next) => {
     try {
-      res.json(await getStop(Number(req.params.id)));
+      res.json(await getStop(parseId(req.params.id)));
     } catch (err) {
       next(err);
     }
@@ -73,7 +74,7 @@ export function redAdminRouter() {
     validate({ body: schemas.suspendLine }),
     async (req, res, next) => {
       try {
-        const line = await suspendLine(Number(req.params.id), req.validated.body);
+        const line = await suspendLine(parseId(req.params.id), req.validated.body);
         res.json(line);
       } catch (err) {
         next(err);
@@ -83,7 +84,7 @@ export function redAdminRouter() {
 
   router.post('/lines/:id/reactivate', async (req, res, next) => {
     try {
-      const line = await reactivateLine(Number(req.params.id));
+      const line = await reactivateLine(parseId(req.params.id));
       res.json(line);
     } catch (err) {
       next(err);
@@ -92,7 +93,7 @@ export function redAdminRouter() {
 
   router.post('/routes/:id/recalculate', async (req, res, next) => {
     try {
-      const route = await recalculateRoute(Number(req.params.id));
+      const route = await recalculateRoute(parseId(req.params.id));
       res.json(route);
     } catch (err) {
       next(err);

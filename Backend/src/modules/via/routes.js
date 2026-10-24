@@ -6,6 +6,7 @@ import { AppError } from '../../shared/errors.js';
 import { rateLimit } from '../../shared/rateLimit.js';
 import { schemas } from './schemas.js';
 import * as viaService from './service.js';
+import { parseId } from '../../shared/params.js';
 
 // VIA-01 a VIA-03: vincularse, desvincularse, solicitar y cancelar parada,
 // y consultar el estado de la vinculación al reconectar. Acepta cuentas de
@@ -50,7 +51,7 @@ viaRouter.get('/links/:id', requireAuth, async (req, res, next) => {
     res.json(
       await viaService.getLinkageState({
         auth: authScope(req),
-        linkageId: Number.parseInt(req.params.id, 10),
+        linkageId: parseId(req.params.id),
       }),
     );
   } catch (err) {
@@ -63,7 +64,7 @@ viaRouter.post('/links/:id/unlink', requireAuth, async (req, res, next) => {
     res.json(
       await viaService.unlink({
         auth: authScope(req),
-        linkageId: Number.parseInt(req.params.id, 10),
+        linkageId: parseId(req.params.id),
       }),
     );
   } catch (err) {
@@ -96,7 +97,7 @@ viaRouter.post(
       }
       const result = await viaService.createStopRequest({
         auth: authScope(req),
-        linkageId: Number.parseInt(req.params.id, 10),
+        linkageId: parseId(req.params.id),
         stopId: req.body.stopId,
         idempotencyKey: parsed.data,
       });
@@ -115,8 +116,8 @@ viaRouter.post(
       res.json(
         await viaService.cancelStopRequest({
           auth: authScope(req),
-          linkageId: Number.parseInt(req.params.id, 10),
-          requestId: Number.parseInt(req.params.requestId, 10),
+          linkageId: parseId(req.params.id),
+          requestId: parseId(req.params.requestId),
         }),
       );
     } catch (err) {

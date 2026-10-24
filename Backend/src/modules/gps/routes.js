@@ -3,6 +3,7 @@ import { validate } from '../../middlewares/validate.js';
 import { requireAuth, requireRole } from '../../middlewares/auth.js';
 import { schemas } from './schemas.js';
 import * as gpsService from './service.js';
+import { parseId } from '../../shared/params.js';
 
 // GPS del conductor (C79): lotes de posiciones solo con un viaje en curso
 // asignado al conductor autenticado.
@@ -17,7 +18,7 @@ driverGpsRouter.post(
     try {
       const result = await gpsService.submitLocations({
         user: req.auth.user,
-        tripId: Number.parseInt(req.params.id, 10),
+        tripId: parseId(req.params.id),
         locations: req.body.locations,
       });
       res.status(200).json(result);

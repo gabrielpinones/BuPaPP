@@ -5,6 +5,7 @@ import { validate } from '../../middlewares/validate.js';
 import { ValidationError } from '../../shared/errors.js';
 import { schemas } from './schemas.js';
 import * as vehService from './service.js';
+import { parseId } from '../../shared/params.js';
 
 // Conductor: turnos, viajes, estado del vehículo e incidencias (VEH-01,
 // VEH-03). Todo el router exige rol DRIVER y operaciones solo sobre los
@@ -23,7 +24,7 @@ driverRouter.get('/shifts', validate({ query: schemas.listShifts }), async (req,
 
 driverRouter.get('/shifts/:id', async (req, res, next) => {
   try {
-    res.json(await vehService.getShift(req.auth.user.id, Number.parseInt(req.params.id, 10)));
+    res.json(await vehService.getShift(req.auth.user.id, parseId(req.params.id)));
   } catch (err) {
     next(err);
   }
@@ -35,11 +36,7 @@ driverRouter.post(
   async (req, res, next) => {
     try {
       res.json(
-        await vehService.startShift(
-          req.auth.user.id,
-          Number.parseInt(req.params.id, 10),
-          req.validated.body,
-        ),
+        await vehService.startShift(req.auth.user.id, parseId(req.params.id), req.validated.body),
       );
     } catch (err) {
       next(err);
@@ -49,7 +46,7 @@ driverRouter.post(
 
 driverRouter.post('/shifts/:id/finish', async (req, res, next) => {
   try {
-    res.json(await vehService.finishShift(req.auth.user.id, Number.parseInt(req.params.id, 10)));
+    res.json(await vehService.finishShift(req.auth.user.id, parseId(req.params.id)));
   } catch (err) {
     next(err);
   }
@@ -63,7 +60,7 @@ driverRouter.post(
       res.json(
         await vehService.setVehicleStatus(
           req.auth.user.id,
-          Number.parseInt(req.params.id, 10),
+          parseId(req.params.id),
           req.validated.body,
         ),
       );
@@ -81,7 +78,7 @@ driverRouter.put(
       res.json(
         await vehService.setJustification(
           req.auth.user.id,
-          Number.parseInt(req.params.id, 10),
+          parseId(req.params.id),
           req.validated.body,
         ),
       );
@@ -93,7 +90,7 @@ driverRouter.put(
 
 driverRouter.post('/trips/:id/start', async (req, res, next) => {
   try {
-    res.json(await vehService.startTrip(req.auth.user.id, Number.parseInt(req.params.id, 10)));
+    res.json(await vehService.startTrip(req.auth.user.id, parseId(req.params.id)));
   } catch (err) {
     next(err);
   }
@@ -105,11 +102,7 @@ driverRouter.post(
   async (req, res, next) => {
     try {
       res.json(
-        await vehService.finishTrip(
-          req.auth.user.id,
-          Number.parseInt(req.params.id, 10),
-          req.validated.body,
-        ),
+        await vehService.finishTrip(req.auth.user.id, parseId(req.params.id), req.validated.body),
       );
     } catch (err) {
       next(err);

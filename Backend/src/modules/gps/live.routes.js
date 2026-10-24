@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../../middlewares/auth.js';
 import * as gpsService from './service.js';
+import { parseId } from '../../shared/params.js';
 
 // Estado actual por REST al reconectar (doc 2.2): los mapas no hacen polling
 // (C05), así que el cliente pide las posiciones al volver a entrar.
@@ -9,7 +10,7 @@ export const liveRouter = Router();
 
 liveRouter.get('/lines/:id/live', requireAuth, async (req, res, next) => {
   try {
-    const result = await gpsService.lineLive(Number.parseInt(req.params.id, 10));
+    const result = await gpsService.lineLive(parseId(req.params.id));
     res.json(result);
   } catch (err) {
     next(err);

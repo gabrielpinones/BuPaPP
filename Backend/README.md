@@ -59,6 +59,7 @@ data/              archivo SQLite (ignorado por git, se crea solo)
 
 - **Rutas** bajo `/api/v1` (administración bajo `/api/v1/admin`, rol ADMIN). Cuerpos JSON validados con zod.
 - **Errores**: `{ error: { code, message, details } }`. Códigos en inglés, mensajes en español (la app es solo en español, C28); los mensajes por defecto de zod también, con `z.locales.es()` (`src/config/zod.js`), y los de cada esquema tienen prioridad.
+- **Ids en la URL**: solo dígitos que quepan en un entero seguro (`parseId`, `src/shared/params.js`); cualquier otro valor (`abc`, `1.5`, `-1`) responde `400 VALIDATION_ERROR`. Antes `Number.parseInt('abc')` daba `NaN` y la consulta reventaba con un 500 en 46 rutas.
 - **Listas**: `{ items, total, page, pageSize }`; 20 registros por página por defecto (C32), tope de 100.
 - **Conflictos**: una acción que afecta registros existentes responde `409` con la lista de afectados en `details.affected` y se confirma reenviándola con `?force=true`. Solo el texto `true` confirma: `?force=false` (o cualquier otro valor) se trata como ausente.
 - **Fechas**: la BD y la API usan UTC en ISO 8601. Los horarios de negocio (recorridos y turnos) se interpretan en `America/Santiago` con Luxon, incluido el cambio de horario (`src/shared/time.js`).

@@ -7,6 +7,7 @@ import { ForbiddenError, ValidationError } from '../../shared/errors.js';
 import { schemas } from './schemas.js';
 import * as profileService from './profile.service.js';
 import { listHistory } from './history.service.js';
+import { parseId } from '../../shared/params.js';
 
 // Perfil, preferencias, favoritos e historial (ACC-05 a ACC-07).
 // Todo requiere cuenta: el invitado queda fuera (C25, ACC-07).
@@ -114,7 +115,7 @@ meRouter.get('/favorites', async (req, res, next) => {
 
 meRouter.put('/favorites/lines/:lineId', async (req, res, next) => {
   try {
-    const result = await profileService.addFavoriteLine(req.auth.user, Number(req.params.lineId));
+    const result = await profileService.addFavoriteLine(req.auth.user, parseId(req.params.lineId));
     res.status(201).json(result);
   } catch (err) {
     next(err);
@@ -125,7 +126,7 @@ meRouter.delete('/favorites/lines/:lineId', async (req, res, next) => {
   try {
     const result = await profileService.removeFavoriteLine(
       req.auth.user,
-      Number(req.params.lineId),
+      parseId(req.params.lineId),
     );
     res.json(result);
   } catch (err) {
@@ -135,7 +136,7 @@ meRouter.delete('/favorites/lines/:lineId', async (req, res, next) => {
 
 meRouter.put('/favorites/stops/:stopId', async (req, res, next) => {
   try {
-    const result = await profileService.addFavoriteStop(req.auth.user, Number(req.params.stopId));
+    const result = await profileService.addFavoriteStop(req.auth.user, parseId(req.params.stopId));
     res.status(201).json(result);
   } catch (err) {
     next(err);
@@ -146,7 +147,7 @@ meRouter.delete('/favorites/stops/:stopId', async (req, res, next) => {
   try {
     const result = await profileService.removeFavoriteStop(
       req.auth.user,
-      Number(req.params.stopId),
+      parseId(req.params.stopId),
     );
     res.json(result);
   } catch (err) {

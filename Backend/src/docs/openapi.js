@@ -17,7 +17,8 @@ export const openapiDocument = {
     description:
       'API REST de VoyBus. Convenciones: errores como `{ error: { code, message, details } }`, ' +
       'listas como `{ items, total, page, pageSize }`, conflictos con 409 y `force=true`, ' +
-      'fechas en UTC con ISO 8601. La interfaz es solo en español (C28).',
+      'fechas en UTC con ISO 8601. Un id de la URL que no sea un entero positivo responde 400. ' +
+      'La interfaz es solo en español (C28).',
   },
   servers: [{ url: '/api/v1' }],
   tags: [
