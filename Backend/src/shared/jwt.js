@@ -39,7 +39,7 @@ export function signTwoFactorPendingToken(user) {
   });
 }
 
-// Verifica firma y vigencia. Devuelve el payload o lanza UnauthorizedError.
+// Verifica firma y vigencia. Devuelve el payload o null.
 export function verifyToken(token) {
   try {
     return jwt.verify(token, env.JWT_SECRET, {
@@ -49,4 +49,14 @@ export function verifyToken(token) {
   } catch {
     return null;
   }
+}
+
+// Como verifyToken, pero solo para tokens de sesión: el de usuario (con jti) o
+// el de invitado. El intermedio de 2FA es un token válido que no es una sesión
+// (no tiene jti en la BD): quien lo presente como tal recibe un 401 y no un error.
+export function verifySessionToken(token) {
+  const payload = verifyToken(token);
+  if (!payload || payload.purpose) return null;
+  if (payload.role !== 'GUEST' && !payload.jti) return null;
+  return payload;
 }

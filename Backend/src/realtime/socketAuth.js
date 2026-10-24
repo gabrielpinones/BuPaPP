@@ -1,5 +1,5 @@
 import { Session, User, GuestSession } from '../db/models/index.js';
-import { verifyToken } from '../shared/jwt.js';
+import { verifySessionToken } from '../shared/jwt.js';
 
 // Autenticación de Socket.IO: el cliente envía el mismo JWT por
 // handshake.auth.token. Deja socket.auth = { kind, role, ... } para que las
@@ -8,7 +8,7 @@ export async function socketAuth(socket, next) {
   try {
     const token = socket.handshake.auth?.token;
     if (!token) return next(new Error('unauthorized'));
-    const payload = verifyToken(token);
+    const payload = verifySessionToken(token);
     if (!payload) return next(new Error('unauthorized'));
 
     const now = new Date();

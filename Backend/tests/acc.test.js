@@ -430,6 +430,18 @@ describe('verificación en dos pasos (C13)', () => {
       .expect(200);
   });
 
+  it('el token intermedio no sirve como sesión: 401 en la API, no un error', async () => {
+    const pending = await login('dosfactores@correo.cl');
+    expect(pending.body.pendingToken).toBeTruthy();
+    for (const path of ['/api/v1/me', '/api/v1/notifications', '/api/v1/auth/2fa/enable']) {
+      const method = path.endsWith('enable') ? 'post' : 'get';
+      const response = await agent()
+        [method](path)
+        .set('Authorization', `Bearer ${pending.body.pendingToken}`);
+      expect(response.status, path).toBe(401);
+    }
+  });
+
   it('se desactiva con un código válido', async () => {
     const { generateSync } = await import('otplib');
     const code = generateSync({ secret, digits: 6, period: 30 });

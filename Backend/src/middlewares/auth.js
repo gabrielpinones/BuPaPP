@@ -1,6 +1,6 @@
 import { Session, User, GuestSession } from '../db/models/index.js';
 import { SESSION } from '../config/constants.js';
-import { verifyToken } from '../shared/jwt.js';
+import { verifySessionToken } from '../shared/jwt.js';
 import { UnauthorizedError, ForbiddenError } from '../shared/errors.js';
 
 // Autenticación por JWT (convenciones del documento de decisiones):
@@ -44,7 +44,7 @@ export async function requireAuth(req, _res, next) {
   try {
     const token = bearerToken(req);
     if (!token) throw new UnauthorizedError('Debes iniciar sesión');
-    const payload = verifyToken(token);
+    const payload = verifySessionToken(token);
     if (!payload) throw new UnauthorizedError('La sesión no es válida o venció');
     if (payload.role === 'GUEST') {
       await authenticateGuest(payload, req);
