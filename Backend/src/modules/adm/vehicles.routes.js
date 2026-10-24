@@ -7,13 +7,17 @@ import * as service from './vehicles.service.js';
 // Vehículos (ADM-02; C45, C59, C70, C71).
 export const vehiclesRouter = Router();
 
-vehiclesRouter.get('/vehicles', validate({ query: schemas.listQuery }), async (req, res, next) => {
-  try {
-    res.json(await service.listVehicles(req.validated.query));
-  } catch (err) {
-    next(err);
-  }
-});
+vehiclesRouter.get(
+  '/vehicles',
+  validate({ query: schemas.listVehiclesQuery }),
+  async (req, res, next) => {
+    try {
+      res.json(await service.listVehicles(req.validated.query));
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 vehiclesRouter.post(
   '/vehicles',

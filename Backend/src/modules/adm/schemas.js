@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { INCIDENT_STATUS, INCIDENT_TYPE, SEVERITY, VEHICLE_STATUS } from '../../db/enums.js';
 
 // Validaciones del módulo ADM (C07, C13, C26, C36, C40, C45, C55, C59,
 // C65–C76). Los conflictos con efectos en cascada usan force=true.
@@ -25,6 +26,23 @@ const routeSchedules = z.array(
 export const schemas = {
   listQuery: z.object({
     status: z.string().optional(),
+    page: z.coerce.number().int().min(1).optional(),
+    pageSize: z.coerce.number().int().min(1).optional(),
+  }),
+
+  // Listados con filtros propios: zod descarta las claves que no declara, así
+  // que cada filtro que el servicio lee debe estar aquí.
+  listIncidentsQuery: z.object({
+    status: z.enum(INCIDENT_STATUS).optional(),
+    severity: z.enum(SEVERITY).optional(),
+    type: z.enum(INCIDENT_TYPE).optional(),
+    page: z.coerce.number().int().min(1).optional(),
+    pageSize: z.coerce.number().int().min(1).optional(),
+  }),
+
+  listVehiclesQuery: z.object({
+    status: z.enum(VEHICLE_STATUS).optional(),
+    isEnabled: z.enum(['true', 'false']).optional(),
     page: z.coerce.number().int().min(1).optional(),
     pageSize: z.coerce.number().int().min(1).optional(),
   }),

@@ -12,6 +12,7 @@ import {
   TripStop,
   User,
 } from '../../db/models/index.js';
+import { sequelize } from '../../db/connection.js';
 import { AppError, ConflictError, NotFoundError } from '../../shared/errors.js';
 import { parsePagination, toPagedList } from '../../shared/pagination.js';
 import { logger } from '../../config/logger.js';
@@ -75,8 +76,16 @@ export async function listIncidents(query) {
   const { rows, count } = await Incident.findAndCountAll({
     where,
     include: incidentInclude,
+    // Abiertas primero, luego revisadas y resueltas (ciclo de vida); el orden
+    // alfabético del ENUM no sirve en SQLite. Comillas dobles: valen en SQLite
+    // y en PostgreSQL.
     order: [
-      ['status', 'ASC'], // OPEN, REVIEWED, RESOLVED
+      [
+        sequelize.literal(
+          `CASE "Incident"."status" WHEN 'OPEN' THEN 0 WHEN 'REVIEWED' THEN 1 ELSE 2 END`,
+        ),
+        'ASC',
+      ],
       ['reportedAt', 'DESC'],
     ],
     limit,

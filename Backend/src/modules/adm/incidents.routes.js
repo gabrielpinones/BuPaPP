@@ -8,7 +8,7 @@ export const incidentsRouter = Router();
 
 incidentsRouter.get(
   '/incidents',
-  validate({ query: schemas.listQuery }),
+  validate({ query: schemas.listIncidentsQuery }),
   async (req, res, next) => {
     try {
       res.json(await service.listIncidents(req.validated.query));

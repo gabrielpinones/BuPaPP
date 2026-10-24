@@ -484,6 +484,22 @@ describe('vehículos (ADM-02; C45, C59, C70, C71)', () => {
     expect((await Vehicle.findByPk(vehicles[0].id)).isEnabled).toBe(true);
   });
 
+  it('filtra la flota por habilitación y por estado (ADM-02)', async () => {
+    const disabled = await get('/api/v1/admin/vehicles?isEnabled=false&pageSize=100', admin);
+    expect(disabled.status).toBe(200);
+    expect(disabled.body.items.every((entry) => entry.isEnabled === false)).toBe(true);
+    expect(disabled.body.items.some((entry) => entry.id === vehicles[7].id)).toBe(true);
+
+    const enabled = await get('/api/v1/admin/vehicles?isEnabled=true&pageSize=100', admin);
+    expect(enabled.body.items.some((entry) => entry.id === vehicles[7].id)).toBe(false);
+
+    const operational = await get('/api/v1/admin/vehicles?status=OPERATIONAL&pageSize=100', admin);
+    expect(operational.body.items.every((entry) => entry.status === 'OPERATIONAL')).toBe(true);
+
+    const invalid = await get('/api/v1/admin/vehicles?status=ROTO', admin);
+    expect(invalid.status).toBe(400);
+  });
+
   it('el admin pone un vehículo en mantenimiento y lo devuelve a operativo (C59)', async () => {
     const vehicle = vehicles[8];
     const toMaintenance = await post(`/api/v1/admin/vehicles/${vehicle.id}/status`, admin, {
@@ -1061,6 +1077,38 @@ describe('incidencias y paraderos sin registro (ADM-04, ADM-05; C61, C73, C80)',
       where: { guestSessionId: guestRecord.guestSessionId, relatedId: fresh.body.id },
     });
     expect(guestCount).toBe(1);
+  });
+
+  it('filtra por gravedad y tipo, y lista primero las abiertas (ADM-02)', async () => {
+    const reviewed = await Incident.create({
+      driverId: drivers.carolina.id,
+      vehicleId: vehicles[0].id,
+      tripId: null,
+      type: 'VEHICLE',
+      severity: 'MEDIUM',
+      description: 'Revisión de frenos pendiente',
+      status: 'REVIEWED',
+      reportedAt: new Date(),
+    });
+
+    const high = await get('/api/v1/admin/incidents?severity=HIGH', admin);
+    expect(high.status).toBe(200);
+    expect(high.body.items.length).toBeGreaterThanOrEqual(1);
+    expect(high.body.items.every((entry) => entry.severity === 'HIGH')).toBe(true);
+    expect(high.body.items.some((entry) => entry.id === incident.id)).toBe(true);
+
+    const vehicleType = await get('/api/v1/admin/incidents?type=VEHICLE', admin);
+    expect(vehicleType.body.items.every((entry) => entry.type === 'VEHICLE')).toBe(true);
+    expect(vehicleType.body.items.some((entry) => entry.id === reviewed.id)).toBe(true);
+
+    const invalid = await get('/api/v1/admin/incidents?severity=BAJA', admin);
+    expect(invalid.status).toBe(400);
+
+    const all = await get('/api/v1/admin/incidents?pageSize=100', admin);
+    const rank = { OPEN: 0, REVIEWED: 1, RESOLVED: 2 };
+    const ranks = all.body.items.map((entry) => rank[entry.status]);
+    expect(new Set(ranks).size).toBe(3); // hay incidencias en los tres estados
+    expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
   });
 
   it('lista paraderos sin registro y los marca revisados (C03)', async () => {
