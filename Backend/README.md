@@ -46,7 +46,7 @@ src/
 ├── app.js         aplicación Express (sin listen, para las pruebas)
 └── server.js      servidor HTTP + Socket.IO + apagado ordenado
 scripts/           migrate.js · seed.js · simulate.js
-tests/             suite Vitest (292 pruebas)
+tests/             suite Vitest (293 pruebas)
 uploads/           fotos de perfil e incidencias (fases 2 y 6)
 data/              archivo SQLite (ignorado por git, se crea solo)
 ```
@@ -205,6 +205,8 @@ Marcar el aviso como leído no cambia el estado de la incidencia (C73).
 - Los tokens de Expo Push no se escriben en los logs ni viajan en las respuestas; el cuerpo de un aviso tampoco se registra al entregarlo.
 - Límite de solicitudes por IP en `/auth` (100 por 15 min, ventana fija en memoria; `src/shared/rateLimit.js`).
 - Las fotos de perfil se validan por tipo real (magic bytes con sharp), se reescalan a 512×512 y se sirven sin metadatos (C22).
+- Dependencias: `npm audit` queda en 0 (revisado el 2026-10-24) con `body-parser` 1.20.9 (entra por el rango de `express` 4 y se fija en el lock), `multer` 2.5, `nodemailer` 10.2, `sqlite3` 6 (ya no arrastra `node-gyp` ni `tar` 6; exige Node ≥ 20.17), `node-cron` 4, `zod` 4 y `overrides.uuid` ^11.1.1. Sequelize 6 fija `uuid` 8 y ninguna versión de la línea 6 lo actualiza; el aviso afecta a `v3/v5/v6` con buffer y Sequelize solo usa `v1/v4`, así que el override es preventivo. No usar `npm audit fix --force`: propone bajar Sequelize a 3.30.0.
+- Los avisos de `tar` y `node-gyp` eran de instalación (descomprimir binarios y compilar), no del servidor en ejecución.
 
 ## Decisiones
 
@@ -355,4 +357,5 @@ Decisiones que no están en los documentos (opción conservadora; se pueden ajus
 - El cierre `STOP_PASSED` desde ENVIADA (propuesta de la Fase 5, en «Propuestas del equipo implementadas») no fue revisado por el CEO: el diagrama lo dibuja solo desde PRÓXIMA, pero sin ese cierre una solicitud ENVIADA cuyo destino se supera quedaría abierta para siempre.
 - El push en Android no funciona en Expo Go desde el SDK 53: hace falta un development build con credenciales FCM (C02). El backend se probó con un proveedor simulado; la entrega real a un dispositivo queda por verificar desde la app. Si no se logra, los avisos siguen llegando por la bandeja y por Socket.IO.
 - La carpeta `Docs/` (decisiones, diagramas y ERS) sigue sin versionar en git; el README la enlaza con rutas relativas.
+- `sqlite3` 6.0.0 marcó su repositorio como sin mantenimiento. Sequelize 6 solo acepta esa librería para SQLite, así que no hay reemplazo sin cambiar de ORM. En producción se usa PostgreSQL; el riesgo queda en desarrollo y pruebas.
 - Las propuestas de esta fase que el CEO no revisó (rangos de `operation_settings`, definición de `completionRate`, recorrido como ruta en las incidencias) quedan listadas arriba para que el equipo las confirme.
