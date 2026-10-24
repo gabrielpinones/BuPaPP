@@ -9,6 +9,8 @@ import { Linkage, Shift, Trip } from '../db/models/index.js';
 // autenticado se suscribe a «line:{id}» (mapa público, RED-03). La sala
 // «trip:{id}» (VIA-03, C43) solo admite al conductor de ese viaje, a los
 // admin y a pasajeros/invitados con una vinculación activa en él.
+// Cada cliente entra además a su sala personal «user:{id}» o «guest:{id}», por
+// donde llega «notification:new» (Fase 8).
 let io = null;
 
 function joinLine(socket, lineId) {
@@ -36,6 +38,9 @@ export function attachRealtime(httpServer) {
   io.on('connection', (socket) => {
     logger.debug('Socket conectado', { socketId: socket.id });
     if (socket.auth.role === 'ADMIN') socket.join('admin');
+    // Sala personal para los avisos (C02: respaldo si el push no llega).
+    if (socket.auth.kind === 'guest') socket.join(`guest:${socket.auth.guestSessionId}`);
+    else socket.join(`user:${socket.auth.userId}`);
 
     socket.on('line:subscribe', ({ lineId } = {}) => {
       const id = Number.parseInt(lineId, 10);
@@ -81,4 +86,16 @@ export function publishVehiclePosition(position) {
     .to(`trip:${position.tripId}`)
     .to('admin')
     .emit('vehicle:position', position);
+}
+
+// Aviso nuevo al dueño de la notificación (usuario o invitado), sin pasar por
+// las salas del viaje: el contenido es personal.
+export function publishToUser(userId, event, payload) {
+  if (!io) return;
+  io.to(`user:${userId}`).emit(event, payload);
+}
+
+export function publishToGuest(guestSessionId, event, payload) {
+  if (!io) return;
+  io.to(`guest:${guestSessionId}`).emit(event, payload);
 }
