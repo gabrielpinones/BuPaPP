@@ -7,12 +7,18 @@ import {
   Shift,
   Stop,
   Trip,
+  TripDeviation,
   TripStop,
   Vehicle,
 } from '../../db/models/index.js';
 import { sequelize } from '../../db/connection.js';
-import { GPS_ACCURACY_MAX_M, HIDE_VEHICLE_AFTER_SECONDS } from '../../config/constants.js';
+import {
+  GPS_ACCURACY_MAX_M,
+  HIDE_VEHICLE_AFTER_SECONDS,
+  ROUTE_DEVIATION,
+} from '../../config/constants.js';
 import { AppError, ConflictError } from '../../shared/errors.js';
+import { segmentToPointM } from '../../shared/geo.js';
 import { publishToTripRoom, publishVehiclePosition } from '../../realtime/index.js';
 import { detectPasses } from './detection.js';
 import { advanceStopRequests } from '../via/service.js';
@@ -69,6 +75,50 @@ async function loadTripStops(trip, transaction) {
   return TripStop.findAll(query);
 }
 
+// Desvío de ruta (C78): la lectura más nueva a más de ROUTE_DEVIATION
+// .DISTANCE_M de la polilínea abre un episodio o actualiza su máxima
+// distancia; al volver dentro se cierra. Supuesto (README): el criterio «60 s
+// continuos» del documento se aproxima con la lectura más nueva del lote,
+// porque el modelo guarda una sola posición por viaje (doc 7).
+async function trackDeviation({ trip, newest, transaction }) {
+  const geometry = trip.routeGeometry ?? trip.Route?.geometry;
+  if (!newest || !geometry || geometry.type !== 'LineString') return null;
+  const coordinates = geometry.coordinates;
+  if (!Array.isArray(coordinates) || coordinates.length < 2) return null;
+
+  const point = { latitude: newest.latitude, longitude: newest.longitude };
+  let minDistance = Infinity;
+  for (let index = 1; index < coordinates.length; index += 1) {
+    const from = { latitude: coordinates[index - 1][1], longitude: coordinates[index - 1][0] };
+    const to = { latitude: coordinates[index][1], longitude: coordinates[index][0] };
+    minDistance = Math.min(minDistance, segmentToPointM(from, to, point));
+  }
+  const distanceM = Math.round(minDistance);
+  const offRoute = distanceM > ROUTE_DEVIATION.DISTANCE_M;
+  const open = await TripDeviation.findOne({
+    where: { tripId: trip.id, endedAt: null },
+    transaction,
+  });
+  if (offRoute && !open) {
+    await TripDeviation.create(
+      { tripId: trip.id, startedAt: newest.recordedAt, maxDistanceM: distanceM },
+      { transaction },
+    );
+    return { open: true, distanceM };
+  }
+  if (offRoute && open) {
+    if (distanceM > open.maxDistanceM) {
+      await open.update({ maxDistanceM: distanceM }, { transaction });
+    }
+    return { open: true, distanceM };
+  }
+  if (!offRoute && open) {
+    await open.update({ endedAt: newest.recordedAt }, { transaction });
+    return { closed: true };
+  }
+  return null;
+}
+
 export async function submitLocations({ user, tripId, locations }) {
   const trip = await Trip.findByPk(tripId, {
     include: [
@@ -105,6 +155,7 @@ export async function submitLocations({ user, tripId, locations }) {
   let advancedPosition = null;
   let requestEvents = [];
   let arrivedTerminal = false;
+  let deviation = null;
 
   await sequelize.transaction(async (transaction) => {
     const tripStops = await loadTripStops(trip, transaction);
@@ -187,6 +238,11 @@ export async function submitLocations({ user, tripId, locations }) {
     // paso a PRÓXIMA y cierres por paradero superado o saltado, en la misma
     // transacción que los paraderos.
     requestEvents = await advanceStopRequests({ tripId: trip.id, transaction });
+
+    // Desvío de ruta (C78), con la lectura más nueva del lote.
+    if (newest && (!trip.lastLocationAt || newest.recordedAt > trip.lastLocationAt)) {
+      deviation = await trackDeviation({ trip, newest, transaction });
+    }
   });
 
   if (advancedPosition) {
@@ -210,6 +266,7 @@ export async function submitLocations({ user, tripId, locations }) {
     arrivedTerminal,
     passed,
     unregistered,
+    deviation,
   };
 }
 
