@@ -52,7 +52,7 @@ import { createApp } from '../src/app.js';
 import { clearRateLimits } from '../src/shared/rateLimit.js';
 import { DateTime } from 'luxon';
 import { generateSync } from 'otplib';
-import { BUSINESS_TIMEZONE, LOGIN_LOCK } from '../src/config/constants.js';
+import { BUSINESS_TIMEZONE, LOGIN_LOCK, VERIFICATION_CODE } from '../src/config/constants.js';
 import {
   User,
   Driver,
@@ -64,6 +64,7 @@ import {
   Trip,
   Linkage,
   StopRequest,
+  VerificationToken,
 } from '../src/db/models/index.js';
 import { createDriverActivation } from '../src/modules/acc/auth.service.js';
 import { assertSmsAvailable, sendSmsCode } from '../src/shared/sms.js';
@@ -536,6 +537,82 @@ describe('flujos que no delatan si la cuenta existe', () => {
       expect(await answeredBeforeSending(call)).toBe(true);
       release();
     });
+  });
+});
+
+describe('códigos de verificación con solicitudes simultáneas (C10, C12, C20)', () => {
+  it('una ráfaga de códigos erróneos gasta un intento cada uno: tras 5 no sirve ni el correcto', async () => {
+    const email = 'rafagacodigo@correo.cl';
+    await agent()
+      .post('/api/v1/auth/register')
+      .send({
+        name: 'Ráfaga de códigos',
+        email,
+        password: PASSWORD,
+        confirmPassword: PASSWORD,
+        termsAccepted: true,
+      })
+      .expect(201);
+    const real = lastVerificationCode();
+    const wrong = real === '000000' ? '000001' : '000000';
+
+    const burst = 30;
+    const responses = await Promise.all(
+      Array.from({ length: burst }, () =>
+        agent().post('/api/v1/auth/verify').send({ email, code: wrong }),
+      ),
+    );
+    expect(responses.every((response) => response.status === 401)).toBe(true);
+    // Solo MAX_ATTEMPTS códigos llegan a compararse; el último y el resto agotan.
+    const compared = responses.filter(
+      (response) => response.body.error.message === 'El código no es válido',
+    );
+    expect(compared).toHaveLength(VERIFICATION_CODE.MAX_ATTEMPTS - 1);
+
+    const user = await User.findOne({ where: { email } });
+    const token = await VerificationToken.findOne({
+      where: { userId: user.id, type: 'EMAIL_VERIFICATION' },
+      order: [['id', 'DESC']],
+    });
+    expect(token.attempts).toBe(VERIFICATION_CODE.MAX_ATTEMPTS);
+
+    const late = await agent().post('/api/v1/auth/verify').send({ email, code: real });
+    expect(late.status).toBe(401);
+    expect(late.body.error.message).toMatch(/Agotaste los intentos/);
+  });
+
+  it('el código de recuperación sirve una sola vez aunque lleguen dos solicitudes a la vez', async () => {
+    const phone = '+56955556666';
+    await agent()
+      .post('/api/v1/auth/register/phone')
+      .send({
+        name: 'Una sola vez',
+        phone,
+        password: PASSWORD,
+        confirmPassword: PASSWORD,
+        termsAccepted: true,
+      })
+      .expect(201);
+    await agent()
+      .post('/api/v1/auth/verify')
+      .send({ phone, code: sentSms.at(-1).code })
+      .expect(200);
+    await agent().post('/api/v1/auth/recovery/phone').send({ phone }).expect(200);
+    const code = sentSms.at(-1).code;
+
+    const passwords = ['Primera#Clave1', 'Segunda#Clave2'];
+    const confirm = (password) =>
+      agent()
+        .post('/api/v1/auth/recovery/phone/confirm')
+        .send({ phone, code, password, confirmPassword: password });
+    const responses = await Promise.all(passwords.map(confirm));
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 401]);
+
+    // Queda vigente solo la contraseña de la solicitud que ganó.
+    const winner = passwords[responses.findIndex((response) => response.status === 200)];
+    const loser = passwords.find((password) => password !== winner);
+    expect((await login(phone, winner)).status).toBe(200);
+    expect((await login(phone, loser)).status).toBe(401);
   });
 });
 

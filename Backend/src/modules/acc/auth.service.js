@@ -95,25 +95,46 @@ async function findActiveToken(userId, type) {
   });
 }
 
-// Valida el código de un token: vigencia e intentos (C10, C12, C20).
-// Devuelve el token válido o lanza UnauthorizedError; agota los intentos.
+// Reserva un intento del código antes de compararlo, con una actualización
+// condicional atómica (compara y cambia el contador que leyó, y reintenta si
+// otra solicitud se adelantó). Leer el contador, comparar y escribirlo después
+// dejaba que una ráfaga probara muchos códigos con el contador en 1. Devuelve el
+// número de intento reservado, o null si no quedan o el token ya se usó.
+async function reserveCodeAttempt(recordId, maxAttempts) {
+  for (let retry = 0; retry < maxAttempts * 4; retry += 1) {
+    const current = await VerificationToken.findByPk(recordId, {
+      attributes: ['id', 'attempts', 'usedAt'],
+    });
+    if (!current || current.usedAt !== null || current.attempts >= maxAttempts) return null;
+    const [reserved] = await VerificationToken.update(
+      { attempts: current.attempts + 1 },
+      { where: { id: recordId, usedAt: null, attempts: current.attempts } },
+    );
+    if (reserved === 1) return current.attempts + 1;
+  }
+  return null;
+}
+
+// Valida el código de un token: vigencia, intentos y un solo uso (C10, C12, C20).
+// Si es correcto lo marca usado y devuelve el token; si no, lanza UnauthorizedError.
 async function assertCodeValid(record, code, { maxAttempts }) {
   const generic = new UnauthorizedError('El código no es válido');
+  const exhausted = new UnauthorizedError('Agotaste los intentos; pide un código nuevo');
   if (!record || record.usedAt !== null) throw generic;
   if (record.expiresAt <= new Date()) {
     throw new UnauthorizedError('El código venció; pide uno nuevo');
   }
-  if (record.attempts >= maxAttempts) {
-    throw new UnauthorizedError('Agotaste los intentos; pide un código nuevo');
-  }
+  const attempt = await reserveCodeAttempt(record.id, maxAttempts);
+  if (attempt === null) throw exhausted;
   if (!safeEqual(record.tokenHash, sha256(code))) {
-    record.attempts += 1;
-    await record.save();
-    if (record.attempts >= maxAttempts) {
-      throw new UnauthorizedError('Agotaste los intentos; pide un código nuevo');
-    }
-    throw generic;
+    throw attempt >= maxAttempts ? exhausted : generic;
   }
+  // Un solo uso: si dos solicitudes aciertan a la vez, solo una lo marca.
+  const [claimed] = await VerificationToken.update(
+    { usedAt: new Date() },
+    { where: { id: record.id, usedAt: null } },
+  );
+  if (claimed === 0) throw generic;
   return record;
 }
 
@@ -350,8 +371,6 @@ export async function verifyAccount({ email, phone, code }) {
   const type = email ? 'EMAIL_VERIFICATION' : 'PHONE_VERIFICATION';
   const record = await findActiveToken(user.id, type);
   await assertCodeValid(record, code, { maxAttempts: VERIFICATION_CODE.MAX_ATTEMPTS });
-  record.usedAt = new Date();
-  await record.save();
   user.verifiedAt = new Date();
   await user.save();
   return { verified: true };
@@ -527,8 +546,6 @@ export async function confirmPhoneRecovery({ phone, code, password }) {
   if (!user) throw generic;
   const record = await findActiveToken(user.id, 'PASSWORD_RESET');
   await assertCodeValid(record, code, { maxAttempts: RECOVERY_SMS_CODE.MAX_ATTEMPTS });
-  record.usedAt = new Date();
-  await record.save();
   user.passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
   await user.save();
   await revokeAllSessions(user.id);
