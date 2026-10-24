@@ -37,16 +37,16 @@ src/
 ├── config/        env.js (zod, falla rápido) · constants.js · logger.js (winston)
 ├── db/            connection.js · migrator.js (umzug) · enums.js · models/ (25) · migrations/ · seeders/
 ├── middlewares/   requestId · requestLogger · validate (zod) · auth (JWT) · notFound · errorHandler
-├── modules/       acc (Fase 2) · red (Fase 3) · gps (Fase 4) · via (Fase 5) · veh (Fase 6) · adm (Fase 7) · ntf (placeholder hasta la Fase 8)
+├── modules/       acc (Fase 2) · red (Fase 3) · gps (Fase 4) · via (Fase 5) · veh (Fase 6) · adm (Fase 7) · ntf (Fase 8)
 ├── shared/        errors.js · pagination.js · force.js · time.js (Luxon) · password.js · jwt.js · crypto.js (AES-256-GCM) · totp.js · mailer.js · sms.js · rateLimit.js · geo.js (Haversine y punto–tramo)
 ├── realtime/      Socket.IO: index.js (salas line:{id} · trip:{id} · admin y vehicle:position) · socketAuth.js (JWT del handshake)
-├── jobs/          tareas programadas (node-cron): cierre en el terminal (C55) y turno no realizado (C64); retención de avisos en la Fase 8
+├── jobs/          tareas programadas (node-cron): cierre en el terminal (C55), turno no realizado (C64), recordatorio de turno (C83), ubicación perdida (C85), turno sin iniciar (NTF-03) y retención de avisos (C82)
 ├── routing/       RoutingProvider con OpenRouteService (C35): provider.js
 ├── docs/          openapi.js (esquema OpenAPI base)
 ├── app.js         aplicación Express (sin listen, para las pruebas)
 └── server.js      servidor HTTP + Socket.IO + apagado ordenado
 scripts/           migrate.js · seed.js · simulate.js
-tests/             suite Vitest (246 pruebas)
+tests/             suite Vitest (292 pruebas)
 uploads/           fotos de perfil e incidencias (fases 2 y 6)
 data/              archivo SQLite (ignorado por git, se crea solo)
 ```
@@ -202,6 +202,7 @@ Marcar el aviso como leído no cambia el estado de la incidencia (C73).
 - `JWT_SECRET` mínimo 32 caracteres y `TOTP_ENCRYPTION_KEY` de 32 bytes en hex, validados al arrancar: si falta una variable obligatoria, el proceso termina de inmediato con el detalle.
 - bcrypt con costo 12 (convenciones del documento); los secretos TOTP se cifran con AES-256-GCM antes de guardarse (`src/shared/crypto.js`).
 - Mensajes genéricos en ingreso y recuperación: la API no revela si una cuenta existe. Los tokens de verificación y recuperación se guardan como SHA-256; el código SMS nunca se devuelve.
+- Los tokens de Expo Push no se escriben en los logs ni viajan en las respuestas; el cuerpo de un aviso tampoco se registra al entregarlo.
 - Límite de solicitudes por IP en `/auth` (100 por 15 min, ventana fija en memoria; `src/shared/rateLimit.js`).
 - Las fotos de perfil se validan por tipo real (magic bytes con sharp), se reescalan a 512×512 y se sirven sin metadatos (C22).
 
@@ -284,6 +285,19 @@ El ayudante pidió documentarlas, fase a fase. Ninguna fue revisada una por una 
 - C78 — `GET /admin/metrics` (cumplimiento, puntualidad, viajes y vehículos activos, tiempo real frente al estimado, incidencias, paraderos sin registro y desvíos) acotado por fechas y línea. Detección de desvíos en el lote de GPS a más de 100 m de la polilínea del recorrido (`TripDeviation`).
 - ADM-04 — `GET /admin/live/trips/:id`: conductor y turno, línea, recorrido y sentido, última ubicación con su hora, paraderos con solicitudes abiertas, estado del vehículo e incidencias.
 
+**Fase 8 — avisos (NTF)**:
+
+- C02/C29 — cada aviso se guarda siempre en `notifications` y se publica por Socket.IO (`notification:new`, sala personal `user:{id}` o `guest:{id}`); el push (Expo, `expo-server-sdk`) sale solo si hay token registrado y la preferencia del tipo no está en `false`. Las alertas de parada y los avisos de GPS y del vehículo (`STOP_NEXT`, `GPS_LOST`, `LOCATION_STALE`, `VEHICLE_STATUS_CHANGED`, `VEHICLE_OUT_OF_SERVICE`) no se desactivan y salen con prioridad alta (C57). `PUT /me/preferences` rechaza esos tipos y los de otro rol; `GET /me/preferences` devuelve `configurableTypes` y `lockedTypes`. El invitado no tiene preferencias en el servidor (C30): siempre recibe el push de su viaje.
+- NTF-01 a NTF-03 — `GET /notifications` (paginado, `unread`, `type`; con `unread=true` el `total` sirve de contador), `POST /notifications/:id/read` (idempotente; no cambia la incidencia, el vehículo ni el turno, C73) y `DELETE /notifications/:id` (C82). `POST /push-tokens` y `DELETE /push-tokens/:token` registran y quitan el token del dispositivo; un token que Expo devuelve como `DeviceNotRegistered` se borra solo.
+- C81 — `STOP_NEXT` al pasajero o invitado cuando su solicitud nace PRÓXIMA (C52) o pasa de ENVIADA a PRÓXIMA en el lote de GPS; una vez por solicitud (`STOP_NEXT:{solicitud}`).
+- C55/C60 — `TRIP_ENDED_EARLY` a los pasajeros con solicitud abierta cuando el viaje se finaliza antes del último paradero o el vehículo queda fuera de servicio, y `TRIP_CANCELLED` cuando el admin cancela un viaje en curso. Llegar al terminal, el cierre automático y desvincularse no avisan.
+- C67/C81/C86 — `FAVORITE_LINE_SUSPENDED` y `FAVORITE_LINE_REACTIVATED` a los usuarios activos con la línea en favoritos. Cada suspensión es un evento nuevo (la clave lleva la marca de tiempo). Reactivar una línea desactivada no avisa: estaba oculta.
+- NTF-02 — `VEHICLE_STATUS_CHANGED` a los conductores con un turno programado o en curso en el vehículo cuando el admin cambia su estado. Los avisos `ASSIGNMENT_CHANGED` indican qué cambió (`payload.changes` con `field`, `from`, `to`: conductor, vehículo, horario, recorrido, hora de inicio u orden) y el conductor que pierde un turno también se entera. Si una edición no cambia nada, no hay aviso.
+- C83 — `SHIFT_UPCOMING` 30 min antes del inicio, una vez por turno (`SHIFT_UPCOMING:{turno}`).
+- C84/C85/C86 — a los `lost_location_seconds` (120 s) sin datos se avisa al conductor (`GPS_LOST`) y a los administradores (`LOCATION_STALE`, redactado como problema de actualización, sin asumir incumplimiento, NTF-03). Un aviso por episodio, identificado por la última posición conocida (`GPS_LOST:{viaje}:{episodio}`).
+- NTF-03 — `SHIFT_NOT_STARTED` al admin cuando un turno no se inició pasada la tolerancia (`tolerance_minutes`), mientras siga dentro de su horario.
+- C82 — tarea diaria (03:00, `America/Santiago`) que borra los avisos de más de 90 días.
+
 ## Supuestos
 
 Decisiones que no están en los documentos (opción conservadora; se pueden ajustar):
@@ -329,10 +343,16 @@ Decisiones que no están en los documentos (opción conservadora; se pueden ajus
 - Fase 7 — Rangos al editar `operation_settings` (propuesta; los documentos fijan los valores por defecto, no los límites): tolerancia 0–60 min, ubicación atrasada 5–300 s y perdida 10–600 s (`SETTINGS_LIMITS` en `constants.js`). `stop_pass_radius_m` y `min_request_distance_m` quedan de solo lectura.
 - Fase 7 — `completionRate` = viajes finalizados / (finalizados + cancelados): los programados y en curso aún no cuentan. `onTimeRate` y el atraso promedio salen de los viajes iniciados, comparados con la tolerancia vigente. `from` y `to` de las métricas acotan por la hora programada de inicio.
 - Fase 7 — El monitoreo de un vehículo (`/admin/live/trips/:id`) solo atiende viajes en curso (409 `TRIP_NOT_IN_PROGRESS` en otro caso); sus incidencias son las del viaje y las no resueltas del vehículo.
+- Fase 8 — La regla «un episodio nuevo cuenta tras 60 s de señal estable» (C84) se aproxima sin columnas nuevas: tras un aviso, un episodio nuevo solo se avisa si la última posición del viaje es al menos 60 s posterior a ese aviso. El modelo guarda una sola posición por viaje (doc 7), así que no se puede comprobar que la señal fuera continua.
+- Fase 8 — El tipo del aviso de ubicación perdida es `GPS_LOST` para el conductor y `LOCATION_STALE` para los administradores (el documento nombra ambos tipos pero no los asigna).
+- Fase 8 — Los avisos a administradores van solo a cuentas activas; el push no consulta recibos de Expo (solo los errores inmediatos del envío).
+- Fase 8 — Preferencias por tipo (C29): un mapa `tipo → boolean` en `preferences.notifications_by_type`; sin entrada, el aviso está activado. «Agrupado por rol» se resuelve porque cada rol solo puede configurar los tipos que recibe (`src/modules/ntf/preferences.js`).
+- Fase 8 — En desarrollo, las tareas de aviso se ejecutan con el servidor: los viajes sembrados que el simulador (`npm run simulate`) no esté moviendo generan avisos de ubicación perdida a los 2 minutos.
+- Fase 8 — No se agregó `read-all` ni un endpoint de contador: `GET /notifications?unread=true` entrega el `total`.
 
 ## Dudas abiertas
 
 - El cierre `STOP_PASSED` desde ENVIADA (propuesta de la Fase 5, en «Propuestas del equipo implementadas») no fue revisado por el CEO: el diagrama lo dibuja solo desde PRÓXIMA, pero sin ese cierre una solicitud ENVIADA cuyo destino se supera quedaría abierta para siempre.
-- El envío de notificaciones push vía Expo (servicio externo) y las tareas de retención (90 días) se completarán en la Fase 8 (NTF).
+- El push en Android no funciona en Expo Go desde el SDK 53: hace falta un development build con credenciales FCM (C02). El backend se probó con un proveedor simulado; la entrega real a un dispositivo queda por verificar desde la app. Si no se logra, los avisos siguen llegando por la bandeja y por Socket.IO.
 - La carpeta `Docs/` (decisiones, diagramas y ERS) sigue sin versionar en git; el README la enlaza con rutas relativas.
 - Las propuestas de esta fase que el CEO no revisó (rangos de `operation_settings`, definición de `completionRate`, recorrido como ruta en las incidencias) quedan listadas arriba para que el equipo las confirme.

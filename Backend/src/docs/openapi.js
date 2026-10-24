@@ -593,7 +593,12 @@ export const openapiDocument = {
         summary: 'Preferencias propias (ACC-06)',
         operationId: 'getPreferences',
         security: [{ bearerAuth: [] }],
-        responses: { 200: { description: 'Idioma, tema y avisos por tipo' } },
+        responses: {
+          200: {
+            description:
+              'Idioma, tema y avisos por tipo, más `configurableTypes` (los que el rol puede activar o desactivar) y `lockedTypes` (los que no, C29)',
+          },
+        },
       },
       put: {
         tags: ['ACC'],
@@ -618,7 +623,13 @@ export const openapiDocument = {
             },
           },
         },
-        responses: { 200: { description: 'Preferencias actualizadas' } },
+        responses: {
+          200: { description: 'Preferencias actualizadas' },
+          400: {
+            description:
+              'Aviso bloqueado (STOP_NEXT, GPS_LOST, LOCATION_STALE, VEHICLE_STATUS_CHANGED, VEHICLE_OUT_OF_SERVICE) o tipo de otro rol (C29)',
+          },
+        },
       },
     },
     '/me/favorites': {
@@ -1561,6 +1572,109 @@ export const openapiDocument = {
           403: { description: 'Se requiere rol ADMIN' },
           404: { description: 'Conductor no encontrado' },
           409: { description: 'RUT duplicado' },
+        },
+      },
+    },
+    '/notifications': {
+      get: {
+        tags: ['NTF'],
+        summary: 'Bandeja de avisos propia (NTF-01 a NTF-03)',
+        description:
+          'Cuenta o invitado. Del más nuevo al más antiguo. `unread=true` sirve también para el contador de no leídos (`total`). Cada aviso trae `relatedType` y `relatedId` para abrir el viaje, la línea, el turno, el vehículo o la incidencia.',
+        operationId: 'listNotifications',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+          { name: 'pageSize', in: 'query', schema: { type: 'integer', default: 20 } },
+          { name: 'unread', in: 'query', schema: { type: 'boolean' } },
+          { name: 'type', in: 'query', schema: { $ref: '#/components/schemas/NotificationType' } },
+        ],
+        responses: {
+          200: { description: 'Lista paginada de avisos' },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+        },
+      },
+    },
+    '/notifications/{id}/read': {
+      post: {
+        tags: ['NTF'],
+        summary: 'Marcar un aviso como leído',
+        description:
+          'Idempotente: conserva la primera fecha de lectura. No cambia el estado de la incidencia, el vehículo ni el turno relacionados (NTF-03, C73).',
+        operationId: 'markNotificationRead',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: { description: 'Aviso con `readAt`' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          404: { description: 'El aviso no existe o es de otro usuario' },
+        },
+      },
+    },
+    '/notifications/{id}': {
+      delete: {
+        tags: ['NTF'],
+        summary: 'Borrar un aviso propio (C82)',
+        operationId: 'deleteNotification',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: { description: '`{ deleted: true }`' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          404: { description: 'El aviso no existe o es de otro usuario' },
+        },
+      },
+    },
+    '/push-tokens': {
+      post: {
+        tags: ['NTF'],
+        summary: 'Registrar el token de Expo Push del dispositivo (C02)',
+        description:
+          'Alta o actualización por `token`. Si el dispositivo cambia de cuenta o de invitado, el token pasa al nuevo dueño. En Android el push no funciona en Expo Go (SDK 53 en adelante): hace falta un development build; mientras tanto los avisos llegan por la bandeja y por Socket.IO (`notification:new`).',
+        operationId: 'registerPushToken',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['token', 'platform'],
+                properties: {
+                  token: { type: 'string', example: 'ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]' },
+                  platform: { type: 'string', enum: ['ANDROID', 'IOS'] },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: '`{ registered: true }`' },
+          400: { description: 'Token que no es de Expo (INVALID_PUSH_TOKEN) o cuerpo inválido' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+        },
+      },
+    },
+    '/push-tokens/{token}': {
+      delete: {
+        tags: ['NTF'],
+        summary: 'Quitar el token del dispositivo, p. ej. al cerrar sesión (C16)',
+        operationId: 'removePushToken',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          {
+            name: 'token',
+            in: 'path',
+            required: true,
+            description: 'Token codificado en la URL (lleva corchetes).',
+            schema: { type: 'string' },
+          },
+        ],
+        responses: {
+          200: { description: '`{ deleted: true }`' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          404: { description: 'El token no está registrado para este usuario' },
         },
       },
     },
@@ -2552,6 +2666,27 @@ export const openapiDocument = {
       },
     },
     schemas: {
+      NotificationType: {
+        type: 'string',
+        description:
+          'STOP_NEXT, TRIP_ENDED_EARLY, TRIP_CANCELLED, ROUTE_INCIDENT, FAVORITE_LINE_SUSPENDED, FAVORITE_LINE_REACTIVATED (pasajero); SHIFT_UPCOMING, ASSIGNMENT_CHANGED, ROUTE_INCIDENT, GPS_LOST, VEHICLE_STATUS_CHANGED (conductor); SHIFT_NOT_STARTED, NEW_INCIDENT, VEHICLE_OUT_OF_SERVICE, LOCATION_STALE (administrador).',
+        enum: [
+          'STOP_NEXT',
+          'TRIP_ENDED_EARLY',
+          'TRIP_CANCELLED',
+          'ROUTE_INCIDENT',
+          'FAVORITE_LINE_SUSPENDED',
+          'FAVORITE_LINE_REACTIVATED',
+          'SHIFT_UPCOMING',
+          'ASSIGNMENT_CHANGED',
+          'GPS_LOST',
+          'VEHICLE_STATUS_CHANGED',
+          'SHIFT_NOT_STARTED',
+          'NEW_INCIDENT',
+          'VEHICLE_OUT_OF_SERVICE',
+          'LOCATION_STALE',
+        ],
+      },
       LineSummary: {
         type: 'object',
         properties: {
