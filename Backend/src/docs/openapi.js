@@ -1,5 +1,14 @@
 // Esquema OpenAPI base de la API. Se mantiene como objeto estático (sin
 // swagger-jsdoc) y cada fase agrega los paths de su módulo.
+// Confirma las acciones con efectos en cascada (409 y luego force=true, C66, C71).
+const forceParameter = {
+  name: 'force',
+  in: 'query',
+  description:
+    'Solo el texto `true` confirma la cancelación en cascada; cualquier otro valor (`false`, `1`) se trata como ausente.',
+  schema: { type: 'boolean', default: false },
+};
+
 export const openapiDocument = {
   openapi: '3.0.3',
   info: {
@@ -236,6 +245,8 @@ export const openapiDocument = {
       post: {
         tags: ['ACC'],
         summary: 'Completar el ingreso con el código TOTP (C13)',
+        description:
+          'Cada código incorrecto cuenta para el mismo bloqueo que la contraseña: 5 intentos seguidos bloquean la cuenta 15 minutos (C14). Entrar de nuevo con la contraseña no reinicia el contador.',
         operationId: 'loginTwoFactor',
         requestBody: {
           required: true,
@@ -252,6 +263,7 @@ export const openapiDocument = {
         responses: {
           200: { description: 'Sesión creada' },
           401: { $ref: '#/components/responses/Unauthorized' },
+          429: { description: 'Cuenta bloqueada temporalmente (ACCOUNT_LOCKED)' },
         },
       },
     },
@@ -288,6 +300,20 @@ export const openapiDocument = {
       },
     },
     '/auth/password/reset': {
+      get: {
+        tags: ['ACC'],
+        summary: 'Página del enlace de recuperación (C19)',
+        description:
+          'Página HTML simple a la que lleva el enlace del correo: un formulario que envía el token y la contraseña nueva por POST a esta misma ruta. Su JavaScript sale de /auth/token-form.js, porque la CSP solo admite scripts del mismo origen. No valida el token: lo hace el POST.',
+        operationId: 'resetPasswordPage',
+        parameters: [{ name: 'token', in: 'query', schema: { type: 'string' } }],
+        responses: {
+          200: {
+            description: 'Página HTML',
+            content: { 'text/html': { schema: { type: 'string' } } },
+          },
+        },
+      },
       post: {
         tags: ['ACC'],
         summary: 'Fijar la contraseña nueva con el enlace (un solo uso, C19)',
@@ -363,6 +389,20 @@ export const openapiDocument = {
       },
     },
     '/auth/activate': {
+      get: {
+        tags: ['ACC'],
+        summary: 'Página del enlace de activación del conductor (C07)',
+        description:
+          'Página HTML simple a la que lleva el correo de activación: un formulario que envía el token y la contraseña nueva por POST a esta misma ruta. Usa el mismo script que la página de recuperación y no valida el token: lo hace el POST.',
+        operationId: 'activateDriverPage',
+        parameters: [{ name: 'token', in: 'query', schema: { type: 'string' } }],
+        responses: {
+          200: {
+            description: 'Página HTML',
+            content: { 'text/html': { schema: { type: 'string' } } },
+          },
+        },
+      },
       post: {
         tags: ['ACC'],
         summary: 'Activar la cuenta de conductor con su enlace (72 h, C07)',
@@ -687,6 +727,7 @@ export const openapiDocument = {
       get: {
         tags: ['ACC'],
         summary: 'Historial de viajes vinculados con sus solicitudes (ACC-07, C31, C32)',
+        description: 'Cada entrada trae sus solicitudes de la más antigua a la más reciente.',
         operationId: 'getHistory',
         security: [{ bearerAuth: [] }],
         parameters: [
@@ -798,7 +839,8 @@ export const openapiDocument = {
             name: 'q',
             in: 'query',
             schema: { type: 'string' },
-            description: 'Coincidencia parcial por código o nombre',
+            description:
+              'Coincidencia parcial por código o nombre, sin distinguir mayúsculas ni tildes (C38)',
           },
         ],
         responses: {
@@ -1258,7 +1300,8 @@ export const openapiDocument = {
           'Desde 30 min antes de la hora prevista (C53). El conductor registra el vehículo ' +
           'como operativo o con observaciones (descripción de al menos 10 caracteres, C58); ' +
           'no puede iniciar con el vehículo fuera de servicio (C60) ni ponerlo en mantenimiento ' +
-          '(C59). Guarda el atraso de inicio (C62).',
+          '(C59). Con el vehículo en mantenimiento o fuera de servicio no puede dejarlo operativo ' +
+          'al iniciar: solo el admin lo devuelve a operativo (C59). Guarda el atraso de inicio (C62).',
         operationId: 'startShift',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
@@ -1281,7 +1324,7 @@ export const openapiDocument = {
           404: { description: 'Turno inexistente o ajeno' },
           409: {
             description:
-              'No está programado (SHIFT_NOT_SCHEDULED); antes de la ventana anticipada (TOO_EARLY); vehículo fuera de servicio (VEHICLE_NOT_OPERATIONAL)',
+              'No está programado (SHIFT_NOT_SCHEDULED); antes de la ventana anticipada (TOO_EARLY); vehículo fuera de servicio, o en mantenimiento o fuera de servicio y el conductor intenta dejarlo operativo (VEHICLE_NOT_OPERATIONAL)',
           },
         },
       },
@@ -1350,7 +1393,10 @@ export const openapiDocument = {
           401: { $ref: '#/components/responses/Unauthorized' },
           403: { description: 'Se requiere rol DRIVER' },
           404: { description: 'Turno inexistente o ajeno' },
-          409: { description: 'El turno no está en curso (SHIFT_NOT_IN_PROGRESS)' },
+          409: {
+            description:
+              'El turno no está en curso (SHIFT_NOT_IN_PROGRESS); o el vehículo está fuera de servicio o en mantenimiento y el conductor intenta dejarlo operativo (VEHICLE_NOT_OPERATIONAL, C59)',
+          },
         },
       },
     },
@@ -1707,7 +1753,7 @@ export const openapiDocument = {
         security: [{ bearerAuth: [] }],
         parameters: [
           { name: 'id', in: 'path', required: true, schema: { type: 'integer' } },
-          { name: 'force', in: 'query', schema: { type: 'boolean', default: false } },
+          forceParameter,
         ],
         responses: {
           200: { description: 'Cuenta deshabilitada y sesiones revocadas' },
@@ -1811,7 +1857,7 @@ export const openapiDocument = {
         security: [{ bearerAuth: [] }],
         parameters: [
           { name: 'id', in: 'path', required: true, schema: { type: 'integer' } },
-          { name: 'force', in: 'query', schema: { type: 'boolean', default: false } },
+          forceParameter,
         ],
         requestBody: {
           content: {
@@ -1906,7 +1952,14 @@ export const openapiDocument = {
         parameters: [
           { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
           { name: 'pageSize', in: 'query', schema: { type: 'integer', default: 20 } },
-          { name: 'status', in: 'query', schema: { type: 'string' } },
+          {
+            name: 'status',
+            in: 'query',
+            schema: {
+              type: 'string',
+              enum: ['SCHEDULED', 'IN_PROGRESS', 'FINISHED', 'CANCELLED', 'NOT_PERFORMED'],
+            },
+          },
           { name: 'driverId', in: 'query', schema: { type: 'integer' } },
         ],
         responses: {
@@ -2193,7 +2246,7 @@ export const openapiDocument = {
         security: [{ bearerAuth: [] }],
         parameters: [
           { name: 'id', in: 'path', required: true, schema: { type: 'integer' } },
-          { name: 'force', in: 'query', schema: { type: 'boolean', default: false } },
+          forceParameter,
         ],
         responses: {
           200: { description: 'Línea desactivada' },
@@ -2395,7 +2448,7 @@ export const openapiDocument = {
         security: [{ bearerAuth: [] }],
         parameters: [
           { name: 'id', in: 'path', required: true, schema: { type: 'integer' } },
-          { name: 'force', in: 'query', schema: { type: 'boolean', default: false } },
+          forceParameter,
         ],
         responses: {
           200: { description: 'Recorrido desactivado; los viajes en curso siguen' },

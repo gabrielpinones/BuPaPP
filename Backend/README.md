@@ -2,7 +2,7 @@
 
 API REST y tiempo real de VoyBus (app móvil de transporte público — curso Desarrollo de Soluciones Móviles, UCN, 2026-20).
 
-Stack: Node.js LTS (≥ 22.12) · Express 4 · Sequelize 6 · SQLite en desarrollo (PostgreSQL en producción cambiando solo la configuración) · Socket.IO · zod · helmet · winston · Luxon · Vitest + Supertest · ESLint + Prettier.
+Stack: Node.js LTS (≥ 22.12) · Express 4 · Sequelize 6 · SQLite en desarrollo (PostgreSQL 17 en producción: `DB_DIALECT=postgres` + `DATABASE_URL`) · Socket.IO · zod · helmet · winston · Luxon · Vitest + Supertest · ESLint + Prettier.
 
 ## Instalación y ejecución
 
@@ -15,7 +15,7 @@ npm run seed
 npm run dev            # http://localhost:3000 — docs en http://localhost:3000/api/docs
 ```
 
-Generar secretos válidos: `openssl rand -hex 32` (sirve tanto para `JWT_SECRET` como para `TOTP_ENCRYPTION_KEY`).
+Generar secretos válidos: `openssl rand -hex 32` (sirve tanto para `JWT_SECRET` como para `TOTP_ENCRYPTION_KEY`). `.env.example` los deja vacíos a propósito: el servidor no arranca hasta que los completes, y con `NODE_ENV=production` rechaza además los valores de ejemplo y las claves de un solo carácter repetido. En el despliegue hay que definir `NODE_ENV=production`; sin eso esa guarda no corre.
 
 | Script                 | Qué hace                                                                                                                  |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -30,11 +30,13 @@ Generar secretos válidos: `openssl rand -hex 32` (sirve tanto para `JWT_SECRET`
 
 Correo en desarrollo (opcional, requiere Docker): `docker compose up -d` levanta Mailpit — interfaz web en <http://localhost:8025>, SMTP en `localhost:1025`.
 
+PostgreSQL en local (opcional): `docker compose --profile postgres up -d postgres`; ver «Base de datos».
+
 ## Estructura
 
 ```
 src/
-├── config/        env.js (zod, falla rápido) · constants.js · logger.js (winston)
+├── config/        env.js (zod, falla rápido) · zod.js (mensajes en español) · constants.js · logger.js (winston)
 ├── db/            connection.js · migrator.js (umzug) · enums.js · models/ (25) · migrations/ · seeders/
 ├── middlewares/   requestId · requestLogger · validate (zod) · auth (JWT) · notFound · errorHandler
 ├── modules/       acc (Fase 2) · red (Fase 3) · gps (Fase 4) · via (Fase 5) · veh (Fase 6) · adm (Fase 7) · ntf (Fase 8)
@@ -46,7 +48,7 @@ src/
 ├── app.js         aplicación Express (sin listen, para las pruebas)
 └── server.js      servidor HTTP + Socket.IO + apagado ordenado
 scripts/           migrate.js · seed.js · simulate.js
-tests/             suite Vitest (294 pruebas)
+tests/             suite Vitest (317 pruebas)
 uploads/           fotos de perfil e incidencias (fases 2 y 6)
 data/              archivo SQLite (ignorado por git, se crea solo)
 ```
@@ -56,7 +58,7 @@ data/              archivo SQLite (ignorado por git, se crea solo)
 - **Rutas** bajo `/api/v1` (administración bajo `/api/v1/admin`, rol ADMIN). Cuerpos JSON validados con zod.
 - **Errores**: `{ error: { code, message, details } }`. Códigos en inglés, mensajes en español (la app es solo en español, C28); los mensajes por defecto de zod también, con `z.locales.es()` (`src/config/zod.js`), y los de cada esquema tienen prioridad.
 - **Listas**: `{ items, total, page, pageSize }`; 20 registros por página por defecto (C32), tope de 100.
-- **Conflictos**: una acción que afecta registros existentes responde `409` con la lista de afectados en `details.affected` y se confirma reenviándola con `?force=true`.
+- **Conflictos**: una acción que afecta registros existentes responde `409` con la lista de afectados en `details.affected` y se confirma reenviándola con `?force=true`. Solo el texto `true` confirma: `?force=false` (o cualquier otro valor) se trata como ausente.
 - **Fechas**: la BD y la API usan UTC en ISO 8601. Los horarios de negocio (recorridos y turnos) se interpretan en `America/Santiago` con Luxon, incluido el cambio de horario (`src/shared/time.js`).
 - **Tiempo real**: el conductor envía posiciones por REST en lotes (`POST /driver/trips/:id/locations`, Fase 4); el servidor difunde por Socket.IO a las salas `line:{id}`, `trip:{id}` y `admin`.
 - **Contraseña (C09)**: 8 a 15 caracteres ASCII imprimibles, sin espacios, con mayúscula, minúscula, número y símbolo. Los 32 símbolos aceptados: `! " # $ % & ' ( ) * + , - . / : ; < = > ? @ [ \ ] ^ _ \` { | } ~`
@@ -76,34 +78,34 @@ Los valores que el administrador ajusta en vivo viven en la tabla `operation_set
 
 El resto de los parámetros vive en `src/config/constants.js`:
 
-| Parámetro                             | Valor                                           | Consulta     |
-| ------------------------------------- | ----------------------------------------------- | ------------ |
-| Sesión de usuario (JWT)               | 7 días                                          | C15          |
-| Sesión de invitado                    | 24 h sin actividad                              | C06          |
-| Bloqueo por intentos fallidos         | 5 intentos → 15 min                             | C14, C18     |
-| Código de verificación (correo y SMS) | 6 dígitos · 15 min · reenvío 60 s · 5 intentos  | C10, C12     |
-| Enlace de recuperación                | 30 min, un solo uso                             | C19          |
-| Código de recuperación por SMS        | 6 dígitos · 10 min · 5 intentos                 | C20          |
-| Enlace de activación del conductor    | 72 h, un solo uso                               | C07          |
-| 2FA (TOTP)                            | 6 dígitos · paso 30 s · tolerancia 1 paso       | C13          |
-| Contraseña                            | 8–15 con mayúscula, minúscula, número y símbolo | C09          |
-| Foto de perfil                        | JPG/PNG · 2 MB · 512 × 512 px                   | C22          |
-| Foto de incidencia                    | JPG/PNG · 5 MB · 1600 px de lado mayor          | C61          |
-| Alias                                 | 1–15 caracteres A–Z y 0–9                       | C23          |
-| Envío de GPS del conductor (lado app) | cada 5 s o 10 m, solo con viaje en curso        | C05          |
-| Precisión mínima del GPS              | se descartan lecturas peores que 50 m           | C03          |
-| Ocultar vehículo al pasajero          | 10 min sin datos                                | C43          |
-| Desvío de ruta                        | más de 100 m durante 60 s                       | C78          |
-| Inicio anticipado                     | turno 30 min · viaje 15 min                     | C53          |
-| Recordatorio de turno                 | 30 min antes                                    | C83          |
-| Turno no realizado                    | 1 h después de su término                       | C64          |
-| Cierre automático en el terminal      | 15 min tras llegar al último paradero           | C55          |
-| Plazo para justificar atrasos         | 24 h tras el término del turno                  | C63          |
-| Nuevo episodio de pérdida de GPS      | tras 60 s de señal estable                      | C84          |
-| Retención de avisos                   | 90 días                                         | C82          |
-| Paginación del historial              | 20 registros por página                         | C32          |
-| Paraderos por recorrido               | 2 a 50, sin repetir                             | C68          |
-| Costo de bcrypt                       | 12                                              | Convenciones |
+| Parámetro                             | Valor                                                            | Consulta      |
+| ------------------------------------- | ---------------------------------------------------------------- | ------------- |
+| Sesión de usuario (JWT)               | 7 días                                                           | C15           |
+| Sesión de invitado                    | 24 h sin actividad                                               | C06           |
+| Bloqueo por intentos fallidos         | 5 intentos → 15 min (contraseña, código 2FA y contraseña actual) | C13, C14, C18 |
+| Código de verificación (correo y SMS) | 6 dígitos · 15 min · reenvío 60 s · 5 intentos                   | C10, C12      |
+| Enlace de recuperación                | 30 min, un solo uso                                              | C19           |
+| Código de recuperación por SMS        | 6 dígitos · 10 min · 5 intentos                                  | C20           |
+| Enlace de activación del conductor    | 72 h, un solo uso                                                | C07           |
+| 2FA (TOTP)                            | 6 dígitos · paso 30 s · tolerancia 1 paso                        | C13           |
+| Contraseña                            | 8–15 con mayúscula, minúscula, número y símbolo                  | C09           |
+| Foto de perfil                        | JPG/PNG · 2 MB · 512 × 512 px                                    | C22           |
+| Foto de incidencia                    | JPG/PNG · 5 MB · 1600 px de lado mayor                           | C61           |
+| Alias                                 | 1–15 caracteres A–Z y 0–9                                        | C23           |
+| Envío de GPS del conductor (lado app) | cada 5 s o 10 m, solo con viaje en curso                         | C05           |
+| Precisión mínima del GPS              | se descartan lecturas peores que 50 m                            | C03           |
+| Ocultar vehículo al pasajero          | 10 min sin datos                                                 | C43           |
+| Desvío de ruta                        | más de 100 m durante 60 s                                        | C78           |
+| Inicio anticipado                     | turno 30 min · viaje 15 min                                      | C53           |
+| Recordatorio de turno                 | 30 min antes                                                     | C83           |
+| Turno no realizado                    | 1 h después de su término                                        | C64           |
+| Cierre automático en el terminal      | 15 min tras llegar al último paradero                            | C55           |
+| Plazo para justificar atrasos         | 24 h tras el término del turno                                   | C63           |
+| Nuevo episodio de pérdida de GPS      | tras 60 s de señal estable                                       | C84           |
+| Retención de avisos                   | 90 días                                                          | C82           |
+| Paginación del historial              | 20 registros por página                                          | C32           |
+| Paraderos por recorrido               | 2 a 50, sin repetir                                              | C68           |
+| Costo de bcrypt                       | 12                                                               | Convenciones  |
 
 > Nota: la tabla «Parámetros» original incluía la cercanía pasajero–vehículo (200 m, C46). El CEO **rechazó** esa validación el 13-10-2026, así que ese parámetro no existe ni aquí ni en `operation_settings`.
 
@@ -187,7 +189,16 @@ Marcar el aviso como leído no cambia el estado de la incidencia (C73).
 
 - **SQLite en desarrollo** (`data/voybus.sqlite`), modo WAL y claves foráneas activas — ambos verificados con pruebas (`tests/database.test.js`).
 - El pool de Sequelize queda en **una conexión** para SQLite: los PRAGMA son por conexión y así aplican de forma determinista; SQLite tiene un solo escritor de todas formas (mitigación de R5).
-- **PostgreSQL en producción** cambiando solo `DB_DIALECT=postgres` + `DATABASE_URL`; el código no depende del dialecto (RNF-08, RNF-15).
+- **PostgreSQL en producción** (RNF-08, RNF-15): `DB_DIALECT=postgres` + `DATABASE_URL`; los paquetes `pg` y `pg-hstore` ya están en las dependencias. En local: `docker compose --profile postgres up -d postgres`, `DATABASE_URL=postgres://voybus@localhost:5432/voybus`, y después `npm run migrate && npm run seed && npm run dev`. Verificado con PostgreSQL 17: las 7 migraciones (también deshacerlas y rehacerlas), el seed, el arranque del servidor con el cron y las suites de módulos. Un PostgreSQL gestionado suele exigir contraseña y SSL (`?sslmode=require` en la URL): eso no se probó.
+- **Pruebas sobre PostgreSQL**: con `TEST_DATABASE_URL` la suite usa PostgreSQL en vez de SQLite en memoria. Cada archivo recrea el esquema `public` de esa base, así que su nombre debe llevar «test» (si no, la suite se niega a correr). `database.test.js` y `migrations.test.js` son de SQLite por naturaleza (WAL, archivo) y se omiten:
+
+```bash
+docker compose --profile postgres up -d postgres
+docker compose exec postgres createdb -U voybus voybus_test
+TEST_DATABASE_URL=postgres://voybus@localhost:5432/voybus_test \
+  npx vitest run --no-file-parallelism tests/{acc,adm,gps,models,ntf,red,veh,via}.test.js
+```
+
 - **Migraciones con umzug** (no sequelize-cli): sequelize-cli asume CommonJS y choca con `"type": "module"`; umzug corre módulos ES de forma nativa y da up/down programático para scripts y pruebas.
 - `npm run seed` es idempotente: si la migración se deshizo y rehízo, restaura la fila por defecto de `operation_settings` aunque el seeder ya figure como ejecutado. El seeder `002-demo-data.js` crea el catálogo de desarrollo: admin con `ADMIN_SEED_EMAIL`, 3 líneas con ida y vuelta y sus horarios, 10 paraderos, 10 vehículos, 3 conductores y turnos de hoy con un viaje en curso cada uno (C44). Las claves iniciales salen de `ADMIN_SEED_PASSWORD` o se generan al azar y se muestran una vez en los logs.
 - **Modelo de datos (Fase 1)**: las 25 tablas del diagrama 7 en 6 migraciones por bloques (cuentas, red, operación, vínculo, avisos); enumeraciones compartidas en `src/db/enums.js`. Únicos simples y compuestos, CHECK (propietario único, day_of_week 0–6) e índices únicos parciales (vinculación activa, solicitud abierta, dedup) creados en las migraciones. La migración 007 agrega `verification_tokens.created_at` (necesario para el reenvío a los 60 s, C10/C12; no estaba en el diagrama 7).
@@ -197,12 +208,15 @@ Marcar el aviso como leído no cambia el estado de la incidencia (C73).
 ## Seguridad
 
 - `.env` está ignorado por git; `.env.example` documenta todas las variables sin valores reales.
-- Sin secretos ni códigos en los logs: el request logger solo registra método, ruta, estado y duración. El código SMS nunca va en una respuesta HTTP; en desarrollo el proveedor SMS simulado lo escribe en el log del servidor (convención del documento de decisiones).
+- Sin secretos ni códigos en los logs: el request logger solo registra método, ruta, estado y duración, y oculta el `?token=` de los enlaces de correo. El código SMS nunca va en una respuesta HTTP; en desarrollo el proveedor SMS simulado lo escribe en el log del servidor (convención del documento de decisiones).
 - helmet en toda la API (en `/api/docs` se desactiva solo la CSP, porque Swagger UI usa scripts en línea).
 - `JWT_SECRET` mínimo 32 caracteres y `TOTP_ENCRYPTION_KEY` de 32 bytes en hex, validados al arrancar: si falta una variable obligatoria, el proceso termina de inmediato con el detalle.
 - bcrypt con costo 12 (convenciones del documento); los secretos TOTP se cifran con AES-256-GCM antes de guardarse (`src/shared/crypto.js`).
 - Mensajes genéricos en ingreso y recuperación: la API no revela si una cuenta existe. Los tokens de verificación y recuperación se guardan como SHA-256; el código SMS nunca se devuelve.
 - Los tokens de Expo Push no se escriben en los logs ni viajan en las respuestas; el cuerpo de un aviso tampoco se registra al entregarlo.
+- Las páginas de los enlaces de correo (`GET /auth/password/reset` y `GET /auth/activate`) sirven su JavaScript desde `/auth/token-form.js`: la CSP de helmet solo admite scripts del mismo origen, así que un `<script>` en línea queda bloqueado (comprobado en un navegador real).
+- Bloqueo por intentos (C13, C14, C18): el intento se reserva antes de comparar la credencial, con una actualización condicional atómica, y el código 2FA cuenta para el mismo contador. Una ráfaga de 40 logins simultáneos compara 4 veces y el resto recibe 429. Con 2FA, acertar la contraseña devuelve su cupo pero no borra los fallos previos, así que no se puede alternar «entrar» y «probar códigos».
+- En producción el servidor rechaza el `JWT_SECRET` de ejemplo y las claves de un solo carácter repetido; `.env.example` va con ambos secretos vacíos.
 - Límite de solicitudes por IP en `/auth` (100 por 15 min, ventana fija en memoria; `src/shared/rateLimit.js`).
 - Las fotos de perfil se validan por tipo real (magic bytes con sharp), se reescalan a 512×512 y se sirven sin metadatos (C22).
 - Dependencias: `npm audit` queda en 0 (revisado el 2026-10-24) con `body-parser` 1.20.9 (entra por el rango de `express` 4 y se fija en el lock), `multer` 2.5, `nodemailer` 10.2, `sqlite3` 6 (ya no arrastra `node-gyp` ni `tar` 6), `node-cron` 4, `zod` 4, `expo-server-sdk` 8 y `overrides.uuid` ^11.1.1. Sequelize 6 fija `uuid` 8 y ninguna versión de la línea 6 lo actualiza; el aviso afecta a `v3/v5/v6` con buffer y Sequelize solo usa `v1/v4`, así que el override es preventivo. No usar `npm audit fix --force`: propone bajar Sequelize a 3.30.0.
@@ -332,7 +346,7 @@ Decisiones que no están en los documentos (opción conservadora; se pueden ajus
 - Fase 4 — corrección del almacenamiento de umzug: seeders y migraciones usan tablas separadas (`sequelize_seeders` con su propio modelo); antes compartían modelo por nombre (`SequelizeMeta`) y el seeder `001-operation-settings.js` se saltaba al coincidir su nombre con la migración 001, dejando la tabla `operation_settings` vacía.
 - Fase 5 — `stop:requested` y `request:status` se publican a la sala del viaje `trip:{id}`; el conductor verá las alertas de parada conectándose a esa sala (VEH-02 se implementa en la Fase 6).
 - Fase 5 — `advanceStopRequests` corre dentro de la misma transacción del lote de GPS y solo publica los eventos después del commit, para que la sala nunca reciba un cierre que luego se revierta.
-- Fase 6 — no se puede iniciar un turno con el vehículo fuera de servicio (la app debe ofrecer avisar al admin); tampoco durante el turno el conductor puede volver a operativo: eso es del admin (C59), así que sus opciones mid-turno son «con observaciones» y «fuera de servicio».
+- Fase 6 — no se puede iniciar un turno con el vehículo fuera de servicio (la app debe ofrecer avisar al admin); tampoco durante el turno el conductor puede volver a operativo: eso es del admin (C59), así que sus opciones mid-turno son «con observaciones» y «fuera de servicio». La regla vale en las dos puertas (iniciar el turno y durante él, `assertDriverMaySet`): un vehículo en mantenimiento o fuera de servicio no lo deja operativo el conductor. Pasar a «fuera de servicio» siempre se permite, para que repetir el aviso no falle.
 - Fase 6 — finalizar el turno con un viaje en curso responde 409: primero hay que finalizar el viaje (los documentos dicen que el turno en curso solo se cierra cuando sus viajes ya cerraron).
 - Fase 6 — TERMINAL_REACHED cuando el último paradero del recorrido está PASSED (aunque queden pendientes intermedios, que pasan a «sin registro» por el GPS); si el último está UNREGISTERED y hay motivo, queda EARLY_FINISH.
 - Fase 6 — la justificación (C63) se puede editar hasta 24 h después del término real del turno (`actual_end`) o del previsto si nunca se inició; texto de 1 a 2000 caracteres.
@@ -352,6 +366,8 @@ Decisiones que no están en los documentos (opción conservadora; se pueden ajus
 - Fase 8 — Preferencias por tipo (C29): un mapa `tipo → boolean` en `preferences.notifications_by_type`; sin entrada, el aviso está activado. «Agrupado por rol» se resuelve porque cada rol solo puede configurar los tipos que recibe (`src/modules/ntf/preferences.js`).
 - Fase 8 — En desarrollo, las tareas de aviso se ejecutan con el servidor: los viajes sembrados que el simulador (`npm run simulate`) no esté moviendo generan avisos de ubicación perdida a los 2 minutos.
 - Fase 8 — No se agregó `read-all` ni un endpoint de contador: `GET /notifications?unread=true` entrega el `total`.
+- Revisión — `reserveAttempt` (contador de intentos) no usa transacciones: en SQLite, Sequelize no serializa las simultáneas (la base en memoria comparte una conexión y el segundo `BEGIN` falla), y una actualización condicional es atómica en SQLite y en PostgreSQL.
+- Revisión — `GET /stops?q=` normaliza el texto como la búsqueda global (minúsculas y sin tildes); los filtros `status` de `/admin/drivers` y `/admin/shifts` son enumeraciones (400 con un valor ajeno); las solicitudes de cada entrada del historial salen de la más antigua a la más reciente.
 
 ## Dudas abiertas
 
@@ -359,4 +375,6 @@ Decisiones que no están en los documentos (opción conservadora; se pueden ajus
 - El push en Android no funciona en Expo Go desde el SDK 53: hace falta un development build con credenciales FCM (C02). El backend se probó con un proveedor simulado; la entrega real a un dispositivo queda por verificar desde la app. Si no se logra, los avisos siguen llegando por la bandeja y por Socket.IO.
 - La carpeta `Docs/` (decisiones, diagramas y ERS) sigue sin versionar en git; el README la enlaza con rutas relativas.
 - `sqlite3` 6.0.0 marcó su repositorio como sin mantenimiento. Sequelize 6 solo acepta esa librería para SQLite, así que no hay reemplazo sin cambiar de ORM. En producción se usa PostgreSQL; el riesgo queda en desarrollo y pruebas.
+- `GET /me/history` pagina por filas unidas: con `subQuery: false` el `LIMIT` cuenta vinculaciones por solicitudes, así que con `pageSize=2` y vinculaciones de 2 solicitudes cada página trae 1 entrada y el `total` no cuadra con las páginas. Hallado al verificar PostgreSQL; sin corregir.
+- Las transacciones simultáneas en SQLite: con la base en memoria (pruebas) el segundo `BEGIN` falla; con archivo cada transacción abre su propia conexión y podría dar `SQLITE_BUSY`, algo que no se midió. Lo usan el lote de GPS y el cierre de viajes; en PostgreSQL no ocurre.
 - Las propuestas de esta fase que el CEO no revisó (rangos de `operation_settings`, definición de `completionRate`, recorrido como ruta en las incidencias) quedan listadas arriba para que el equipo las confirme.
