@@ -2,7 +2,7 @@
 
 API REST y tiempo real de VoyBus (app móvil de transporte público — curso Desarrollo de Soluciones Móviles, UCN, 2026-20).
 
-Stack: Node.js LTS (≥ 20) · Express 4 · Sequelize 6 · SQLite en desarrollo (PostgreSQL en producción cambiando solo la configuración) · Socket.IO · zod · helmet · winston · Luxon · Vitest + Supertest · ESLint + Prettier.
+Stack: Node.js LTS (≥ 20.17) · Express 4 · Sequelize 6 · SQLite en desarrollo (PostgreSQL en producción cambiando solo la configuración) · Socket.IO · zod · helmet · winston · Luxon · Vitest + Supertest · ESLint + Prettier.
 
 ## Instalación y ejecución
 
