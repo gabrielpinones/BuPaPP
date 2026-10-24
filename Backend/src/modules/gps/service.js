@@ -22,6 +22,7 @@ import { segmentToPointM } from '../../shared/geo.js';
 import { publishToTripRoom, publishVehiclePosition } from '../../realtime/index.js';
 import { detectPasses } from './detection.js';
 import { advanceStopRequests } from '../via/service.js';
+import { notifyStopNext } from '../ntf/events.js';
 
 // GPS del conductor en viaje (C79, C03, C51). El lote solo se acepta con un
 // viaje en curso asignado a ese conductor; se descartan las lecturas con
@@ -257,6 +258,8 @@ export async function submitLocations({ user, tripId, locations }) {
   for (const event of requestEvents) {
     publishToTripRoom(trip.id, 'request:status', event);
   }
+  // C81: la solicitud que pasa a PRÓXIMA genera el aviso STOP_NEXT.
+  await notifyStopNext(requestEvents);
 
   return {
     received: locations.length,

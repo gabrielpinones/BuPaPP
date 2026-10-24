@@ -5,6 +5,7 @@ import { AppError, ConflictError, NotFoundError } from '../../shared/errors.js';
 import { parsePagination, toPagedList } from '../../shared/pagination.js';
 import { closeTripContext } from '../via/service.js';
 import { notifyUsers } from '../ntf/service.js';
+import { notifyTripEnded } from '../ntf/events.js';
 import { serializeShift, serializeTripBrief } from '../veh/service.js';
 import { publishRequestEvents } from './shared.service.js';
 
@@ -381,8 +382,8 @@ export async function updateTrip(tripId, body, _adminUser) {
 }
 
 // C55: solo el admin cancela viajes. El en curso cierra su contexto VIA con
-// TRIP_CANCELLED y avisa a la sala; el aviso push a pasajeros llega en la
-// Fase 8.
+// TRIP_CANCELLED, avisa a la sala y deja un aviso TRIP_CANCELLED a cada
+// pasajero con solicitud.
 export async function cancelTrip(tripId, _adminUser) {
   const trip = await Trip.findByPk(tripId, {
     include: [{ model: Shift, required: true, include: [{ model: Vehicle, required: true }] }],
@@ -408,6 +409,8 @@ export async function cancelTrip(tripId, _adminUser) {
     }
   });
   publishRequestEvents(events);
+  // C55: los pasajeros con solicitud reciben el aviso de cancelación.
+  await notifyTripEnded(events, { kind: 'TRIP_CANCELLED' });
   await notifyDriverChange(trip.Shift, `viaje ${trip.sequence} cancelado por el administrador`);
   return serializeTripBrief(await Trip.findByPk(trip.id));
 }

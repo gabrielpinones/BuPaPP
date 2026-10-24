@@ -15,6 +15,7 @@ import { sequelize } from '../../db/connection.js';
 import { AppError } from '../../shared/errors.js';
 import { haversineM } from '../../shared/geo.js';
 import { publishToTripRoom } from '../../realtime/index.js';
+import { notifyStopNext } from '../ntf/events.js';
 
 // Cierra el contexto VIA de un viaje que termina o se cancela (ciclos de
 // vida): las vinculaciones activas quedan con endReason TRIP_FINISHED o
@@ -332,6 +333,18 @@ export async function createStopRequest({ auth, linkageId, stopId, idempotencyKe
     status: created.status,
     stop: { id: stopId, code: created.Stop.code, name: created.Stop.name },
   });
+  // C52 + C81: si nació PRÓXIMA, el destino ya es el siguiente y se avisa.
+  if (created.status === 'NEXT') {
+    await notifyStopNext([
+      {
+        tripId: linkage.tripId,
+        requestId: created.id,
+        linkageId: linkage.id,
+        status: 'NEXT',
+        stop: { code: created.Stop.code, name: created.Stop.name },
+      },
+    ]);
+  }
   return { request: serializeRequest(created), duplicated: false };
 }
 

@@ -27,6 +27,7 @@ import { parsePagination, toPagedList } from '../../shared/pagination.js';
 import { publishToTripRoom } from '../../realtime/index.js';
 import { closeTripContext } from '../via/service.js';
 import { notifyAdmins } from '../ntf/service.js';
+import { notifyTripEnded } from '../ntf/events.js';
 
 // Conductor: turnos, viajes, estado del vehículo e incidencias (VEH-01,
 // VEH-03, C53 a C64). Las máquinas de estado son las de la sección «Ciclos
@@ -332,6 +333,11 @@ export async function setVehicleStatus(driverId, shiftId, { status, reason }) {
     for (const event of closedEvents) {
       publishToTripRoom(finishedTripId, 'request:status', { tripId: finishedTripId, ...event });
     }
+    // C60: los pasajeros con solicitud saben que el viaje terminó antes.
+    await notifyTripEnded(
+      closedEvents.map((event) => ({ tripId: finishedTripId, ...event })),
+      { kind: 'TRIP_ENDED_EARLY' },
+    );
   }
   if (status === 'OUT_OF_SERVICE') {
     await notifyAdmins({
@@ -451,8 +457,8 @@ export async function startTrip(driverId, tripId) {
 
 // Finalizar un viaje (C55). Si el último paradero está superado es
 // TERMINAL_REACHED; si no, se exige motivo y queda EARLY_FINISH. Cierra
-// vínculos y solicitudes abiertas con TRIP_FINISHED (ciclos de vida); el
-// aviso a pasajeros con solicitud llega en la Fase 8.
+// vínculos y solicitudes abiertas con TRIP_FINISHED (ciclos de vida); si fue
+// un término anticipado, los pasajeros con solicitud reciben TRIP_ENDED_EARLY.
 export async function finishTrip(driverId, tripId, { reasonNote }) {
   const trip = await ownedTrip(driverId, tripId);
   if (trip.status !== 'IN_PROGRESS') {
@@ -496,6 +502,13 @@ export async function finishTrip(driverId, tripId, { reasonNote }) {
   });
   for (const event of closedEvents) {
     publishToTripRoom(trip.id, 'request:status', { tripId: trip.id, ...event });
+  }
+  // C55: solo el término anticipado avisa; llegar al terminal no.
+  if (endReason === 'EARLY_FINISH') {
+    await notifyTripEnded(
+      closedEvents.map((event) => ({ tripId: trip.id, ...event })),
+      { kind: 'TRIP_ENDED_EARLY' },
+    );
   }
   return serializeTripBrief(await Trip.findByPk(trip.id));
 }
