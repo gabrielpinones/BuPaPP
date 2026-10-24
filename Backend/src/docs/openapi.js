@@ -194,7 +194,10 @@ export const openapiDocument = {
           },
         },
         responses: {
-          200: { description: 'Resultado genérico (no revela si la cuenta existe)' },
+          200: {
+            description:
+              'Mensaje genérico, idéntico exista o no la cuenta y esté o no verificada (sin campo sent)',
+          },
           429: { description: 'Demasiado pronto para reenviar (RESEND_TOO_SOON)' },
           503: { description: 'Reenvío por SMS en producción, sin proveedor (SMS_NOT_CONFIGURED)' },
         },
@@ -248,7 +251,10 @@ export const openapiDocument = {
             },
           },
           401: { $ref: '#/components/responses/Unauthorized' },
-          403: { description: 'Cuenta sin verificar o deshabilitada' },
+          403: {
+            description:
+              'Cuenta sin verificar o deshabilitada (ACCOUNT_DISABLED). Solo se dice con la contraseña correcta: con una incorrecta la respuesta es el 401 genérico',
+          },
           429: { description: 'Cuenta bloqueada temporalmente (ACCOUNT_LOCKED)' },
         },
       },

@@ -79,11 +79,9 @@ authRouter.post(
   validate({ body: schemas.resendCode }),
   async (req, res, next) => {
     try {
-      const result = await authService.resendCode(req.validated.body);
-      res.json({
-        sent: result.sent,
-        message: 'Si la cuenta existe y no está verificada, enviamos un código nuevo',
-      });
+      // Se ignora el resultado: un `sent` en la respuesta diría si la cuenta existe y está sin verificar.
+      await authService.resendCode(req.validated.body);
+      res.json({ message: 'Si la cuenta existe y no está verificada, enviamos un código nuevo' });
     } catch (err) {
       next(err);
     }

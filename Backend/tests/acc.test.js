@@ -1,5 +1,6 @@
 import { beforeAll, afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
+import bcrypt from 'bcrypt';
 import sharp from 'sharp';
 import { createHash } from 'node:crypto';
 
@@ -65,7 +66,8 @@ import {
   StopRequest,
 } from '../src/db/models/index.js';
 import { createDriverActivation } from '../src/modules/acc/auth.service.js';
-import { assertSmsAvailable } from '../src/shared/sms.js';
+import { assertSmsAvailable, sendSmsCode } from '../src/shared/sms.js';
+import { sendPasswordResetEmail, sendVerificationCodeEmail } from '../src/shared/mailer.js';
 import { AppError } from '../src/shared/errors.js';
 
 const app = createApp();
@@ -396,6 +398,144 @@ describe('acceso con Google (C11)', () => {
     } finally {
       await user.update({ status: 'ACTIVE' });
     }
+  });
+});
+
+describe('flujos que no delatan si la cuenta existe', () => {
+  const WRONG = 'Otra#Clave99';
+  const NOBODY = 'nadie.existe@correo.cl';
+
+  it('el ingreso compara una contraseña igual con cuenta inexistente, sin contraseña o con la contraseña mala', async () => {
+    await registerVerified('conocida@correo.cl');
+    const compare = vi.spyOn(bcrypt, 'compare');
+    try {
+      const messages = [];
+      // google.user@gmail.com es una cuenta de Google: no tiene contraseña.
+      for (const identifier of [NOBODY, 'google.user@gmail.com', 'conocida@correo.cl']) {
+        compare.mockClear();
+        const response = await login(identifier, WRONG);
+        expect(response.status, identifier).toBe(401);
+        expect(compare, identifier).toHaveBeenCalledTimes(1);
+        messages.push(response.body.error.message);
+      }
+      expect(new Set(messages).size).toBe(1);
+    } finally {
+      compare.mockRestore();
+    }
+  });
+
+  it('una cuenta deshabilitada solo lo dice a quien acierta la contraseña', async () => {
+    await registerVerified('baja@correo.cl');
+    const user = await User.findOne({ where: { email: 'baja@correo.cl' } });
+    await user.update({ status: 'DISABLED' });
+
+    const wrong = await login('baja@correo.cl', WRONG);
+    const nobody = await login(NOBODY, WRONG);
+    expect(wrong.status).toBe(401);
+    expect(wrong.body.error).toEqual(nobody.body.error);
+
+    const right = await login('baja@correo.cl');
+    expect(right.status).toBe(403);
+    expect(right.body.error.code).toBe('ACCOUNT_DISABLED');
+    // Acertar devolvió su cupo: queda solo el intento fallido.
+    expect((await User.findByPk(user.id)).failedLoginAttempts).toBe(1);
+  });
+
+  it('reenviar el código responde igual exista, esté verificada o no la cuenta', async () => {
+    await registerVerified('verificada@correo.cl');
+    await agent()
+      .post('/api/v1/auth/register')
+      .send({
+        name: 'Pendiente',
+        email: 'pendiente@correo.cl',
+        password: PASSWORD,
+        confirmPassword: PASSWORD,
+        termsAccepted: true,
+      })
+      .expect(201);
+    const pending = await User.findOne({ where: { email: 'pendiente@correo.cl' } });
+    await sequelize.query('UPDATE verification_tokens SET created_at = ? WHERE user_id = ?', {
+      replacements: [new Date(Date.now() - 2 * 60 * 1000), pending.id],
+    });
+
+    const bodies = [];
+    for (const email of [NOBODY, 'verificada@correo.cl', 'pendiente@correo.cl']) {
+      const response = await agent().post('/api/v1/auth/resend-code').send({ email });
+      expect(response.status, email).toBe(200);
+      bodies.push(response.body);
+    }
+    expect(bodies[0]).toEqual(bodies[1]);
+    expect(bodies[0]).toEqual(bodies[2]);
+    expect(bodies[0]).not.toHaveProperty('sent');
+  });
+
+  describe('la respuesta no espera el envío, que es lo más lento y solo ocurre si la cuenta existe', () => {
+    // El envío queda pendiente hasta que la prueba lo libera; si la ruta lo esperara,
+    // la respuesta no llegaría y gana el temporizador.
+    const hang = (mockedSender) => {
+      let release;
+      mockedSender.mockImplementationOnce(
+        () => new Promise((resolve) => (release = () => resolve(true))),
+      );
+      return () => release();
+    };
+    const answeredBeforeSending = async (call) => {
+      const timeout = new Promise((resolve) => setTimeout(() => resolve('colgada'), 2000));
+      const outcome = await Promise.race([call, timeout]);
+      return outcome !== 'colgada' && outcome.status === 200;
+    };
+
+    it('recuperación de contraseña por correo', async () => {
+      await registerVerified('olvidadiza@correo.cl');
+      const release = hang(sendPasswordResetEmail);
+      const call = agent()
+        .post('/api/v1/auth/password/forgot')
+        .send({ email: 'olvidadiza@correo.cl' });
+      expect(await answeredBeforeSending(call)).toBe(true);
+      release();
+    });
+
+    it('reenvío del código de verificación', async () => {
+      await agent()
+        .post('/api/v1/auth/register')
+        .send({
+          name: 'Reenvío rápido',
+          email: 'rapida@correo.cl',
+          password: PASSWORD,
+          confirmPassword: PASSWORD,
+          termsAccepted: true,
+        })
+        .expect(201);
+      const user = await User.findOne({ where: { email: 'rapida@correo.cl' } });
+      await sequelize.query('UPDATE verification_tokens SET created_at = ? WHERE user_id = ?', {
+        replacements: [new Date(Date.now() - 2 * 60 * 1000), user.id],
+      });
+      const release = hang(sendVerificationCodeEmail);
+      const call = agent().post('/api/v1/auth/resend-code').send({ email: 'rapida@correo.cl' });
+      expect(await answeredBeforeSending(call)).toBe(true);
+      release();
+    });
+
+    it('recuperación por SMS', async () => {
+      await agent()
+        .post('/api/v1/auth/register/phone')
+        .send({
+          name: 'SMS rápido',
+          phone: '+56933334444',
+          password: PASSWORD,
+          confirmPassword: PASSWORD,
+          termsAccepted: true,
+        })
+        .expect(201);
+      await agent()
+        .post('/api/v1/auth/verify')
+        .send({ phone: '+56933334444', code: sentSms.at(-1).code })
+        .expect(200);
+      const release = hang(sendSmsCode);
+      const call = agent().post('/api/v1/auth/recovery/phone').send({ phone: '+56933334444' });
+      expect(await answeredBeforeSending(call)).toBe(true);
+      release();
+    });
   });
 });
 

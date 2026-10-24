@@ -10,6 +10,7 @@ import {
   VERIFICATION_CODE,
 } from '../../config/constants.js';
 import { env } from '../../config/env.js';
+import { logger } from '../../config/logger.js';
 import { User, Session, Preference, VerificationToken } from '../../db/models/index.js';
 import { AppError, ConflictError, UnauthorizedError } from '../../shared/errors.js';
 import { signTwoFactorPendingToken, signUserToken, verifyToken } from '../../shared/jwt.js';
@@ -40,6 +41,19 @@ const safeEqual = (a, b) => {
 export const normalizeEmail = (value) => value.trim().toLowerCase();
 
 const GENERIC_CREDENTIALS_MESSAGE = 'Correo/teléfono o contraseña incorrectos';
+
+// Hash de una contraseña que nadie conoce, con el costo de las reales. El ingreso
+// lo compara cuando la cuenta no existe o no tiene contraseña (Google), para que
+// tarde lo mismo que con una cuenta normal y no delate cuáles existen. Se calcula
+// al cargar el módulo, en segundo plano.
+const DUMMY_PASSWORD_HASH = bcrypt.hash(randomBytes(16).toString('hex'), BCRYPT_ROUNDS);
+
+// Envía sin esperar la respuesta: en los flujos que no revelan si la cuenta existe,
+// esperar el envío haría más lenta justo la respuesta de las cuentas que existen.
+// El mailer ya no lanza errores; un proveedor de SMS futuro podría, y se registra.
+function sendInBackground(sending, what) {
+  sending.catch((err) => logger.error(`No se pudo enviar ${what}: ${err.message}`));
+}
 
 // ---------- tokens de verificación y recuperación ----------
 
@@ -281,14 +295,11 @@ export async function registerWithPhone({ name, phone, password }) {
   return { user };
 }
 
+const accountDisabledError = () =>
+  new AppError(403, 'ACCOUNT_DISABLED', 'La cuenta está deshabilitada; contacta al administrador');
+
 function assertAccountActive(user) {
-  if (user.status !== 'ACTIVE') {
-    throw new AppError(
-      403,
-      'ACCOUNT_DISABLED',
-      'La cuenta está deshabilitada; contacta al administrador',
-    );
-  }
+  if (user.status !== 'ACTIVE') throw accountDisabledError();
 }
 
 export async function registerOrLoginWithGoogle({ idToken, verifyGoogleIdToken }) {
@@ -369,8 +380,10 @@ export async function resendCode({ email, phone }) {
     channel,
     minutes: VERIFICATION_CODE.TTL_MINUTES,
   });
-  if (email) await sendVerificationCodeEmail({ to: normalizeEmail(email), code, purpose: type });
-  else await sendSmsCode({ to: phone, code, purpose: type });
+  const sending = email
+    ? sendVerificationCodeEmail({ to: normalizeEmail(email), code, purpose: type })
+    : sendSmsCode({ to: phone, code, purpose: type });
+  sendInBackground(sending, 'el código de verificación');
   return { sent: true };
 }
 
@@ -381,14 +394,23 @@ export async function login({ identifier, password }) {
   const user = await User.findOne({
     where: identifier.includes('@') ? { email: normalized } : { phone: normalized },
   });
-  if (!user) throw new UnauthorizedError(GENERIC_CREDENTIALS_MESSAGE);
+  if (!user) {
+    await bcrypt.compare(password, await DUMMY_PASSWORD_HASH);
+    throw new UnauthorizedError(GENERIC_CREDENTIALS_MESSAGE);
+  }
 
   assertNotLocked(user);
-  assertAccountActive(user);
   const attempt = await reserveAttempt(user.id);
-  if (!user.passwordHash || !(await bcrypt.compare(password, user.passwordHash))) {
+  const matches = await bcrypt.compare(password, user.passwordHash ?? (await DUMMY_PASSWORD_HASH));
+  if (!user.passwordHash || !matches) {
     await failAttempt(user.id, attempt);
     throw new UnauthorizedError(GENERIC_CREDENTIALS_MESSAGE);
+  }
+  // El estado de la cuenta solo se dice a quien acertó la contraseña: antes de eso
+  // serviría para averiguar qué correos pertenecen a cuentas deshabilitadas.
+  if (user.status !== 'ACTIVE') {
+    await releaseAttempt(user.id);
+    throw accountDisabledError();
   }
   if (!user.verifiedAt) {
     await releaseAttempt(user.id);
@@ -456,7 +478,10 @@ export async function requestPasswordReset({ email }) {
     expiresAt: new Date(Date.now() + PASSWORD_RESET_LINK_MINUTES * 60 * 1000),
   });
   const url = `${env.PUBLIC_BASE_URL}/api/v1/auth/password/reset?token=${rawToken}`;
-  await sendPasswordResetEmail({ to: normalizeEmail(email), url });
+  sendInBackground(
+    sendPasswordResetEmail({ to: normalizeEmail(email), url }),
+    'el correo de recuperación',
+  );
   return { sent: true };
 }
 
@@ -489,7 +514,10 @@ export async function requestPhoneRecovery({ phone }) {
     channel: 'SMS',
     minutes: RECOVERY_SMS_CODE.TTL_MINUTES,
   });
-  await sendSmsCode({ to: phone, code, purpose: 'PASSWORD_RESET' });
+  sendInBackground(
+    sendSmsCode({ to: phone, code, purpose: 'PASSWORD_RESET' }),
+    'el SMS de recuperación',
+  );
   return { sent: true };
 }
 
