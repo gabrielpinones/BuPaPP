@@ -47,6 +47,16 @@ accountsRouter.patch(
   },
 );
 
+accountsRouter.post('/drivers/:id/resend-activation', async (req, res, next) => {
+  try {
+    res.json(
+      await service.resendDriverActivation(Number.parseInt(req.params.id, 10), req.auth.user),
+    );
+  } catch (err) {
+    next(err);
+  }
+});
+
 accountsRouter.post('/users/:id/disable', async (req, res, next) => {
   try {
     res.json(

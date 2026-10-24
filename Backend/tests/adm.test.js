@@ -282,6 +282,76 @@ describe('conductores y cuentas (ADM-02; C07, C13, C26, C71, C72)', () => {
     expect(Math.abs(lifetimeMs - 72 * 60 * MIN)).toBeLessThan(1000);
   });
 
+  it('reenvía el enlace de activación e invalida el anterior (C07)', async () => {
+    const user = await User.findOne({ where: { email: 'nueva.conductora@voybus.cl' } });
+    const before = sentEmails.filter(
+      (entry) => entry.kind === 'activation' && entry.to === 'nueva.conductora@voybus.cl',
+    );
+    expect(before).toHaveLength(1);
+
+    const response = await post(`/api/v1/admin/drivers/${user.id}/resend-activation`, admin);
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ driverId: user.id, activationSent: true });
+    expect(JSON.stringify(response.body)).not.toContain('token=');
+
+    const after = sentEmails.filter(
+      (entry) => entry.kind === 'activation' && entry.to === 'nueva.conductora@voybus.cl',
+    );
+    expect(after).toHaveLength(2);
+    expect(after[1].url).not.toBe(after[0].url);
+    const tokens = await VerificationToken.findAll({
+      where: { userId: user.id, type: 'ACCOUNT_ACTIVATION' },
+      order: [['id', 'ASC']],
+    });
+    expect(tokens).toHaveLength(2);
+    expect(tokens[0].usedAt).toBeTruthy(); // el enlace anterior ya no sirve
+    expect(tokens[1].usedAt).toBeNull();
+    const lifetimeMs = tokens[1].expiresAt.getTime() - tokens[1].createdAt.getTime();
+    expect(Math.abs(lifetimeMs - 72 * 60 * MIN)).toBeLessThan(1000);
+
+    // El enlace anterior ya no activa la cuenta.
+    const oldToken = new URL(after[0].url).searchParams.get('token');
+    const stale = await agent()
+      .post('/api/v1/auth/activate')
+      .send({ token: oldToken, password: 'Vieja#Clave123', confirmPassword: 'Vieja#Clave123' });
+    expect(stale.status).toBe(401);
+
+    // El enlace nuevo activa la cuenta y el reenvío deja de aplicar.
+    const rawToken = new URL(after[1].url).searchParams.get('token');
+    const activated = await agent()
+      .post('/api/v1/auth/activate')
+      .send({ token: rawToken, password: 'Nueva#Clave123', confirmPassword: 'Nueva#Clave123' });
+    expect(activated.status).toBe(200);
+    const again = await post(`/api/v1/admin/drivers/${user.id}/resend-activation`, admin);
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe('ALREADY_ACTIVATED');
+  });
+
+  it('no reenvía la activación a una cuenta inexistente o deshabilitada (C07)', async () => {
+    const missing = await post('/api/v1/admin/drivers/999999/resend-activation', admin);
+    expect(missing.status).toBe(404);
+
+    const pending = await post('/api/v1/admin/drivers', admin, {
+      name: 'Pendiente Deshabilitado',
+      email: 'pendiente@voybus.cl',
+      rut: '19012345-6',
+    });
+    expect(pending.status).toBe(201);
+    await User.update({ status: 'DISABLED' }, { where: { id: pending.body.driverId } });
+    const disabled = await post(
+      `/api/v1/admin/drivers/${pending.body.driverId}/resend-activation`,
+      admin,
+    );
+    expect(disabled.status).toBe(409);
+    expect(disabled.body.error.code).toBe('USER_DISABLED');
+
+    const notAdmin = await post(
+      `/api/v1/admin/drivers/${pending.body.driverId}/resend-activation`,
+      tokens.carolina,
+    );
+    expect(notAdmin.status).toBe(403);
+  });
+
   it('rechaza correo y RUT duplicados (C72)', async () => {
     const byEmail = await post('/api/v1/admin/drivers', admin, {
       name: 'Otra Conductora',

@@ -1,7 +1,7 @@
 import { Driver, Shift, Trip, User } from '../../db/models/index.js';
 import { sequelize } from '../../db/connection.js';
 import { logger } from '../../config/logger.js';
-import { ConflictError, NotFoundError } from '../../shared/errors.js';
+import { AppError, ConflictError, NotFoundError } from '../../shared/errors.js';
 import { parsePagination, toPagedList } from '../../shared/pagination.js';
 import { createDriverActivation, normalizeEmail, revokeAllSessions } from '../acc/auth.service.js';
 import {
@@ -99,6 +99,28 @@ export async function updateDriver(driverUserId, { name, rut, phone }) {
   if (phone !== undefined) driver.User.phone = phone;
   await driver.User.save();
   return serializeDriver(await Driver.findByPk(driverUserId, { include: [User] }));
+}
+
+// Reenvío del enlace de activación (C07): el de 72 h vence o se pierde y el
+// conductor aún no tiene contraseña, así que no puede ni iniciar sesión ni
+// recuperarla (exige cuenta verificada). El enlace nuevo invalida el anterior y
+// va solo por correo, como al crear la cuenta.
+export async function resendDriverActivation(driverUserId, adminUser) {
+  const driver = await Driver.findByPk(driverUserId, {
+    include: [{ model: User, required: true }],
+  });
+  if (!driver) throw new NotFoundError('El conductor no existe');
+  if (driver.User.status !== 'ACTIVE') {
+    throw new AppError(409, 'USER_DISABLED', 'La cuenta está deshabilitada; habilítala primero');
+  }
+  if (driver.User.passwordHash) {
+    throw new AppError(409, 'ALREADY_ACTIVATED', 'El conductor ya activó su cuenta');
+  }
+  await createDriverActivation({ user: driver.User });
+  logger.info(
+    `Enlace de activación reenviado al conductor ${driver.userId} por admin ${adminUser.id}`,
+  );
+  return { driverId: driver.userId, activationSent: true };
 }
 
 // Deshabilitar una cuenta (C26). Para conductores aplica C71: con un turno en
