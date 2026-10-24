@@ -15,6 +15,7 @@ import { driverGpsRouter, liveAdminRouter, liveRouter } from './modules/gps/inde
 import { viaRouter } from './modules/via/index.js';
 import { driverRouter as driverVehRouter } from './modules/veh/index.js';
 import { admRouter } from './modules/adm/index.js';
+import { ntfRouter } from './modules/ntf/index.js';
 
 export function createApp() {
   const app = express();
@@ -50,8 +51,7 @@ export function createApp() {
   // Fotos de perfil reprocesadas (C22) servidas como estáticas.
   app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')));
 
-  // Routers de los módulos (acc, red, gps, via, veh y adm; ntf se monta aquí
-  // en la siguiente fase).
+  // Routers de los módulos (acc, red, gps, via, veh, adm y ntf).
   app.use('/api/v1', accRouter());
   app.use('/api/v1', redRouter());
   app.use('/api/v1/admin', redAdminRouter());
@@ -61,6 +61,7 @@ export function createApp() {
   app.use('/api/v1/admin', liveAdminRouter);
   app.use('/api/v1', viaRouter);
   app.use('/api/v1/admin', admRouter());
+  app.use('/api/v1', ntfRouter);
 
   app.use(notFound);
   app.use(errorHandler);

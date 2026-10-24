@@ -11,6 +11,7 @@ import {
   ValidationError,
 } from '../../shared/errors.js';
 import { sendVerificationCodeEmail } from '../../shared/mailer.js';
+import { configurableTypes, LOCKED_TYPES } from '../ntf/preferences.js';
 import { toPublicUser } from './serializers.js';
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 
@@ -153,15 +154,38 @@ export async function getPreferences(user) {
     language: preference.language,
     theme: preference.theme,
     notificationsByType: preference.notificationsByType,
+    // C29: tipos que este rol puede activar o desactivar y los que no.
+    configurableTypes: configurableTypes(user.role),
+    lockedTypes: LOCKED_TYPES,
     updatedAt: preference.updatedAt,
   };
+}
+
+// C29: solo se aceptan tipos de aviso que el rol puede configurar; las
+// alertas de parada y los avisos de GPS y del vehículo no se desactivan.
+function assertConfigurableTypes(user, notificationsByType) {
+  const allowed = configurableTypes(user.role);
+  const details = Object.keys(notificationsByType)
+    .filter((type) => !allowed.includes(type))
+    .map((type) => ({
+      path: `notificationsByType.${type}`,
+      message: LOCKED_TYPES.includes(type)
+        ? 'Este aviso no se puede desactivar'
+        : 'Tipo de aviso desconocido para tu rol',
+    }));
+  if (details.length > 0) {
+    throw new ValidationError('Los avisos indicados no se pueden configurar', details);
+  }
 }
 
 export async function updatePreferences(user, { theme, notificationsByType }) {
   const preference = await Preference.findOne({ where: { userId: user.id } });
   if (!preference) throw new NotFoundError('No se encontraron las preferencias');
   if (theme !== undefined) preference.theme = theme;
-  if (notificationsByType !== undefined) preference.notificationsByType = notificationsByType;
+  if (notificationsByType !== undefined) {
+    assertConfigurableTypes(user, notificationsByType);
+    preference.notificationsByType = notificationsByType;
+  }
   await preference.save();
   return getPreferences(user);
 }
