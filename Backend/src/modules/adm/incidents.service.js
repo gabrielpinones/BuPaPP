@@ -133,9 +133,10 @@ export async function resolveIncident(incidentId, { adminNote }, adminUser) {
   return incidentSummary(incident);
 }
 
-// C61: escalamiento a los otros conductores del recorrido. Alcanza solo a
-// quienes tienen un viaje en curso en un recorrido de la misma línea (la
-// incidencia trae tripId o lineId según su origen; sin destinatarios, 409).
+// C61: escalamiento a los otros conductores del recorrido. «Recorrido» es la
+// ruta del viaje de la incidencia (un sentido de la línea): alcanza solo a
+// quienes tienen un viaje en curso en esa misma ruta. Sin viaje asociado no hay
+// recorrido de qué avisar (409).
 export async function notifyDrivers(incidentId, adminUser) {
   const incident = await loadIncident(incidentId);
   if (!incident.tripId) {
@@ -145,15 +146,9 @@ export async function notifyDrivers(incidentId, adminUser) {
       'Esta incidencia no tiene viaje asociado; no hay un recorrido del que avisar a conductores (C61)',
     );
   }
-  const trip = await Trip.findByPk(incident.tripId, {
-    include: [{ model: Route, required: true }],
-  });
-  const routeIds = await Route.findAll({
-    where: { lineId: trip.Route.lineId },
-    attributes: ['id'],
-  }).then((routes) => routes.map((route) => route.id));
+  const trip = await Trip.findByPk(incident.tripId);
   const activeTrips = await Trip.findAll({
-    where: { routeId: { [Op.in]: routeIds }, status: 'IN_PROGRESS' },
+    where: { routeId: trip.routeId, status: 'IN_PROGRESS' },
     include: [{ model: Shift, required: true, attributes: ['driverId'] }],
   });
   // No se avisa al conductor que reportó.
@@ -187,8 +182,9 @@ export async function notifyDrivers(incidentId, adminUser) {
   return incidentSummary(incident);
 }
 
-// C80: aviso a pasajeros. Destinatarios: vínculos activos a viajes en curso
-// de la línea (usuarios e invitados) y usuarios con la línea en favoritos.
+// C80: aviso a pasajeros. Destinatarios: vínculos activos a viajes en curso del
+// recorrido de la incidencia (usuarios e invitados) y usuarios con la línea en
+// favoritos (los favoritos son por línea, C25).
 export async function notifyPassengers(incidentId, adminUser) {
   const incident = await loadIncident(incidentId);
   if (!incident.tripId) {
@@ -202,12 +198,8 @@ export async function notifyPassengers(incidentId, adminUser) {
     include: [{ model: Route, required: true }],
   });
   const lineId = trip.Route.lineId;
-  const routeIds = await Route.findAll({
-    where: { lineId },
-    attributes: ['id'],
-  }).then((routes) => routes.map((route) => route.id));
   const activeTrips = await Trip.findAll({
-    where: { routeId: { [Op.in]: routeIds }, status: 'IN_PROGRESS' },
+    where: { routeId: trip.routeId, status: 'IN_PROGRESS' },
     attributes: ['id'],
   });
   const linkages = await Linkage.findAll({

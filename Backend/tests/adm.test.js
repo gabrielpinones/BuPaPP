@@ -991,6 +991,7 @@ describe('red (ADM-01; C36, C40, C65–C69)', () => {
 
 describe('incidencias y paraderos sin registro (ADM-04, ADM-05; C61, C73, C80)', () => {
   let incident;
+  let inboundTrip; // viaje en curso en el sentido opuesto de la línea
 
   beforeAll(async () => {
     const response = await agent()
@@ -1001,6 +1002,40 @@ describe('incidencias y paraderos sin registro (ADM-04, ADM-05; C61, C73, C80)',
       .field('description', 'Calle cerrada por obras en el centro');
     expect(response.status).toBe(201);
     incident = response.body;
+
+    // Viaje en curso en el SENTIDO OPUESTO de la misma línea, con otro conductor
+    // y V10: el escalamiento es por recorrido, así que no debe alcanzarlo (C61).
+    const outbound = await Route.findByPk(seedTrip.routeId);
+    const inbound = await Route.findOne({
+      where: { lineId: outbound.lineId, direction: 'INBOUND' },
+    });
+    drivers.vuelta = await User.create({
+      role: 'DRIVER',
+      name: 'Conductor de Vuelta',
+      email: 'vuelta.conductor@voybus.cl',
+      authProvider: 'EMAIL',
+      passwordHash: await bcrypt.hash('Vue#Clave123', BCRYPT_ROUNDS),
+      verifiedAt: new Date(),
+      termsAcceptedAt: new Date(),
+    });
+    await Driver.create({ userId: drivers.vuelta.id, rut: '18901234-5' });
+    const inboundShift = await Shift.create({
+      driverId: drivers.vuelta.id,
+      vehicleId: vehicles[9].id,
+      createdBy: 1,
+      scheduledStart: new Date(Date.now() - 60 * MIN),
+      scheduledEnd: new Date(Date.now() + 6 * 60 * MIN),
+      actualStart: new Date(Date.now() - 55 * MIN),
+      status: 'IN_PROGRESS',
+    });
+    inboundTrip = await Trip.create({
+      shiftId: inboundShift.id,
+      routeId: inbound.id,
+      sequence: 1,
+      scheduledStart: new Date(Date.now() - 50 * MIN),
+      actualStart: new Date(Date.now() - 50 * MIN),
+      status: 'IN_PROGRESS',
+    });
   });
 
   it('lista incidencias con su línea y permite filtrar por estado', async () => {
@@ -1048,6 +1083,11 @@ describe('incidencias y paraderos sin registro (ADM-04, ADM-05; C61, C73, C80)',
       where: { userId: drivers.segundo.id, type: 'ROUTE_INCIDENT', relatedId: fresh.body.id },
     });
     expect(segundoNotice).toBeTruthy();
+    // El conductor del sentido opuesto no está en el mismo recorrido (C61).
+    const vueltaNotice = await Notification.findOne({
+      where: { userId: drivers.vuelta.id, type: 'ROUTE_INCIDENT', relatedId: fresh.body.id },
+    });
+    expect(vueltaNotice).toBeNull();
     const carolinaNotice = await Notification.findOne({
       where: { userId: drivers.carolina.id, type: 'ROUTE_INCIDENT', relatedId: fresh.body.id },
     });
@@ -1079,6 +1119,14 @@ describe('incidencias y paraderos sin registro (ADM-04, ADM-05; C61, C73, C80)',
       method: 'CODE',
     });
     expect(userLink.status).toBe(201);
+    // Un invitado vinculado al viaje del sentido opuesto queda fuera (C80).
+    const otherGuest = await newGuest();
+    const otherLink = await post('/api/v1/links', otherGuest, {
+      linkCode: vehicles[9].linkCode,
+      method: 'QR',
+    });
+    expect(otherLink.status).toBe(201);
+    expect(otherLink.body.linkage.tripId).toBe(inboundTrip.id);
 
     const fresh = await agent()
       .post('/api/v1/driver/incidents')
@@ -1101,6 +1149,11 @@ describe('incidencias y paraderos sin registro (ADM-04, ADM-05; C61, C73, C80)',
       where: { userId: drivers.carolina.id, type: 'ROUTE_INCIDENT', relatedId: fresh.body.id },
     });
     expect(linkedNotice).toBeTruthy(); // vinculado al segundo viaje en curso
+    const otherRecord = await Linkage.findByPk(otherLink.body.linkage.id);
+    const otherCount = await Notification.count({
+      where: { guestSessionId: otherRecord.guestSessionId, relatedId: fresh.body.id },
+    });
+    expect(otherCount).toBe(0);
     const guestRecord = await Linkage.findByPk(guestLink.body.linkage.id);
     const guestCount = await Notification.count({
       where: { guestSessionId: guestRecord.guestSessionId, relatedId: fresh.body.id },
