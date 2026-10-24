@@ -459,6 +459,10 @@ describe('estado del vehículo (C58, C59, C60)', () => {
     const change = await VehicleStatusChange.findOne({
       where: { shiftId: shiftA.id, toStatus: 'OPERATIONAL_WITH_OBSERVATIONS' },
     });
+    expect(change).toMatchObject({
+      fromStatus: 'OPERATIONAL',
+      toStatus: 'OPERATIONAL_WITH_OBSERVATIONS',
+    });
     expect(change.reason).toBe('Puerta trasera con ruido fuerte');
   });
 

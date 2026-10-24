@@ -213,6 +213,7 @@ export async function startShift(driverId, shiftId, { vehicleStatus, reason }) {
 
   const actualStart = now;
   const startDelayMin = delayMinutes(actualStart, shift.scheduledStart);
+  const fromStatus = vehicle.status;
   await sequelize.transaction(async (transaction) => {
     await shift.update({ status: 'IN_PROGRESS', actualStart, startDelayMin }, { transaction });
     await vehicle.update({ status: vehicleStatus }, { transaction });
@@ -221,7 +222,7 @@ export async function startShift(driverId, shiftId, { vehicleStatus, reason }) {
         vehicleId: vehicle.id,
         changedBy: driverId,
         shiftId: shift.id,
-        fromStatus: vehicle.status,
+        fromStatus,
         toStatus: vehicleStatus,
         reason: reason ?? null,
         changedAt: actualStart,
@@ -285,6 +286,7 @@ export async function setVehicleStatus(driverId, shiftId, { status, reason }) {
     throw new AppError(409, 'SHIFT_NOT_IN_PROGRESS', 'El turno no está en curso');
   }
   const vehicle = shift.Vehicle;
+  const fromStatus = vehicle.status;
   let closedEvents = [];
   let finishedTripId = null;
   const changedAt = new Date();
@@ -317,7 +319,7 @@ export async function setVehicleStatus(driverId, shiftId, { status, reason }) {
         vehicleId: vehicle.id,
         changedBy: driverId,
         shiftId: shift.id,
-        fromStatus: vehicle.status,
+        fromStatus,
         toStatus: status,
         reason,
         changedAt,
