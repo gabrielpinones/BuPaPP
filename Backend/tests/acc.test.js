@@ -1313,6 +1313,78 @@ describe('favoritos e historial (ACC-05, ACC-07, C25, C31, C32)', () => {
   });
 });
 
+describe('paginación del historial (ACC-07, C32)', () => {
+  let token;
+  let user;
+
+  beforeAll(async () => {
+    const trip = await Trip.findOne({ order: [['id', 'ASC']] });
+    const stops = await Stop.findAll({ order: [['id', 'ASC']], limit: 2 });
+    const { email } = await registerVerified('paginado@correo.cl');
+    user = await User.findOne({ where: { email } });
+    token = (await login(email)).body.token;
+    // Tres vinculaciones cerradas, de 2 solicitudes cada una, de la más nueva a la más antigua.
+    for (const minutesAgo of [1, 2, 3]) {
+      const linkedAt = new Date(Date.now() - minutesAgo * 60 * 1000);
+      const linkage = await Linkage.create({
+        tripId: trip.id,
+        userId: user.id,
+        method: 'QR',
+        linkedAt,
+        unlinkedAt: new Date(linkedAt.getTime() + 1000),
+        endReason: 'TRIP_FINISHED',
+      });
+      for (const [index, stop] of stops.entries()) {
+        await StopRequest.create({
+          linkageId: linkage.id,
+          stopId: stop.id,
+          status: 'CLOSED',
+          closeReason: 'STOP_PASSED',
+          requestedAt: new Date(linkedAt.getTime() + (index + 1) * 1000),
+          closedAt: new Date(linkedAt.getTime() + (index + 2) * 1000),
+        });
+      }
+    }
+  });
+
+  const page = async (number, pageSize = 2) =>
+    (
+      await agent()
+        .get(`/api/v1/me/history?page=${number}&pageSize=${pageSize}`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200)
+    ).body;
+
+  it('cada página trae pageSize entradas completas y el total cuadra con las páginas', async () => {
+    const first = await page(1);
+    const second = await page(2);
+    expect(first).toMatchObject({ total: 3, page: 1, pageSize: 2 });
+    expect(first.items).toHaveLength(2);
+    expect(second.items).toHaveLength(1);
+    for (const entry of [...first.items, ...second.items]) {
+      expect(entry.requests).toHaveLength(2);
+      const times = entry.requests.map((request) => new Date(request.requestedAt).getTime());
+      expect(times[0]).toBeLessThan(times[1]); // de la más antigua a la más reciente
+    }
+    // Sin repetidas ni faltantes, de la vinculación más nueva a la más antigua.
+    const linkedAt = [...first.items, ...second.items].map((entry) => entry.linkedAt);
+    expect(new Set(linkedAt).size).toBe(3);
+    expect([...linkedAt].sort().reverse()).toEqual(linkedAt);
+    expect((await page(3)).items).toHaveLength(0);
+  });
+
+  it('con pageSize=1 recorre las tres vinculaciones, una por página', async () => {
+    const ids = [];
+    for (const number of [1, 2, 3]) {
+      const body = await page(number, 1);
+      expect(body.items).toHaveLength(1);
+      expect(body.total).toBe(3);
+      ids.push(body.items[0].linkageId);
+    }
+    expect(new Set(ids).size).toBe(3);
+  });
+});
+
 describe('invitado (C06)', () => {
   it('crea una sesión de invitado con JWT de rol GUEST', async () => {
     const response = await agent().post('/api/v1/guest/sessions').expect(201);

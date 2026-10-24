@@ -14,7 +14,7 @@ function santiagoDayRange(from, to) {
   return { linkedAt: { [Op.between]: [start.toUTC().toJSDate(), end.toUTC().toJSDate()] } };
 }
 
-function serialize(linkage) {
+function serialize(linkage, requests) {
   const line = linkage.Trip?.Route?.Line ?? null;
   return {
     linkageId: linkage.id,
@@ -23,7 +23,7 @@ function serialize(linkage) {
     endReason: linkage.endReason,
     line: line ? { id: line.id, code: line.code, name: line.name, color: line.color } : null,
     direction: linkage.Trip?.Route?.direction ?? null,
-    requests: (linkage.StopRequests ?? []).map((request) => ({
+    requests: requests.map((request) => ({
       id: request.id,
       status: request.status,
       closeReason: request.closeReason,
@@ -52,6 +52,10 @@ export async function listHistory(user, query) {
     where['$Trip.Route.line_id$'] = query.lineId;
   }
 
+  // Primero se pagina por vinculación, con solo las uniones a un registro (viaje,
+  // recorrido y línea): unir las solicitudes en la misma consulta hacía que el
+  // LIMIT contara filas de vinculación por solicitud, y una página traía menos
+  // entradas que pageSize y el total no cuadraba con las páginas.
   const { rows, count } = await Linkage.findAndCountAll({
     where,
     include: [
@@ -60,20 +64,32 @@ export async function listHistory(user, query) {
         required: true,
         include: [{ model: Route, include: [{ model: Line }] }],
       },
-      { model: StopRequest, include: [{ model: Stop }] },
     ],
     order: [
       ['linkedAt', 'DESC'],
-      // Solicitudes de cada viaje de la más antigua a la más reciente: sin este
-      // orden SQLite las entrega por inserción, pero PostgreSQL no garantiza ninguno.
-      [{ model: StopRequest }, 'requestedAt', 'ASC'],
-      [{ model: StopRequest }, 'id', 'ASC'],
+      ['id', 'DESC'], // desempate: sin él, dos vinculaciones a la misma hora pueden cambiar de página
     ],
     limit: pageSize,
     offset: (page - 1) * pageSize,
     subQuery: false,
-    distinct: true,
   });
 
-  return { items: rows.map(serialize), total: count, page, pageSize };
+  // Después, las solicitudes de las vinculaciones de la página, de la más antigua
+  // a la más reciente (PostgreSQL no garantiza ningún orden si no se pide).
+  const requests = await StopRequest.findAll({
+    where: { linkageId: rows.map((linkage) => linkage.id) },
+    include: [{ model: Stop }],
+    order: [
+      ['requestedAt', 'ASC'],
+      ['id', 'ASC'],
+    ],
+  });
+  const byLinkage = Map.groupBy(requests, (request) => request.linkageId);
+
+  return {
+    items: rows.map((linkage) => serialize(linkage, byLinkage.get(linkage.id) ?? [])),
+    total: count,
+    page,
+    pageSize,
+  };
 }
