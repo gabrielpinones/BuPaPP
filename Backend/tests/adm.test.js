@@ -1379,6 +1379,67 @@ describe('métricas y configuración (ADM-06; C74, C78)', () => {
     expect(response.body.parameters.toleranceMinutes).toBe(5);
   });
 
+  it('compara el tiempo real con el estimado y cuenta los vehículos activos (C78)', async () => {
+    await Route.update({ estimatedDurationS: 1800 }, { where: { id: seedTrip.routeId } });
+    const base = new Date(Date.now() - 3 * 24 * 60 * MIN);
+    const shift = await Shift.create({
+      driverId: drivers.ana.id,
+      vehicleId: vehicles[3].id,
+      createdBy: 1,
+      scheduledStart: base,
+      scheduledEnd: new Date(base.getTime() + 120 * MIN),
+      actualStart: base,
+      actualEnd: new Date(base.getTime() + 60 * MIN),
+      status: 'FINISHED',
+    });
+    await Trip.create({
+      shiftId: shift.id,
+      routeId: seedTrip.routeId,
+      sequence: 1,
+      scheduledStart: base,
+      actualStart: base,
+      actualEnd: new Date(base.getTime() + 45 * MIN),
+      status: 'FINISHED',
+      endReason: 'TERMINAL_REACHED',
+      startDelayMin: 0,
+    });
+    const range = (from, to) =>
+      `from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`;
+
+    const measured = await get(
+      `/api/v1/admin/metrics?${range(new Date(base.getTime() - 60 * MIN), new Date(base.getTime() + 60 * MIN))}`,
+      admin,
+    );
+    expect(measured.status).toBe(200);
+    expect(measured.body.trips.durationVsEstimate).toEqual({
+      sampleSize: 1,
+      averageActualMin: 45,
+      averageEstimatedMin: 30,
+    });
+
+    const empty = await get(
+      `/api/v1/admin/metrics?${range(new Date(base.getTime() - 600 * MIN), new Date(base.getTime() - 500 * MIN))}`,
+      admin,
+    );
+    expect(empty.body.trips.planned).toBe(0); // el rango sí acota los viajes
+    expect(empty.body.shifts.finished).toBe(0);
+    expect(empty.body.trips.durationVsEstimate).toEqual({
+      sampleSize: 0,
+      averageActualMin: null,
+      averageEstimatedMin: null,
+    });
+
+    const all = await get('/api/v1/admin/metrics', admin);
+    const active = await Trip.findAll({
+      where: { status: 'IN_PROGRESS' },
+      include: [{ model: Shift, required: true }],
+    });
+    expect(all.body.trips.activeNow).toBe(active.length);
+    expect(all.body.trips.vehiclesActive).toBe(
+      new Set(active.map((trip) => trip.Shift.vehicleId)).size,
+    );
+  });
+
   it('filtra las métricas por línea y rechaza una línea inexistente', async () => {
     const route = await Route.findByPk(seedTrip.routeId);
     const response = await get(`/api/v1/admin/metrics?lineId=${route.lineId}`, admin);

@@ -17,11 +17,24 @@ import { logger } from '../../config/logger.js';
 // turnos, reported_at de incidencias y started_at de desvíos (supuesto
 // documentado en README); sin from/to no se acota.
 
+const MS_PER_MINUTE = 60000;
+const SECONDS_PER_MINUTE = 60;
+
+// Promedio con un decimal; null si no hay datos.
+function average(values) {
+  if (values.length === 0) return null;
+  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+  return Math.round(mean * 10) / 10;
+}
+
+// Rango por fecha de inicio programado. Las claves de Sequelize (Op.gte, Op.lte)
+// son símbolos: no se pueden contar con Object.keys.
 function rangeOf(query) {
-  const where = {};
-  if (query.from) where[Op.gte] = new Date(query.from);
-  if (query.to) where[Op.lte] = new Date(query.to);
-  return Object.keys(where).length > 0 ? where : null;
+  if (!query.from && !query.to) return null;
+  const range = {};
+  if (query.from) range[Op.gte] = new Date(query.from);
+  if (query.to) range[Op.lte] = new Date(query.to);
+  return range;
 }
 
 async function settingsOrFail() {
@@ -71,7 +84,7 @@ export async function metrics(query) {
     model: Route,
     required: !!query.lineId,
     where: query.lineId ? { lineId: query.lineId } : {},
-    attributes: ['id', 'lineId'],
+    attributes: ['id', 'lineId', 'estimatedDurationS'],
   };
   const trips = await Trip.findAll({ where: tripWhere, include: [routeInclude] });
 
@@ -83,6 +96,21 @@ export async function metrics(query) {
   const onTime = started.filter(
     (trip) => (trip.startDelayMin ?? 0) <= settings.toleranceMinutes,
   ).length;
+
+  // C78: tiempo real frente al estimado, solo con viajes finalizados que
+  // iniciaron y terminaron y cuyo recorrido tiene duración estimada (C35).
+  const measured = finished.filter(
+    (trip) => trip.actualStart && trip.actualEnd && trip.Route?.estimatedDurationS,
+  );
+  const durationVsEstimate = {
+    sampleSize: measured.length,
+    averageActualMin: average(
+      measured.map((trip) => (trip.actualEnd - trip.actualStart) / MS_PER_MINUTE),
+    ),
+    averageEstimatedMin: average(
+      measured.map((trip) => trip.Route.estimatedDurationS / SECONDS_PER_MINUTE),
+    ),
+  };
 
   const shiftWhere = range ? { scheduledStart: range } : {};
   const shifts = await Shift.findAll({ where: shiftWhere, attributes: ['status'] });
@@ -155,10 +183,12 @@ export async function metrics(query) {
     ],
   });
 
-  const activeTripsWhere = { status: 'IN_PROGRESS' };
-  const activeTrips = await Trip.count({
-    where: activeTripsWhere,
+  // Viajes en curso ahora y los vehículos distintos que los realizan.
+  const activeTrips = await Trip.findAll({
+    where: { status: 'IN_PROGRESS' },
+    attributes: ['id'],
     include: [
+      { model: Shift, required: true, attributes: ['vehicleId'] },
       {
         model: Route,
         required: !!query.lineId,
@@ -179,7 +209,9 @@ export async function metrics(query) {
       onTimeRate: started.length > 0 ? onTime / started.length : null,
       averageStartDelayMin:
         delays.length > 0 ? delays.reduce((a, b) => a + b, 0) / delays.length : null,
-      activeNow: activeTrips,
+      activeNow: activeTrips.length,
+      vehiclesActive: new Set(activeTrips.map((trip) => trip.Shift.vehicleId)).size,
+      durationVsEstimate,
     },
     shifts: {
       scheduled: shifts.filter((shift) => shift.status === 'SCHEDULED').length,
