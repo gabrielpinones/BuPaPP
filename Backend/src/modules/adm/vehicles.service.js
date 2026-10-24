@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { Op } from 'sequelize';
-import { Vehicle, VehicleStatusChange } from '../../db/models/index.js';
+import { User, Vehicle, VehicleStatusChange } from '../../db/models/index.js';
 import { sequelize } from '../../db/connection.js';
 import { logger } from '../../config/logger.js';
 import { AppError, ConflictError, NotFoundError } from '../../shared/errors.js';
@@ -169,4 +169,32 @@ export async function setVehicleStatus(vehicleId, { status, reason }, adminUser)
   });
   logger.info(`Vehículo ${vehicle.id} a ${status} por admin ${adminUser.id} (C59)`);
   return serializeVehicle(vehicle);
+}
+
+// Historial de estados del vehículo (ADM-02): cada cambio conserva su fecha,
+// responsable (conductor o admin) y motivo. Sirve también para consultar las
+// observaciones que registran los conductores (C58).
+export async function listStatusChanges(vehicleId, query) {
+  await loadVehicle(vehicleId);
+  const { page, pageSize, limit, offset } = parsePagination(query);
+  const { rows, count } = await VehicleStatusChange.findAndCountAll({
+    where: { vehicleId },
+    include: [{ model: User, required: true, attributes: ['id', 'name', 'role'] }],
+    order: [
+      ['changedAt', 'DESC'],
+      ['id', 'DESC'],
+    ],
+    limit,
+    offset,
+  });
+  const items = rows.map((change) => ({
+    id: change.id,
+    fromStatus: change.fromStatus,
+    toStatus: change.toStatus,
+    reason: change.reason,
+    changedAt: change.changedAt,
+    shiftId: change.shiftId,
+    changedBy: { id: change.User.id, name: change.User.name, role: change.User.role },
+  }));
+  return toPagedList(items, count, { page, pageSize });
 }

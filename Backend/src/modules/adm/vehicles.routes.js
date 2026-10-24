@@ -76,3 +76,17 @@ vehiclesRouter.post(
     }
   },
 );
+
+vehiclesRouter.get(
+  '/vehicles/:id/status-changes',
+  validate({ query: schemas.pageQuery }),
+  async (req, res, next) => {
+    try {
+      res.json(
+        await service.listStatusChanges(Number.parseInt(req.params.id, 10), req.validated.query),
+      );
+    } catch (err) {
+      next(err);
+    }
+  },
+);

@@ -549,6 +549,28 @@ describe('vehículos (ADM-02; C45, C59, C70, C71)', () => {
     expect(back.body.status).toBe('OPERATIONAL');
   });
 
+  it('lista el historial de estados con fecha, responsable y motivo (ADM-02)', async () => {
+    const me = await User.findOne({ where: { email: 'admin@voybus.cl' } });
+    const response = await get(
+      `/api/v1/admin/vehicles/${vehicles[8].id}/status-changes?pageSize=10`,
+      admin,
+    );
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ total: 2, page: 1, pageSize: 10 });
+    const [latest, previous] = response.body.items;
+    expect(latest).toMatchObject({ fromStatus: 'MAINTENANCE', toStatus: 'OPERATIONAL' });
+    expect(previous).toMatchObject({
+      fromStatus: 'OPERATIONAL',
+      toStatus: 'MAINTENANCE',
+      reason: 'Cambio de aceite programado',
+      changedBy: { id: me.id, role: 'ADMIN' },
+    });
+    expect(previous.changedAt).toBeTruthy();
+
+    const missing = await get('/api/v1/admin/vehicles/999999/status-changes', admin);
+    expect(missing.status).toBe(404);
+  });
+
   it('no devuelve a operativo un vehículo que ya es operativo (C59)', async () => {
     const response = await post(`/api/v1/admin/vehicles/${vehicles[9].id}/status`, admin, {
       status: 'OPERATIONAL',

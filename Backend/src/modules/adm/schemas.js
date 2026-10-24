@@ -32,6 +32,11 @@ export const schemas = {
 
   // Listados con filtros propios: zod descarta las claves que no declara, así
   // que cada filtro que el servicio lee debe estar aquí.
+  pageQuery: z.object({
+    page: z.coerce.number().int().min(1).optional(),
+    pageSize: z.coerce.number().int().min(1).optional(),
+  }),
+
   listIncidentsQuery: z.object({
     status: z.enum(INCIDENT_STATUS).optional(),
     severity: z.enum(SEVERITY).optional(),
