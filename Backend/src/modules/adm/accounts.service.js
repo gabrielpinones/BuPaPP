@@ -75,12 +75,12 @@ export async function createDriver({ name, email, rut, phone }, adminUser) {
     termsAcceptedAt: new Date(),
   });
   await Driver.create({ userId: user.id, rut });
-  const activation = await createDriverActivation({ user });
+  // El enlace de activación va solo por correo: el token no viaja en la respuesta.
+  await createDriverActivation({ user });
   logger.info(`Conductor creado por admin ${adminUser.id}: ${user.id} (${rut})`);
   return {
     ...serializeDriver(await Driver.findByPk(user.id, { include: [User] })),
     activationSent: true,
-    activationUrl: activation.url,
   };
 }
 

@@ -1,4 +1,4 @@
-import { beforeAll, afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import http from 'node:http';
 import { io as ioClient } from 'socket.io-client';
@@ -35,6 +35,28 @@ import bcrypt from 'bcrypt';
 // C26, C71, C72), vehículos (C45, C59, C70), turnos y viajes (C55, C75, C76),
 // red (C36, C40, C65–C69), incidencias y revisión (C61, C73, C80), métricas
 // y configuración (C74, C78) y detección de desvíos en el lote de GPS.
+
+// El correo se captura en memoria: el enlace de activación nunca viaja en la
+// respuesta HTTP, así que la prueba lo lee del correo enviado.
+const sentEmails = [];
+vi.mock('../src/shared/mailer.js', () => ({
+  sendVerificationCodeEmail: vi.fn(async (mail) => {
+    sentEmails.push({ kind: 'verification', ...mail });
+    return true;
+  }),
+  sendPasswordResetEmail: vi.fn(async (mail) => {
+    sentEmails.push({ kind: 'passwordReset', ...mail });
+    return true;
+  }),
+  sendDriverActivationEmail: vi.fn(async (mail) => {
+    sentEmails.push({ kind: 'activation', ...mail });
+    return true;
+  }),
+  sendMail: vi.fn(async (mail) => {
+    sentEmails.push({ kind: 'raw', ...mail });
+    return true;
+  }),
+}));
 
 const app = createApp();
 const agent = () => request(app);
@@ -240,7 +262,14 @@ describe('conductores y cuentas (ADM-02; C07, C13, C26, C71, C72)', () => {
       rut: '11222333-4',
       accountStatus: 'ACTIVE',
     });
-    expect(response.body.activationUrl).toContain('/activate');
+    expect(response.body.activationSent).toBe(true);
+    expect(response.body).not.toHaveProperty('activationUrl');
+    const mail = sentEmails.find(
+      (entry) => entry.kind === 'activation' && entry.to === 'nueva.conductora@voybus.cl',
+    );
+    expect(mail.url).toContain('/activate?token=');
+    const rawToken = new URL(mail.url).searchParams.get('token');
+    expect(JSON.stringify(response.body)).not.toContain(rawToken);
     const user = await User.findOne({ where: { email: 'nueva.conductora@voybus.cl' } });
     expect(user.role).toBe('DRIVER');
     expect(user.passwordHash).toBeNull();
