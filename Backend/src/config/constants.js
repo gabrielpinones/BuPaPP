@@ -52,6 +52,10 @@ export const DRIVER_GPS = { INTERVAL_SECONDS: 5, DISTANCE_M: 10 };
 
 export const GPS_ACCURACY_MAX_M = 50; // se descartan lecturas peores que esto (C03)
 export const GPS_BATCH_MAX = 100; // tope de posiciones por lote (supuesto, ver README)
+// Una lectura fechada más allá de la hora del servidor + esto se descarta (supuesto, ver
+// README): fijaría la última señal en el futuro, congelaría la posición y taparía el aviso
+// de pérdida de GPS (C85). Absorbe el desfase normal entre el reloj del teléfono y el servidor.
+export const GPS_CLOCK_SKEW_SECONDS = 60;
 
 export const HIDE_VEHICLE_AFTER_SECONDS = 600; // ocultar vehículo al pasajero/invitado (C43)
 

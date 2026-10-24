@@ -8,7 +8,18 @@ import { createMigrator, createSeeder } from '../src/db/migrator.js';
 import { createApp } from '../src/app.js';
 import { attachRealtime } from '../src/realtime/index.js';
 import { clearRateLimits } from '../src/shared/rateLimit.js';
-import { Driver, Line, RouteStop, Shift, Stop, Trip, TripStop } from '../src/db/models/index.js';
+import {
+  Driver,
+  Line,
+  Notification,
+  RouteStop,
+  Shift,
+  Stop,
+  Trip,
+  TripStop,
+} from '../src/db/models/index.js';
+import { GPS_CLOCK_SKEW_SECONDS } from '../src/config/constants.js';
+import { detectLostLocation } from '../src/modules/ntf/jobs.service.js';
 import { env } from '../src/config/env.js';
 
 // Suite de tiempo real y GPS (C79, C03, C51, C05, C44): lotes de posiciones
@@ -201,6 +212,91 @@ describe('lotes de GPS del conductor (C79, C54)', () => {
   });
 });
 
+describe('lecturas con hora futura (C54, C85)', () => {
+  const MINUTE_MS = 60 * 1000;
+  const DAY_MS = 24 * 60 * MINUTE_MS;
+  const inFuture = (ms) => new Date(Date.now() + ms).toISOString();
+  const freshTrip = (sequence, extra = {}) =>
+    Trip.create({
+      shiftId: driverTrip.shiftId,
+      routeId: driverTrip.routeId,
+      sequence,
+      scheduledStart: new Date(),
+      actualStart: new Date(),
+      status: 'IN_PROGRESS',
+      ...extra,
+    });
+  const finish = (trip) => trip.update({ status: 'FINISHED', actualEnd: new Date() });
+
+  it('descarta la lectura fechada más allá de la tolerancia del reloj y no mueve la última señal', async () => {
+    const fresh = await freshTrip(5);
+    const response = await postLocations(fresh.id, driverToken, [
+      { ...AWAY, accuracyM: 5, recordedAt: inFuture(DAY_MS) },
+    ]);
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      received: 1,
+      accepted: 0,
+      discardedAccuracy: 0,
+      discardedFuture: 1,
+      lastPosition: null,
+    });
+    expect((await Trip.findByPk(fresh.id)).lastLocationAt).toBeNull();
+    await finish(fresh);
+  });
+
+  it('acepta una hora algo adelantada dentro de la tolerancia y descarta solo la que se pasa', async () => {
+    const fresh = await freshTrip(6);
+    const inside = inFuture((GPS_CLOCK_SKEW_SECONDS / 2) * 1000);
+    const outside = inFuture(GPS_CLOCK_SKEW_SECONDS * 2 * 1000);
+    const response = await postLocations(fresh.id, driverToken, [
+      { ...AWAY, accuracyM: 5, recordedAt: outside },
+      { ...AWAY, accuracyM: 5, recordedAt: inside },
+    ]);
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ received: 2, accepted: 1, discardedFuture: 1 });
+    expect(response.body.lastPosition.at).toBe(inside);
+    await finish(fresh);
+  });
+
+  it('después de descartar una hora futura la posición sigue avanzando', async () => {
+    const fresh = await freshTrip(7);
+    await postLocations(fresh.id, driverToken, [
+      { ...AWAY, accuracyM: 5, recordedAt: inFuture(DAY_MS) },
+    ]);
+
+    const moved = { latitude: AWAY.latitude + 0.001, longitude: AWAY.longitude };
+    const next = await postLocations(fresh.id, driverToken, [
+      { ...moved, accuracyM: 5, recordedAt: new Date().toISOString() },
+    ]);
+    expect(next.body).toMatchObject({ accepted: 1, discardedFuture: 0 });
+    expect(next.body.lastPosition).toMatchObject({ latitude: moved.latitude });
+    expect((await Trip.findByPk(fresh.id)).lastLatitude).toBeCloseTo(moved.latitude, 5);
+    await finish(fresh);
+  });
+
+  it('no tapa el aviso de pérdida de GPS (C85)', async () => {
+    const lastSeen = new Date(Date.now() - 10 * MINUTE_MS);
+    const fresh = await freshTrip(8, {
+      actualStart: lastSeen,
+      lastLatitude: AWAY.latitude,
+      lastLongitude: AWAY.longitude,
+      lastLocationAt: lastSeen,
+    });
+    const response = await postLocations(fresh.id, driverToken, [
+      { ...AWAY, accuracyM: 5, recordedAt: inFuture(DAY_MS) },
+    ]);
+    expect(response.body.discardedFuture).toBe(1);
+
+    expect(await detectLostLocation(new Date())).toBeGreaterThan(0);
+    const lostNotices = await Notification.count({
+      where: { type: 'GPS_LOST', relatedType: 'trip', relatedId: fresh.id },
+    });
+    expect(lostNotices).toBe(1);
+    await finish(fresh);
+  });
+});
+
 describe('detección de paraderos (C03, C51)', () => {
   const coords = () =>
     driverStops.map((routeStop) => ({
@@ -259,7 +355,7 @@ describe('detección de paraderos (C03, C51)', () => {
       status: 'IN_PROGRESS',
     });
     const [s1, s2] = coords();
-    const base = Date.now();
+    const base = Date.now() - 60 * 1000;
     const response = await postLocations(fresh.id, driverToken, [
       { ...s1, accuracyM: 5, recordedAt: new Date(base).toISOString() },
       { ...s2, accuracyM: 5, recordedAt: new Date(base + 60 * 1000).toISOString() },

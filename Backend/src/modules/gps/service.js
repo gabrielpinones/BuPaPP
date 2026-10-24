@@ -14,6 +14,7 @@ import {
 import { sequelize } from '../../db/connection.js';
 import {
   GPS_ACCURACY_MAX_M,
+  GPS_CLOCK_SKEW_SECONDS,
   HIDE_VEHICLE_AFTER_SECONDS,
   ROUTE_DEVIATION,
 } from '../../config/constants.js';
@@ -147,7 +148,13 @@ export async function submitLocations({ user, tripId, locations }) {
   const readings = locations
     .map((location) => ({ ...location, recordedAt: new Date(location.recordedAt) }))
     .sort((a, b) => a.recordedAt - b.recordedAt);
-  const kept = readings.filter(
+  // Una hora futura (reloj del teléfono mal puesto, o falseada) fijaría la última
+  // señal del viaje por delante del reloj: la posición dejaría de avanzar hasta
+  // alcanzarla y la pérdida de señal no se detectaría. Se descarta como las
+  // lecturas imprecisas, y la respuesta lo cuenta para que la app avise de la hora.
+  const latestAllowed = Date.now() + GPS_CLOCK_SKEW_SECONDS * 1000;
+  const notFuture = readings.filter((reading) => reading.recordedAt.getTime() <= latestAllowed);
+  const kept = notFuture.filter(
     (reading) => !reading.accuracyM || reading.accuracyM <= GPS_ACCURACY_MAX_M,
   );
 
@@ -264,7 +271,8 @@ export async function submitLocations({ user, tripId, locations }) {
   return {
     received: locations.length,
     accepted: kept.length,
-    discardedAccuracy: locations.length - kept.length,
+    discardedAccuracy: notFuture.length - kept.length,
+    discardedFuture: readings.length - notFuture.length,
     lastPosition: advancedPosition,
     arrivedTerminal,
     passed,
