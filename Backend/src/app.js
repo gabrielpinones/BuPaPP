@@ -20,6 +20,7 @@ import { ntfRouter } from './modules/ntf/index.js';
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', env.TRUST_PROXY);
 
   // helmet en toda la API; en /api/docs se desactiva la CSP porque
   // Swagger UI usa scripts y estilos en línea.

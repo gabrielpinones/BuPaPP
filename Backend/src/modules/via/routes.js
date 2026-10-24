@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import { validate } from '../../middlewares/validate.js';
 import { requireAuth } from '../../middlewares/auth.js';
+import { LINK_RATE_LIMIT } from '../../config/constants.js';
 import { AppError } from '../../shared/errors.js';
+import { rateLimit } from '../../shared/rateLimit.js';
 import { schemas } from './schemas.js';
 import * as viaService from './service.js';
 
@@ -16,10 +18,19 @@ function authScope(req) {
     : { kind: 'user', userId: req.auth.user.id };
 }
 
+// Va después de autenticar y validar: solo cuentan los intentos bien formados
+// de quien tiene sesión, y los aciertos no gastan cupo.
+const linkAttemptLimiter = rateLimit({
+  keyPrefix: 'links',
+  maxRequests: LINK_RATE_LIMIT.MAX_FAILURES,
+  countFailuresOnly: true,
+});
+
 viaRouter.post(
   '/links',
   requireAuth,
   validate({ body: schemas.createLinkage }),
+  linkAttemptLimiter,
   async (req, res, next) => {
     try {
       const result = await viaService.createLinkage({

@@ -18,7 +18,8 @@ import {
   User,
   Vehicle,
 } from '../src/db/models/index.js';
-import { BCRYPT_ROUNDS } from '../src/config/constants.js';
+import { BCRYPT_ROUNDS, LINK_RATE_LIMIT } from '../src/config/constants.js';
+import { env } from '../src/config/env.js';
 
 // Suite del módulo VIA (VIA-01 a VIA-03, C45 a C52): vínculo por QR o
 // código con un viaje en curso (C46), desvinculación, solicitud de parada
@@ -543,5 +544,88 @@ describe('sala del viaje (VIA-03, C43)', () => {
 
     strangerSocket.close();
     driverSocket.close();
+  });
+});
+
+describe('límite de intentos fallidos del código de vínculo (C45)', () => {
+  const wrongCode = (index) => `VB-8${String(index).padStart(5, '0')}`;
+  const link = (token, linkCode, extraHeaders = {}, target = app) =>
+    request(target)
+      .post('/api/v1/links')
+      .set('Authorization', `Bearer ${token}`)
+      .set(extraHeaders)
+      .send({ linkCode, method: 'CODE' });
+
+  it('bloquea tras LINK_RATE_LIMIT.MAX_FAILURES códigos erróneos y los aciertos no gastan cupo', async () => {
+    const token = await newGuest();
+
+    // Un acierto antes de fallar: devuelve su cupo, así que no cuenta.
+    const linked = await link(token, 'VB-001');
+    expect(linked.status).toBe(201);
+    await post(`/api/v1/links/${linked.body.linkage.id}/unlink`, token, {});
+
+    for (let i = 0; i < LINK_RATE_LIMIT.MAX_FAILURES; i += 1) {
+      expect((await link(token, wrongCode(i))).status).toBe(404);
+    }
+    const blocked = await link(token, wrongCode(LINK_RATE_LIMIT.MAX_FAILURES));
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.error.code).toBe('RATE_LIMITED');
+
+    // Con el cupo agotado tampoco pasa el código correcto, ni con otra sesión de la misma IP.
+    expect((await link(token, 'VB-001')).status).toBe(429);
+    expect((await link(await newGuest(), 'VB-001')).status).toBe(429);
+  });
+
+  it('un código con formato inválido no gasta cupo (lo rechaza la validación)', async () => {
+    const token = await newGuest();
+    for (let i = 0; i < LINK_RATE_LIMIT.MAX_FAILURES + 5; i += 1) {
+      const response = await post('/api/v1/links', token, { linkCode: '', method: 'CODE' });
+      expect(response.status).toBe(400);
+    }
+    expect((await link(token, wrongCode(0))).status).toBe(404);
+  });
+
+  it('sin TRUST_PROXY, X-Forwarded-For no sirve para esquivar el límite', async () => {
+    const token = await newGuest();
+    for (let i = 0; i < LINK_RATE_LIMIT.MAX_FAILURES; i += 1) {
+      const response = await link(token, wrongCode(i), { 'X-Forwarded-For': `203.0.113.${i + 1}` });
+      expect(response.status).toBe(404);
+    }
+    const spoofed = await link(token, wrongCode(99), { 'X-Forwarded-For': '198.51.100.7' });
+    expect(spoofed.status).toBe(429);
+  });
+
+  it('con TRUST_PROXY=1 cada cliente detrás del proxy tiene su propio cupo', async () => {
+    const original = env.TRUST_PROXY;
+    env.TRUST_PROXY = 1;
+    try {
+      const proxied = createApp();
+      const token = await newGuest();
+      for (let i = 0; i < LINK_RATE_LIMIT.MAX_FAILURES; i += 1) {
+        const response = await link(
+          token,
+          wrongCode(i),
+          { 'X-Forwarded-For': '203.0.113.9' },
+          proxied,
+        );
+        expect(response.status).toBe(404);
+      }
+      const sameClient = await link(
+        token,
+        wrongCode(98),
+        { 'X-Forwarded-For': '203.0.113.9' },
+        proxied,
+      );
+      expect(sameClient.status).toBe(429);
+      const otherClient = await link(
+        token,
+        wrongCode(99),
+        { 'X-Forwarded-For': '203.0.113.10' },
+        proxied,
+      );
+      expect(otherClient.status).toBe(404);
+    } finally {
+      env.TRUST_PROXY = original;
+    }
   });
 });

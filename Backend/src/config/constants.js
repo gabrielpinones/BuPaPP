@@ -28,6 +28,11 @@ export const TWOFA_PENDING_MINUTES = 5; // vigencia del paso intermedio de 2FA (
 
 export const RATE_LIMIT = { WINDOW_MINUTES: 15, MAX_REQUESTS: 100 }; // límite por IP en /auth (propuesta equipo, convención de seguridad)
 
+// Intentos fallidos de POST /links por IP en la ventana de RATE_LIMIT. El código
+// de vínculo tiene 6 dígitos (C45): sin tope se recorre entero en minutos. Un
+// pasajero que se equivoca de vez en cuando queda muy por debajo (propuesta equipo).
+export const LINK_RATE_LIMIT = { MAX_FAILURES: 20 };
+
 // C09: 8 a 15 caracteres ASCII imprimibles sin espacio, con mayúscula, minúscula,
 // número y símbolo. Los 32 símbolos aceptados se listan en el README.
 export const PASSWORD = {

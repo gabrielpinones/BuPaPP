@@ -16,6 +16,10 @@ export const envSchema = z
     PORT: z.coerce.number().int().min(1).max(65535).default(3000),
     BODY_LIMIT: z.string().default('1mb'),
     CORS_ORIGIN: z.string().default('*'),
+    // Saltos de proxy inverso de confianza (nginx, un PaaS) delante de la API; 0 si
+    // se expone directo. Define de dónde sale la IP de cada solicitud (req.ip), que
+    // usan los límites por IP: sin esto, tras un proxy todos comparten la del proxy.
+    TRUST_PROXY: z.coerce.number().int().min(0).default(0),
     LOG_LEVEL: z.enum(['error', 'warn', 'info', 'http', 'debug']).default('info'),
 
     DB_DIALECT: z.enum(['sqlite', 'postgres']).default('sqlite'),
