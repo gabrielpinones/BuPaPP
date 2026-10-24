@@ -62,7 +62,13 @@ export async function listHistory(user, query) {
       },
       { model: StopRequest, include: [{ model: Stop }] },
     ],
-    order: [['linkedAt', 'DESC']],
+    order: [
+      ['linkedAt', 'DESC'],
+      // Solicitudes de cada viaje de la más antigua a la más reciente: sin este
+      // orden SQLite las entrega por inserción, pero PostgreSQL no garantiza ninguno.
+      [{ model: StopRequest }, 'requestedAt', 'ASC'],
+      [{ model: StopRequest }, 'id', 'ASC'],
+    ],
     limit: pageSize,
     offset: (page - 1) * pageSize,
     subQuery: false,

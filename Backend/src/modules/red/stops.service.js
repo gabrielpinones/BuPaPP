@@ -3,6 +3,7 @@ import { Line, Route, RouteStop, Stop } from '../../db/models/index.js';
 import { STOPS_NEAR_RADIUS_DEFAULT_M } from '../../config/constants.js';
 import { NotFoundError } from '../../shared/errors.js';
 import { haversineM } from '../../shared/geo.js';
+import { normalizeSearchText } from './search.service.js';
 
 // Paraderos (RED-02, C39, C40): se consultan sin sesión; los desactivados se
 // ocultan del mapa y de la búsqueda. Se filtran por área visible (bbox) o por
@@ -22,9 +23,10 @@ function serializeStop(stop, extra = {}) {
 export async function listStops({ bbox, near, radiusM, q }) {
   const where = { isActive: true };
   if (q) {
-    // Coincidencia parcial sin distinguir mayúsculas (search_text ya está
-    // normalizado: minúsculas y sin tildes, C38). Se escapan los comodines.
-    const term = `%${q.replace(/[%_]/g, '')}%`;
+    // Coincidencia parcial sobre search_text, que está normalizado (minúsculas y
+    // sin tildes, C38): el texto buscado se normaliza igual, porque LIKE solo
+    // ignora mayúsculas en SQLite. Se quitan los comodines.
+    const term = `%${normalizeSearchText(q).replace(/[%_]/g, '')}%`;
     where.searchText = { [Op.like]: term };
   }
   if (bbox) {

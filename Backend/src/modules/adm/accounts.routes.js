@@ -7,13 +7,17 @@ import * as service from './accounts.service.js';
 // Conductores y cuentas (ADM-02; C07, C13, C26, C71, C72).
 export const accountsRouter = Router();
 
-accountsRouter.get('/drivers', validate({ query: schemas.listQuery }), async (req, res, next) => {
-  try {
-    res.json(await service.listDrivers(req.validated.query));
-  } catch (err) {
-    next(err);
-  }
-});
+accountsRouter.get(
+  '/drivers',
+  validate({ query: schemas.listDriversQuery }),
+  async (req, res, next) => {
+    try {
+      res.json(await service.listDrivers(req.validated.query));
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 accountsRouter.get('/drivers/:id', async (req, res, next) => {
   try {

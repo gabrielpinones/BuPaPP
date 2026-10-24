@@ -1,6 +1,13 @@
 import { z } from 'zod';
 import { ROUTE_SCHEDULES_MAX, SETTINGS_LIMITS } from '../../config/constants.js';
-import { INCIDENT_STATUS, INCIDENT_TYPE, SEVERITY, VEHICLE_STATUS } from '../../db/enums.js';
+import {
+  ACCOUNT_STATUS,
+  INCIDENT_STATUS,
+  INCIDENT_TYPE,
+  SEVERITY,
+  SHIFT_STATUS,
+  VEHICLE_STATUS,
+} from '../../db/enums.js';
 
 // Validaciones del módulo ADM (C07, C13, C26, C36, C40, C45, C55, C59,
 // C65–C76). Los conflictos con efectos en cascada usan force=true.
@@ -26,9 +33,11 @@ const routeSchedules = z
   )
   .max(ROUTE_SCHEDULES_MAX);
 
+// Los filtros de estado son enumeraciones y no cadenas libres: en PostgreSQL un
+// valor ajeno revienta la consulta del enum con un 500 en vez de dar una lista vacía.
 export const schemas = {
-  listQuery: z.object({
-    status: z.string().optional(),
+  listDriversQuery: z.object({
+    status: z.enum(ACCOUNT_STATUS).optional(),
     page: z.coerce.number().int().min(1).optional(),
     pageSize: z.coerce.number().int().min(1).optional(),
   }),
@@ -56,7 +65,7 @@ export const schemas = {
   }),
 
   listShiftsQuery: z.object({
-    status: z.string().optional(),
+    status: z.enum(SHIFT_STATUS).optional(),
     driverId: z.coerce.number().int().positive().optional(),
     page: z.coerce.number().int().min(1).optional(),
     pageSize: z.coerce.number().int().min(1).optional(),

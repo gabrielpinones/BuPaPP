@@ -54,7 +54,9 @@ describe('seed del catálogo (convenciones, C44)', () => {
         (SELECT COUNT(*) FROM shifts) AS shifts,
         (SELECT COUNT(*) FROM trips WHERE status = 'IN_PROGRESS') AS trips_en_curso
     `);
-    expect(counts[0]).toMatchObject({
+    // PostgreSQL devuelve COUNT(*) como texto (bigint); SQLite, como número.
+    const numbers = Object.fromEntries(Object.entries(counts[0]).map(([k, v]) => [k, Number(v)]));
+    expect(numbers).toMatchObject({
       admins: 1,
       lines: 3,
       routes: 6,
@@ -169,6 +171,16 @@ describe('consulta de paraderos (RED-02, C39, C40)', () => {
     expect(response.body[0].distanceM).toBeLessThanOrEqual(600);
     const distances = response.body.map((stop) => stop.distanceM);
     expect(distances).toEqual([...distances].sort((a, b) => a - b));
+  });
+
+  it('filtra el listado por texto sin distinguir mayúsculas ni tildes (C38)', async () => {
+    // Plaza de Armas es P03; «Mall Plaza» también contiene «plaza», por eso se busca «armas».
+    for (const q of ['ARMAS', 'plaza de ARMAS', 'p03']) {
+      const response = await agent().get('/api/v1/stops').query({ q }).expect(200);
+      expect(response.body.map((stop) => stop.code)).toEqual(['P03']);
+    }
+    const accented = await agent().get('/api/v1/stops').query({ q: 'CATEDRÁL' }).expect(200);
+    expect(accented.body.map((stop) => stop.code)).toEqual(['P04']);
   });
 
   it('oculta los paraderos desactivados del listado y de la búsqueda (C40)', async () => {

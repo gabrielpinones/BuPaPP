@@ -80,7 +80,7 @@ incidentsRouter.post('/incidents/:id/notify-passengers', async (req, res, next) 
 
 incidentsRouter.get(
   '/trip-stops/unregistered',
-  validate({ query: schemas.listQuery }),
+  validate({ query: schemas.pageQuery }),
   async (req, res, next) => {
     try {
       res.json(await service.listUnregisteredTripStops(req.validated.query));

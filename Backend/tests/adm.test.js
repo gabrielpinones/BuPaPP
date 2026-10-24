@@ -367,6 +367,16 @@ describe('conductores y cuentas (ADM-02; C07, C13, C26, C71, C72)', () => {
     expect(byRut.status).toBe(409);
   });
 
+  it('rechaza un estado desconocido en los filtros con 400 (en PostgreSQL daba 500)', async () => {
+    for (const path of ['/api/v1/admin/drivers?status=NOPE', '/api/v1/admin/shifts?status=NOPE']) {
+      const response = await get(path, admin);
+      expect(response.status).toBe(400);
+      expect(response.body.error.code).toBe('VALIDATION_ERROR');
+    }
+    const valid = await get('/api/v1/admin/drivers?status=ACTIVE', admin);
+    expect(valid.status).toBe(200);
+  });
+
   it('lista conductores paginado y con su detalle', async () => {
     const list = await get('/api/v1/admin/drivers?page=1&pageSize=10', admin);
     expect(list.status).toBe(200);
