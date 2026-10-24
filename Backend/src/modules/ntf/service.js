@@ -51,3 +51,35 @@ export async function notifyAdmins({ type, message, payload, relatedType, relate
     dedupKey,
   });
 }
+
+// Aviso a sesiones de invitado (C80: pasajeros vinculados sin cuenta).
+// La dedup por (guest_session_id, dedup_key) evita repetir el mismo aviso.
+export async function notifyGuests({
+  guestSessionIds,
+  type,
+  message,
+  payload = {},
+  relatedType,
+  relatedId,
+  dedupKey,
+}) {
+  let created = 0;
+  for (const guestSessionId of new Set(guestSessionIds)) {
+    try {
+      await Notification.create({
+        guestSessionId,
+        type,
+        message,
+        payload,
+        relatedType,
+        relatedId,
+        dedupKey,
+      });
+      created += 1;
+    } catch (err) {
+      if (err.name === 'SequelizeUniqueConstraintError') continue;
+      throw err;
+    }
+  }
+  return created;
+}
