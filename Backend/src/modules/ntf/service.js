@@ -27,6 +27,11 @@ export function serializeNotification(notification) {
 
 // ---------- entrega ----------
 
+// Un aviso creado solo con guestSessionId deja userId en `undefined` (no en
+// null) hasta recargarlo: el dueño se decide por la presencia del valor.
+const isUserNotice = (notification) =>
+  notification.userId !== null && notification.userId !== undefined;
+
 // Entregas en curso: el push se envía sin bloquear la respuesta HTTP; las
 // pruebas esperan su término con flushDeliveries().
 const pending = new Set();
@@ -45,17 +50,16 @@ function schedule(task) {
 // ¿Este destinatario acepta el push? Los usuarios con preferencias por tipo
 // (C29); el invitado no las tiene en el servidor (C30).
 async function pushAllowed(notification) {
-  if (notification.userId === null) return true;
+  if (!isUserNotice(notification)) return true;
   if (LOCKED_TYPES.includes(notification.type)) return true;
   const preference = await Preference.findOne({ where: { userId: notification.userId } });
   return allowsPush(notification.type, preference?.notificationsByType ?? {});
 }
 
 async function deliverPush(notification) {
-  const owner =
-    notification.userId !== null
-      ? { userId: notification.userId }
-      : { guestSessionId: notification.guestSessionId };
+  const owner = isUserNotice(notification)
+    ? { userId: notification.userId }
+    : { guestSessionId: notification.guestSessionId };
   const tokens = await PushToken.findAll({ where: owner });
   if (tokens.length === 0) return;
   if (!(await pushAllowed(notification))) return;
@@ -85,7 +89,7 @@ async function deliverPush(notification) {
 
 function afterCreate(notification) {
   const payload = serializeNotification(notification);
-  if (notification.userId !== null) publishToUser(notification.userId, 'notification:new', payload);
+  if (isUserNotice(notification)) publishToUser(notification.userId, 'notification:new', payload);
   else publishToGuest(notification.guestSessionId, 'notification:new', payload);
   schedule(() => deliverPush(notification));
 }
