@@ -11,6 +11,7 @@ import { clearRateLimits } from '../src/shared/rateLimit.js';
 import {
   Driver,
   RouteStop,
+  Session,
   Shift,
   Stop,
   Trip,
@@ -627,5 +628,93 @@ describe('límite de intentos fallidos del código de vínculo (C45)', () => {
     } finally {
       env.TRUST_PROXY = original;
     }
+  });
+});
+
+describe('sockets de sesiones revocadas o vencidas', () => {
+  const PASSWORD = 'Cierre#Clave1';
+  const connected = (socket) =>
+    new Promise((resolve, reject) => {
+      socket.once('connect', resolve);
+      socket.once('connect_error', reject);
+    });
+  const disconnected = (socket, ms = 3000) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('el socket siguió conectado')), ms);
+      socket.once('disconnect', (reason) => {
+        clearTimeout(timer);
+        resolve(reason);
+      });
+    });
+  const stillConnected = async (socket) => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    return socket.connected;
+  };
+  const newUser = async (email) =>
+    User.create({
+      role: 'PASSENGER',
+      name: 'Sockets',
+      email,
+      authProvider: 'EMAIL',
+      passwordHash: await bcrypt.hash(PASSWORD, BCRYPT_ROUNDS),
+      verifiedAt: new Date(),
+      termsAcceptedAt: new Date(),
+    });
+  // Un usuario con una sesión y un socket conectado por cada token pedido. Los
+  // oyentes se ponen al crear cada socket: si se agregan después, el evento ya pasó.
+  const openSockets = async (email, sessions = 1) => {
+    const user = await newUser(email);
+    const tokens = [];
+    const sockets = [];
+    const ready = [];
+    for (let i = 0; i < sessions; i += 1) {
+      tokens.push(await login(email, PASSWORD));
+      sockets.push(connectSocket(tokens[i]));
+      ready.push(connected(sockets[i]));
+    }
+    await Promise.all(ready);
+    return { user, tokens, sockets };
+  };
+
+  it('cerrar sesión cierra el socket de esa sesión y no el de otra del mismo usuario', async () => {
+    const { tokens, sockets } = await openSockets('sock1@test.cl', 2);
+    const gone = disconnected(sockets[0]);
+    await post('/api/v1/auth/logout', tokens[0]).expect(200);
+    expect(await gone).toBe('io server disconnect');
+    expect(await stillConnected(sockets[1])).toBe(true);
+  });
+
+  it('cambiar la contraseña cierra los sockets de todas sus sesiones, no los de otro usuario', async () => {
+    const mine = await openSockets('sock2@test.cl', 2);
+    const other = await openSockets('sock3@test.cl');
+    const gone = mine.sockets.map((socket) => disconnected(socket));
+    const changed = await post('/api/v1/auth/password/change', mine.tokens[0], {
+      currentPassword: PASSWORD,
+      password: 'Nueva#Clave12',
+      confirmPassword: 'Nueva#Clave12',
+    });
+    expect(changed.status).toBe(200);
+    await Promise.all(gone);
+    expect(await stillConnected(other.sockets[0])).toBe(true);
+  });
+
+  it('un admin que deshabilita la cuenta cierra sus sockets', async () => {
+    const { user, sockets } = await openSockets('sock4@test.cl');
+    const admin = await login(env.ADMIN_SEED_EMAIL);
+    const gone = disconnected(sockets[0]);
+    const disabled = await post(`/api/v1/admin/users/${user.id}/disable`, admin);
+    expect(disabled.status).toBe(200);
+    expect(await gone).toBe('io server disconnect');
+  });
+
+  it('el socket se cierra solo cuando vence la sesión', async () => {
+    const user = await newUser('sock5@test.cl');
+    const token = await login('sock5@test.cl', PASSWORD);
+    await Session.update({ expiresAt: new Date(Date.now() + 700) }, { where: { userId: user.id } });
+    const socket = connectSocket(token);
+    const ready = connected(socket);
+    const gone = disconnected(socket);
+    await ready;
+    expect(await gone).toBe('io server disconnect');
   });
 });

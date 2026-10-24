@@ -25,7 +25,15 @@ export async function socketAuth(socket, next) {
     }
     const user = await User.findByPk(session.userId);
     if (!user || user.status !== 'ACTIVE') return next(new Error('unauthorized'));
-    socket.auth = { kind: 'user', userId: user.id, role: user.role };
+    // jti y vencimiento: la conexión se cierra al revocar o vencer esa sesión
+    // (realtime/index.js); socketAuth solo valida el token al conectar.
+    socket.auth = {
+      kind: 'user',
+      userId: user.id,
+      role: user.role,
+      jti: session.jti,
+      expiresAt: session.expiresAt.getTime(),
+    };
     return next();
   } catch {
     return next(new Error('unauthorized'));

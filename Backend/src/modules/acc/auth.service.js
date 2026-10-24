@@ -27,6 +27,7 @@ import {
   totpKeyUri,
   verifyTotp,
 } from '../../shared/totp.js';
+import { disconnectSession, disconnectUser } from '../../realtime/index.js';
 import { toPublicUser } from './serializers.js';
 
 // Servicio de autenticación y cuentas (ACC-01 a ACC-04, C07 a C24).
@@ -245,6 +246,7 @@ async function createSession(user) {
 
 export async function revokeAllSessions(userId) {
   await Session.update({ revokedAt: new Date() }, { where: { userId, revokedAt: null } });
+  disconnectUser(userId);
 }
 
 async function createUserBase({
@@ -476,6 +478,7 @@ export async function loginWithTwoFactor({ pendingToken, code }) {
 export async function logout(session) {
   session.revokedAt = new Date();
   await session.save();
+  disconnectSession(session.jti);
   return { closed: true };
 }
 
