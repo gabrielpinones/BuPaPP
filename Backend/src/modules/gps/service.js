@@ -34,9 +34,9 @@ export async function loadSettings() {
   const settings = await OperationSettings.findOne();
   if (!settings) {
     throw new AppError(
-      'La configuración de operación no está inicializada; ejecuta npm run seed',
       500,
       'SETTINGS_NOT_INITIALIZED',
+      'La configuración de operación no está inicializada; ejecuta npm run seed',
     );
   }
   return settings;

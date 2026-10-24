@@ -12,6 +12,7 @@ import {
   Driver,
   Line,
   Notification,
+  OperationSettings,
   RouteStop,
   Shift,
   Stop,
@@ -524,5 +525,22 @@ describe('difusión Socket.IO (doc 2.2, C05)', () => {
     const error = await new Promise((resolve) => socket.on('connect_error', resolve));
     expect(error.message).toBe('unauthorized');
     socket.close();
+  });
+});
+
+describe('configuración de operación ausente', () => {
+  it('responde 500 con SETTINGS_NOT_INITIALIZED, no un error genérico', async () => {
+    const saved = (await OperationSettings.findOne()).toJSON();
+    await OperationSettings.destroy({ where: {} });
+    try {
+      const response = await agent()
+        .get(`/api/v1/lines/${lineId}/live`)
+        .set('Authorization', `Bearer ${guestToken}`);
+      expect(response.status).toBe(500);
+      expect(response.body.error.code).toBe('SETTINGS_NOT_INITIALIZED');
+      expect(response.body.error.message).toMatch(/npm run seed/);
+    } finally {
+      await OperationSettings.create(saved);
+    }
   });
 });
