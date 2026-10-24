@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SETTINGS_LIMITS } from '../../config/constants.js';
 import { INCIDENT_STATUS, INCIDENT_TYPE, SEVERITY, VEHICLE_STATUS } from '../../db/enums.js';
 
 // Validaciones del módulo ADM (C07, C13, C26, C36, C40, C45, C55, C59,
@@ -187,7 +188,31 @@ export const schemas = {
     lineId: z.coerce.number().int().positive().optional(),
   }),
 
-  updateSettings: z.object({
-    toleranceMinutes: z.number().int().min(0).max(60),
-  }),
+  // C04, C74: tolerancia y umbrales de ubicación atrasada y perdida. Todos
+  // opcionales, pero al menos uno; que la perdida sea posterior a la atrasada se
+  // valida en el servicio con los valores vigentes.
+  updateSettings: z
+    .object({
+      toleranceMinutes: z
+        .number()
+        .int()
+        .min(SETTINGS_LIMITS.TOLERANCE_MINUTES.MIN)
+        .max(SETTINGS_LIMITS.TOLERANCE_MINUTES.MAX)
+        .optional(),
+      staleLocationSeconds: z
+        .number()
+        .int()
+        .min(SETTINGS_LIMITS.STALE_LOCATION_SECONDS.MIN)
+        .max(SETTINGS_LIMITS.STALE_LOCATION_SECONDS.MAX)
+        .optional(),
+      lostLocationSeconds: z
+        .number()
+        .int()
+        .min(SETTINGS_LIMITS.LOST_LOCATION_SECONDS.MIN)
+        .max(SETTINGS_LIMITS.LOST_LOCATION_SECONDS.MAX)
+        .optional(),
+    })
+    .refine((body) => Object.keys(body).length > 0, {
+      message: 'Indica al menos un parámetro',
+    }),
 };

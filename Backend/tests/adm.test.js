@@ -1472,6 +1472,47 @@ describe('métricas y configuración (ADM-06; C74, C78)', () => {
     expect(fresh.updatedBy).toBeTruthy();
     await put('/api/v1/admin/operation-settings', admin, { toleranceMinutes: 5 });
   });
+
+  it('edita los umbrales de ubicación atrasada y perdida (C04)', async () => {
+    const updated = await put('/api/v1/admin/operation-settings', admin, {
+      staleLocationSeconds: 45,
+      lostLocationSeconds: 180,
+    });
+    expect(updated.status).toBe(200);
+    expect(updated.body).toMatchObject({
+      toleranceMinutes: 5,
+      staleLocationSeconds: 45,
+      lostLocationSeconds: 180,
+      stopPassRadiusM: 40,
+      minRequestDistanceM: 150,
+    });
+
+    // La perdida debe quedar después de la atrasada, con los valores vigentes.
+    const invertedPair = await put('/api/v1/admin/operation-settings', admin, {
+      staleLocationSeconds: 200,
+    });
+    expect(invertedPair.status).toBe(400);
+    expect(invertedPair.body.error.details[0].path).toBe('lostLocationSeconds');
+
+    const empty = await put('/api/v1/admin/operation-settings', admin, {});
+    expect(empty.status).toBe(400);
+    const outOfRange = await put('/api/v1/admin/operation-settings', admin, {
+      lostLocationSeconds: 100000,
+    });
+    expect(outOfRange.status).toBe(400);
+
+    // El radio de paso y la distancia mínima no se editan por la API.
+    const readOnly = await put('/api/v1/admin/operation-settings', admin, {
+      stopPassRadiusM: 5,
+    });
+    expect(readOnly.status).toBe(400);
+    expect((await OperationSettings.findOne()).stopPassRadiusM).toBe(40);
+
+    await put('/api/v1/admin/operation-settings', admin, {
+      staleLocationSeconds: 30,
+      lostLocationSeconds: 120,
+    });
+  });
 });
 
 describe('desvíos de ruta en el lote de GPS (C78)', () => {

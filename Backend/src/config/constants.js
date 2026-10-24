@@ -50,6 +50,16 @@ export const GPS_BATCH_MAX = 100; // tope de posiciones por lote (supuesto, ver 
 
 export const HIDE_VEHICLE_AFTER_SECONDS = 600; // ocultar vehículo al pasajero/invitado (C43)
 
+// Rangos que acepta el admin al editar operation_settings (C04, C74). Los
+// documentos fijan los valores por defecto, no los límites: son propuesta del
+// equipo (README). La pérdida de ubicación va antes de que el vehículo se
+// oculte al pasajero (C43).
+export const SETTINGS_LIMITS = {
+  TOLERANCE_MINUTES: { MIN: 0, MAX: 60 },
+  STALE_LOCATION_SECONDS: { MIN: 5, MAX: 300 },
+  LOST_LOCATION_SECONDS: { MIN: 10, MAX: HIDE_VEHICLE_AFTER_SECONDS },
+};
+
 export const ROUTE_DEVIATION = { DISTANCE_M: 100, SECONDS: 60 }; // C78
 
 export const EARLY_START = { SHIFT_MINUTES: 30, TRIP_MINUTES: 15 }; // C53

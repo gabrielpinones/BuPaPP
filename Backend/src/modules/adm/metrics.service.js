@@ -9,7 +9,7 @@ import {
   TripDeviation,
   TripStop,
 } from '../../db/models/index.js';
-import { AppError, NotFoundError } from '../../shared/errors.js';
+import { AppError, NotFoundError, ValidationError } from '../../shared/errors.js';
 import { logger } from '../../config/logger.js';
 
 // Métricas del monitoreo (ADM-06; C78) y configuración operativa (C74). El
@@ -59,11 +59,25 @@ export async function getOperationSettings() {
   return serializeSettings(await settingsOrFail());
 }
 
-// C74: solo la tolerancia es editable; cambiarla no recalcula lo ya evaluado.
-export async function updateOperationSettings({ toleranceMinutes }, adminUser) {
+// C04 y C74: el admin edita la tolerancia y los umbrales de ubicación atrasada
+// y perdida; cambiarlos no recalcula lo ya evaluado. El radio de paso y la
+// distancia mínima de solicitud quedan de solo lectura (supuesto, README).
+export async function updateOperationSettings(changes, adminUser) {
   const settings = await settingsOrFail();
-  await settings.update({ toleranceMinutes, updatedBy: adminUser.id });
-  logger.info(`tolerance_minutes a ${toleranceMinutes} por admin ${adminUser.id} (C74)`);
+  const stale = changes.staleLocationSeconds ?? settings.staleLocationSeconds;
+  const lost = changes.lostLocationSeconds ?? settings.lostLocationSeconds;
+  if (lost <= stale) {
+    throw new ValidationError('La ubicación perdida debe ser posterior a la atrasada', [
+      {
+        path: 'lostLocationSeconds',
+        message: `Debe ser mayor que staleLocationSeconds (${stale})`,
+      },
+    ]);
+  }
+  await settings.update({ ...changes, updatedBy: adminUser.id });
+  logger.info(
+    `operation_settings actualizado por admin ${adminUser.id}: ${Object.keys(changes).join(', ')} (C04, C74)`,
+  );
   return serializeSettings(settings);
 }
 
