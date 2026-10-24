@@ -5,7 +5,7 @@ import { AppError, ConflictError, NotFoundError } from '../../shared/errors.js';
 import { parsePagination, toPagedList } from '../../shared/pagination.js';
 import { closeTripContext } from '../via/service.js';
 import { notifyUsers } from '../ntf/service.js';
-import { notifyTripEnded } from '../ntf/events.js';
+import { formatBusinessDateTime, notifyTripEnded } from '../ntf/events.js';
 import { serializeShift, serializeTripBrief } from '../veh/service.js';
 import { publishRequestEvents } from './shared.service.js';
 
@@ -139,19 +139,27 @@ async function loadShiftWithTrips(shiftId) {
   return shift;
 }
 
-// C75: cada cambio avisa al conductor con el detalle. La dedup_key lleva la
-// marca del evento para que dos ediciones distintas sí avisen dos veces.
-async function notifyDriverChange(shift, detail) {
+// C75 y NTF-02: cada cambio avisa al conductor e indica qué información se
+// modificó: `detail` es el texto y `changes` el detalle por campo
+// ({ field, from, to }). La dedup_key lleva la marca del evento para que dos
+// ediciones distintas sí avisen dos veces.
+async function notifyDriverChange(shift, detail, { changes = [], driverIds } = {}) {
   await notifyUsers({
-    userIds: [shift.driverId],
+    userIds: driverIds ?? [shift.driverId],
     type: 'ASSIGNMENT_CHANGED',
-    message: `Cambio en tu turno del ${shift.scheduledStart.toISOString()}: ${detail}`,
-    payload: { shiftId: shift.id, detail },
+    message: `Cambio en tu turno del ${formatBusinessDateTime(shift.scheduledStart)}: ${detail}`,
+    payload: { shiftId: shift.id, detail, changes },
     relatedType: 'shift',
     relatedId: shift.id,
     dedupKey: `ASSIGNMENT_CHANGED:shift:${shift.id}:${Date.now()}`,
   });
 }
+
+const formatRange = (start, end) =>
+  `${formatBusinessDateTime(start)} – ${formatBusinessDateTime(end)}`;
+
+const describeRoute = (route) =>
+  `línea ${route.Line.code} (${route.direction === 'OUTBOUND' ? 'ida' : 'vuelta'})`;
 
 export async function listShifts(query) {
   const { page, pageSize, limit, offset } = parsePagination(query);
@@ -258,7 +266,16 @@ export async function createShift(body, adminUser) {
       );
     }
   });
-  await notifyDriverChange(shift, 'turno creado');
+  await notifyDriverChange(
+    shift,
+    `turno asignado — vehículo ${vehicle.identifier}, ${formatRange(scheduledStart, scheduledEnd)}, ${planned.length} viaje(s)`,
+    {
+      changes: [
+        { field: 'vehicle', from: null, to: vehicle.identifier },
+        { field: 'schedule', from: null, to: formatRange(scheduledStart, scheduledEnd) },
+      ],
+    },
+  );
   return serializeShift(await loadShiftWithTrips(shift.id));
 }
 
@@ -282,13 +299,17 @@ export async function updateShift(shiftId, body, _adminUser) {
       'El término del turno debe ser posterior al inicio',
     );
   }
-  // La carga valida existencia/habilitación/operatividad; no se usa el valor.
-  await Promise.all([
+  // La carga valida existencia/habilitación/operatividad y entrega los datos
+  // nuevos para describir el cambio.
+  const [nextDriver, nextVehicle] = await Promise.all([
     nextDriverId === shift.driverId ? Promise.resolve(null) : loadDriver(nextDriverId),
     nextVehicleId === shift.vehicleId
       ? Promise.resolve(null)
       : loadAssignableVehicle(nextVehicleId),
   ]);
+  const previousDriver = nextDriver
+    ? await User.findByPk(shift.driverId, { attributes: ['name'] })
+    : null;
   await assertNoOverlap({
     driverId: nextDriverId,
     vehicleId: nextVehicleId,
@@ -304,13 +325,48 @@ export async function updateShift(shiftId, body, _adminUser) {
       );
     }
   }
+  // NTF-02: el aviso indica qué información cambió.
+  const changes = [];
+  if (nextDriver) {
+    changes.push({ field: 'driver', from: previousDriver?.name, to: nextDriver.User.name });
+  }
+  if (nextVehicle) {
+    changes.push({ field: 'vehicle', from: shift.Vehicle.identifier, to: nextVehicle.identifier });
+  }
+  if (+nextStart !== +shift.scheduledStart || +nextEnd !== +shift.scheduledEnd) {
+    changes.push({
+      field: 'schedule',
+      from: formatRange(shift.scheduledStart, shift.scheduledEnd),
+      to: formatRange(nextStart, nextEnd),
+    });
+  }
+  const previousDriverId = shift.driverId;
+  const previousStart = shift.scheduledStart;
   await shift.update({
     driverId: nextDriverId,
     vehicleId: nextVehicleId,
     scheduledStart: nextStart,
     scheduledEnd: nextEnd,
   });
-  await notifyDriverChange(shift, 'turno editado');
+  if (changes.length > 0) {
+    const labels = { driver: 'conductor', vehicle: 'vehículo', schedule: 'horario' };
+    const detail = changes
+      .map((change) => `${labels[change.field]}: ${change.from} → ${change.to}`)
+      .join('; ');
+    await notifyDriverChange(shift, detail, { changes });
+    if (nextDriver) {
+      // El conductor anterior pierde el turno: también debe enterarse.
+      await notifyUsers({
+        userIds: [previousDriverId],
+        type: 'ASSIGNMENT_CHANGED',
+        message: `Te retiraron del turno del ${formatBusinessDateTime(previousStart)}: pasó a ${nextDriver.User.name}.`,
+        payload: { shiftId: shift.id, detail, changes },
+        relatedType: 'shift',
+        relatedId: shift.id,
+        dedupKey: `ASSIGNMENT_CHANGED:shift:${shift.id}:${Date.now()}:removed`,
+      });
+    }
+  }
   return serializeShift(await loadShiftWithTrips(shift.id));
 }
 
@@ -353,7 +409,11 @@ export async function addTrip(shiftId, body, _adminUser) {
     sequence,
     scheduledStart,
   });
-  await notifyDriverChange(shift, `viaje ${sequence} agregado`);
+  await notifyDriverChange(
+    shift,
+    `viaje ${sequence} agregado — inicia ${formatBusinessDateTime(scheduledStart)}`,
+    { changes: [{ field: 'trip', from: null, to: sequence }] },
+  );
   return serializeTripBrief(trip);
 }
 
@@ -365,19 +425,46 @@ export async function updateTrip(tripId, body, _adminUser) {
   }
   const nextStart = body.scheduledStart ? new Date(body.scheduledStart) : trip.scheduledStart;
   const nextSequence = body.sequence ?? trip.sequence;
-  await assertTripFitsShift(
+  const nextRoute = await assertTripFitsShift(
     trip.Shift,
     body.routeId ?? trip.routeId,
     nextStart,
     nextSequence,
     trip.id,
   );
+  // NTF-02: el aviso indica qué información del viaje cambió.
+  const changes = [];
+  if (nextRoute.id !== trip.routeId) {
+    const previousRoute = await Route.findByPk(trip.routeId, { include: [{ model: Line }] });
+    changes.push({
+      field: 'route',
+      from: describeRoute(previousRoute),
+      to: describeRoute(nextRoute),
+    });
+  }
+  if (+nextStart !== +trip.scheduledStart) {
+    changes.push({
+      field: 'start',
+      from: formatBusinessDateTime(trip.scheduledStart),
+      to: formatBusinessDateTime(nextStart),
+    });
+  }
+  if (nextSequence !== trip.sequence) {
+    changes.push({ field: 'order', from: trip.sequence, to: nextSequence });
+  }
+  const previousSequence = trip.sequence;
   await trip.update({
-    routeId: body.routeId ?? trip.routeId,
+    routeId: nextRoute.id,
     scheduledStart: nextStart,
     sequence: nextSequence,
   });
-  await notifyDriverChange(trip.Shift, `viaje ${trip.sequence} editado`);
+  if (changes.length > 0) {
+    const labels = { route: 'recorrido', start: 'hora de inicio', order: 'orden' };
+    const detail = `viaje ${previousSequence} editado — ${changes
+      .map((change) => `${labels[change.field]}: ${change.from} → ${change.to}`)
+      .join('; ')}`;
+    await notifyDriverChange(trip.Shift, detail, { changes });
+  }
   return serializeTripBrief(trip);
 }
 
@@ -435,11 +522,13 @@ export async function reassignVehicle(shiftId, body, _adminUser) {
     scheduledEnd: shift.scheduledEnd,
     excludeShiftId: shift.id,
   });
+  const previousIdentifier = shift.Vehicle.identifier;
   await shift.update({ vehicleId: vehicle.id });
+  const change = { field: 'vehicle', from: previousIdentifier, to: vehicle.identifier };
   const detail =
     shift.status === 'IN_PROGRESS'
-      ? `vehículo reasignado a ${vehicle.identifier}; sus viajes pendientes vuelven a estar disponibles (C60)`
-      : `vehículo reasignado a ${vehicle.identifier}`;
-  await notifyDriverChange(shift, detail);
+      ? `vehículo: ${previousIdentifier} → ${vehicle.identifier}; sus viajes pendientes vuelven a estar disponibles (C60)`
+      : `vehículo: ${previousIdentifier} → ${vehicle.identifier}`;
+  await notifyDriverChange(shift, detail, { changes: [change] });
   return serializeShift(await loadShiftWithTrips(shift.id));
 }

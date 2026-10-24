@@ -2,6 +2,7 @@ import { DateTime } from 'luxon';
 import { Line, Route, RouteSchedule, RouteStop, Stop } from '../../db/models/index.js';
 import { BUSINESS_TIMEZONE } from '../../config/constants.js';
 import { ConflictError, NotFoundError } from '../../shared/errors.js';
+import { notifyFavoriteLine } from '../ntf/events.js';
 
 // Líneas y recorridos (RED-01, C34, C37). El listado muestra inicio y
 // término del recorrido de ida y si la línea está «en horario» según la hora
@@ -139,6 +140,12 @@ export async function suspendLine(id, { reason, expectedResumeAt }) {
   line.statusReason = reason;
   line.expectedResumeAt = expectedResumeAt ? new Date(expectedResumeAt) : null;
   await line.save();
+  // C67: suspender avisa a quienes tienen la línea en favoritos.
+  await notifyFavoriteLine(line, {
+    kind: 'FAVORITE_LINE_SUSPENDED',
+    reason,
+    expectedResumeAt: line.expectedResumeAt,
+  });
   return summarize(line);
 }
 
@@ -149,10 +156,14 @@ export async function reactivateLine(id) {
   if (line.status === 'ACTIVE') {
     throw new ConflictError('La línea ya está activa');
   }
+  const wasSuspended = line.status === 'SUSPENDED';
   line.status = 'ACTIVE';
   line.statusReason = null;
   line.expectedResumeAt = null;
   await line.save();
+  // C67: reactivar avisa solo si estaba suspendida; una línea desactivada
+  // estaba oculta para los usuarios.
+  if (wasSuspended) await notifyFavoriteLine(line, { kind: 'FAVORITE_LINE_REACTIVATED' });
   return summarize(line);
 }
 

@@ -6,6 +6,7 @@ import { logger } from '../../config/logger.js';
 import { AppError, ConflictError, NotFoundError } from '../../shared/errors.js';
 import { parsePagination, toPagedList } from '../../shared/pagination.js';
 import { notifyUsers } from '../ntf/service.js';
+import { notifyVehicleStatusChange } from '../ntf/events.js';
 import {
   assertNoShiftInProgress,
   cancelShiftsCascade,
@@ -152,9 +153,10 @@ export async function setVehicleStatus(vehicleId, { status, reason }, adminUser)
     );
   }
   const fromStatus = vehicle.status;
+  let change;
   await sequelize.transaction(async (transaction) => {
     await vehicle.update({ status }, { transaction });
-    await VehicleStatusChange.create(
+    change = await VehicleStatusChange.create(
       {
         vehicleId: vehicle.id,
         changedBy: adminUser.id,
@@ -168,6 +170,8 @@ export async function setVehicleStatus(vehicleId, { status, reason }, adminUser)
     );
   });
   logger.info(`Vehículo ${vehicle.id} a ${status} por admin ${adminUser.id} (C59)`);
+  // NTF-02: los conductores con turno en este vehículo saben que cambió su estado.
+  await notifyVehicleStatusChange({ vehicle, change });
   return serializeVehicle(vehicle);
 }
 
