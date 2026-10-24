@@ -269,6 +269,17 @@ El ayudante pidió documentarlas, fase a fase. Ninguna fue revisada una por una 
 - C60 — «los viajes pendientes quedan bloqueados» se implementa como regla de negocio: `POST /driver/trips/:id/start` responde 409 `VEHICLE_NOT_OPERATIONAL` mientras el vehículo del turno no esté en un estado operativo, sin columna extra. El admin reasigna o cancela en la Fase 7.
 - C62 — el atraso de inicio se guarda en minutos enteros (`Math.round` sobre la diferencia; negativo = adelanto) en `shifts.start_delay_min` y `trips.start_delay_min`; el término anticipado del turno (`ended_early`) compara contra la tolerancia global.
 
+**Fase 7 — administración**:
+
+- C07/C72 — conductor creado sin contraseña (`passwordHash: null`), con enlace de activación de 72 h enviado por correo; RUT único validado en creación y edición.
+- C13 — restablecer 2FA apaga el doble factor y limpia el secreto cifrado; la acción queda registrada en los logs del servidor (el modelo no incluye tabla de auditoría).
+- C26/C71 — deshabilitar una cuenta de conductor con turnos abiertos responde 409 con la lista de turnos; con `force=true` los cancela (turnos `CANCELLED`, viajes programados `CANCELLED` con `FORCED_DEACTIVATION`, viajes en curso con `ADMIN` cerrando contexto VIA con `TRIP_CANCELLED`) y revoca todas sus sesiones activas.
+- C59 — solo el administrador puede poner un vehículo en mantenimiento (`MAINTENANCE`) y devolverlo a operativo (`OPERATIONAL`) desde mantenimiento o fuera de servicio, registrando el cambio en `vehicle_status_changes` con `changed_by = admin.id`.
+- C60/C75 — reasignar el vehículo de un turno en curso valida que el nuevo vehículo esté habilitado y operativo; si el vehículo anterior estaba fuera de servicio, desbloquea los viajes pendientes y notifica al conductor (`ASSIGNMENT_CHANGED`).
+- C61/C80 — escalamiento de incidencias: `POST /admin/incidents/:id/notify-drivers` avisa solo a los otros conductores con viaje en curso en el mismo recorrido; `POST /admin/incidents/:id/notify-passengers` avisa a los usuarios/invitados con vinculación activa a viajes del recorrido y a los usuarios con la línea en favoritos.
+- C65/C69 — borrado físico solo de registros nunca usados (sin viajes/recorridos asociados); de lo contrario responde 409 `IN_USE`. La edición de paraderos en un recorrido invalida su geometría guardada a `PENDING`.
+- C74/C78 — consulta y actualización de `tolerance_minutes` en `operation_settings`. Métricas de cumplimiento, puntualidad e incidencias. Detección de desvíos en el lote de GPS a más de 100 m de la polilínea del recorrido (`TripDeviation`).
+
 ## Supuestos
 
 Decisiones que no están en los documentos (opción conservadora; se pueden ajustar):
@@ -306,8 +317,13 @@ Decisiones que no están en los documentos (opción conservadora; se pueden ajus
 - Fase 6 — la justificación (C63) se puede editar hasta 24 h después del término real del turno (`actual_end`) o del previsto si nunca se inició; texto de 1 a 2000 caracteres.
 - Fase 6 — reportar una incidencia exige un turno en curso: el vehículo es el del turno y se asocia el viaje en curso si existe (los documentos no definen el momento exacto del reporte).
 - Fase 6 — los avisos a pasajeros con solicitud por término anticipado o cancelación quedan para la Fase 8 (ciclo de vida); ahora se cierran vínculos y solicitudes con `TRIP_FINISHED`/`TRIP_CANCELLED` y se publica `request:status`. Al admin sí se le avisa ya (fila en `notifications`): `NEW_INCIDENT` (C61) y `VEHICLE_OUT_OF_SERVICE` (C60).
+- Fase 7 — Un administrador no puede deshabilitar su propia cuenta (protección de consistencia).
+- Fase 7 — El restablecimiento de 2FA "queda registrado" en los logs estructurados con winston (sin tabla de auditoría en el modelo relacional).
+- Fase 7 — En el escalamiento de incidencias, `notify-drivers` alcanza exclusivamente a conductores con viajes en curso en el mismo recorrido (C61), excluyendo al conductor que reportó la incidencia.
+- Fase 7 — En el escalamiento de incidencias a pasajeros (C80), se notifica a vínculos activos de viajes del recorrido (usuarios e invitados) y a usuarios con la línea en favoritos.
+- Fase 7 — La detección de desvíos (C78) utiliza la lectura más reciente del lote comparada contra los tramos de la polilínea (`LineString`) del recorrido del viaje (`Trip.routeGeometry` o `Route.geometry`); si el viaje o recorrido no tiene geometría READY, no se evalúa desvío.
 
 ## Dudas abiertas
 
 - El cierre `STOP_PASSED` desde ENVIADA (propuesta de la Fase 5, en «Propuestas del equipo implementadas») no fue revisado por el CEO: el diagrama lo dibuja solo desde PRÓXIMA, pero sin ese cierre una solicitud ENVIADA cuyo destino se supera quedaría abierta para siempre.
-- Los cierres de vinculaciones y solicitudes al finalizar o cancelar un viaje (`TRIP_FINISHED` / `TRIP_CANCELLED`) quedan para la Fase 6 (VEH), cuando exista el cierre formal del viaje.
+- El envío de notificaciones push vía Expo (servicio externo) y las tareas de retención (90 días) se completarán en la Fase 8 (NTF).

@@ -1471,6 +1471,934 @@ export const openapiDocument = {
         },
       },
     },
+    '/admin/drivers': {
+      get: {
+        tags: ['ADM'],
+        summary: 'Listar conductores (ADM-02)',
+        operationId: 'listDrivers',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+          { name: 'pageSize', in: 'query', schema: { type: 'integer', default: 20 } },
+          { name: 'status', in: 'query', schema: { type: 'string', enum: ['ACTIVE', 'DISABLED'] } },
+        ],
+        responses: {
+          200: { description: 'Lista paginada de conductores' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+        },
+      },
+      post: {
+        tags: ['ADM'],
+        summary: 'Crear conductor (C07, C72)',
+        operationId: 'createDriver',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/CreateDriverRequest' } },
+          },
+        },
+        responses: {
+          201: { description: 'Conductor creado con enlace de activación' },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          409: { description: 'Correo o RUT duplicados' },
+        },
+      },
+    },
+    '/admin/drivers/{id}': {
+      get: {
+        tags: ['ADM'],
+        summary: 'Detalle de conductor con turnos próximos (ADM-02)',
+        operationId: 'getDriver',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: { description: 'Detalle del conductor' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Conductor no encontrado' },
+        },
+      },
+      patch: {
+        tags: ['ADM'],
+        summary: 'Editar conductor (ADM-02, C72)',
+        operationId: 'updateDriver',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        requestBody: {
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/UpdateDriverRequest' } },
+          },
+        },
+        responses: {
+          200: { description: 'Conductor actualizado' },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Conductor no encontrado' },
+          409: { description: 'RUT duplicado' },
+        },
+      },
+    },
+    '/admin/users/{id}/disable': {
+      post: {
+        tags: ['ADM'],
+        summary: 'Deshabilitar cuenta de usuario o conductor (C26, C71)',
+        operationId: 'disableUser',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'integer' } },
+          { name: 'force', in: 'query', schema: { type: 'boolean', default: false } },
+        ],
+        responses: {
+          200: { description: 'Cuenta deshabilitada y sesiones revocadas' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Cuenta no encontrada' },
+          409: {
+            description: 'Turnos abiertos (requiere force=true) o intento de auto-deshabilitación',
+          },
+        },
+      },
+    },
+    '/admin/users/{id}/enable': {
+      post: {
+        tags: ['ADM'],
+        summary: 'Rehabilitar cuenta de usuario o conductor (C26)',
+        operationId: 'enableUser',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: { description: 'Cuenta rehabilitada' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Cuenta no encontrada' },
+          409: { description: 'La cuenta ya está activa' },
+        },
+      },
+    },
+    '/admin/users/{id}/reset-2fa': {
+      post: {
+        tags: ['ADM'],
+        summary: 'Restablecer verificación en dos pasos (C13)',
+        operationId: 'resetTwoFactor',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: { description: '2FA desactivada' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Cuenta no encontrada' },
+          409: { description: 'La cuenta no tenía 2FA activa' },
+        },
+      },
+    },
+    '/admin/vehicles': {
+      get: {
+        tags: ['ADM'],
+        summary: 'Listar vehículos (ADM-02)',
+        operationId: 'listVehicles',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+          { name: 'pageSize', in: 'query', schema: { type: 'integer', default: 20 } },
+          { name: 'status', in: 'query', schema: { type: 'string' } },
+          { name: 'isEnabled', in: 'query', schema: { type: 'boolean' } },
+        ],
+        responses: {
+          200: { description: 'Lista paginada de vehículos' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+        },
+      },
+      post: {
+        tags: ['ADM'],
+        summary: 'Crear vehículo (C45, C72)',
+        operationId: 'createVehicle',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/CreateVehicleRequest' } },
+          },
+        },
+        responses: {
+          201: { description: 'Vehículo creado con link_code de QR' },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          409: { description: 'Número interno o patente duplicados' },
+        },
+      },
+    },
+    '/admin/vehicles/{id}': {
+      patch: {
+        tags: ['ADM'],
+        summary: 'Editar vehículo o habilitar/deshabilitar (C70, C71)',
+        operationId: 'updateVehicle',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'integer' } },
+          { name: 'force', in: 'query', schema: { type: 'boolean', default: false } },
+        ],
+        requestBody: {
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/UpdateVehicleRequest' } },
+          },
+        },
+        responses: {
+          200: { description: 'Vehículo actualizado' },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Vehículo no encontrado' },
+          409: { description: 'Patente duplicada o turnos abiertos (requiere force=true)' },
+        },
+      },
+    },
+    '/admin/vehicles/{id}/regenerate-link-code': {
+      post: {
+        tags: ['ADM'],
+        summary: 'Regenerar link_code de un vehículo (C45)',
+        operationId: 'regenerateLinkCode',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: { description: 'Código QR regenerado' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Vehículo no encontrado' },
+        },
+      },
+    },
+    '/admin/vehicles/{id}/status': {
+      post: {
+        tags: ['ADM'],
+        summary: 'Cambiar estado del vehículo por el administrador (C59)',
+        operationId: 'setAdminVehicleStatus',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['status'],
+                properties: {
+                  status: { type: 'string', enum: ['MAINTENANCE', 'OPERATIONAL'] },
+                  reason: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Estado actualizado' },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Vehículo no encontrado' },
+          409: { description: 'Transición inválida' },
+        },
+      },
+    },
+    '/admin/shifts': {
+      get: {
+        tags: ['ADM'],
+        summary: 'Listar turnos (ADM-03)',
+        operationId: 'listShifts',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+          { name: 'pageSize', in: 'query', schema: { type: 'integer', default: 20 } },
+          { name: 'status', in: 'query', schema: { type: 'string' } },
+          { name: 'driverId', in: 'query', schema: { type: 'integer' } },
+        ],
+        responses: {
+          200: { description: 'Lista paginada de turnos' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+        },
+      },
+      post: {
+        tags: ['ADM'],
+        summary: 'Crear turno con sus viajes y notificar al conductor (C75, C76)',
+        operationId: 'createShift',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/CreateShiftRequest' } },
+          },
+        },
+        responses: {
+          201: { description: 'Turno creado' },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Conductor, vehículo o recorrido no encontrado' },
+          409: { description: 'Superposición de turnos, conductor/vehículo no disponible' },
+        },
+      },
+    },
+    '/admin/shifts/{id}': {
+      get: {
+        tags: ['ADM'],
+        summary: 'Detalle de un turno con sus viajes (ADM-03)',
+        operationId: 'getShift',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: { description: 'Detalle del turno' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Turno no encontrado' },
+        },
+      },
+      put: {
+        tags: ['ADM'],
+        summary: 'Editar turno programado (C75, C76)',
+        operationId: 'updateShift',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        requestBody: {
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  driverId: { type: 'integer' },
+                  vehicleId: { type: 'integer' },
+                  scheduledStart: { type: 'string', format: 'date-time' },
+                  scheduledEnd: { type: 'string', format: 'date-time' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Turno actualizado' },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Turno no encontrado' },
+          409: { description: 'Superposición o turno no programado' },
+        },
+      },
+    },
+    '/admin/shifts/{id}/cancel': {
+      post: {
+        tags: ['ADM'],
+        summary: 'Cancelar turno programado (C75)',
+        operationId: 'cancelShift',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: { description: 'Turno cancelado y viajes marcados NOT_PERFORMED' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Turno no encontrado' },
+          409: { description: 'Un turno en curso no se cancela' },
+        },
+      },
+    },
+    '/admin/shifts/{id}/trips': {
+      post: {
+        tags: ['ADM'],
+        summary: 'Agregar viaje a un turno (C75, C76)',
+        operationId: 'addTripToShift',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['routeId', 'scheduledStart'],
+                properties: {
+                  routeId: { type: 'integer' },
+                  scheduledStart: { type: 'string', format: 'date-time' },
+                  sequence: { type: 'integer' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: 'Viaje agregado al turno' },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Turno o recorrido no encontrado' },
+          409: { description: 'Horario fuera del turno o secuencia duplicada' },
+        },
+      },
+    },
+    '/admin/trips/{id}': {
+      put: {
+        tags: ['ADM'],
+        summary: 'Editar viaje programado (C75, C76)',
+        operationId: 'updateTrip',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        requestBody: {
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  routeId: { type: 'integer' },
+                  scheduledStart: { type: 'string', format: 'date-time' },
+                  sequence: { type: 'integer' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Viaje actualizado' },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Viaje no encontrado' },
+          409: { description: 'Viaje no programado o conflicto de horario' },
+        },
+      },
+    },
+    '/admin/trips/{id}/cancel': {
+      post: {
+        tags: ['ADM'],
+        summary: 'Cancelar viaje por el administrador (C55)',
+        operationId: 'cancelTripByAdmin',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: {
+            description: 'Viaje cancelado (cierra vínculos y solicitudes si estaba en curso)',
+          },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Viaje no encontrado' },
+          409: { description: 'Viaje ya finalizado o cancelado' },
+        },
+      },
+    },
+    '/admin/shifts/{id}/vehicle': {
+      post: {
+        tags: ['ADM'],
+        summary: 'Reasignar vehículo de un turno (C60, C75)',
+        operationId: 'reassignShiftVehicle',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['vehicleId'],
+                properties: { vehicleId: { type: 'integer' } },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Vehículo reasignado' },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Turno o vehículo no encontrado' },
+          409: { description: 'Vehículo no operativo o superposición' },
+        },
+      },
+    },
+    '/admin/lines': {
+      post: {
+        tags: ['ADM'],
+        summary: 'Crear línea de transporte (ADM-01, C65)',
+        operationId: 'createLine',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['code', 'name', 'color'],
+                properties: {
+                  code: { type: 'string' },
+                  name: { type: 'string' },
+                  color: { type: 'string', example: '#E53935' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: 'Línea creada' },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          409: { description: 'Código de línea duplicado' },
+        },
+      },
+    },
+    '/admin/lines/{id}': {
+      patch: {
+        tags: ['ADM'],
+        summary: 'Editar línea (ADM-01)',
+        operationId: 'updateLine',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        requestBody: {
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  name: { type: 'string' },
+                  color: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Línea actualizada' },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Línea no encontrada' },
+        },
+      },
+      delete: {
+        tags: ['ADM'],
+        summary: 'Eliminar línea nunca usada (C69)',
+        operationId: 'deleteLine',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: { description: 'Línea eliminada' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Línea no encontrada' },
+          409: { description: 'La línea tiene recorridos asociados (IN_USE)' },
+        },
+      },
+    },
+    '/admin/lines/{id}/deactivate': {
+      post: {
+        tags: ['ADM'],
+        summary: 'Desactivar línea de transporte (C66, C67)',
+        operationId: 'deactivateLine',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'integer' } },
+          { name: 'force', in: 'query', schema: { type: 'boolean', default: false } },
+        ],
+        responses: {
+          200: { description: 'Línea desactivada' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Línea no encontrada' },
+          409: { description: 'Viajes futuros afectados (requiere force=true)' },
+        },
+      },
+    },
+    '/admin/stops': {
+      post: {
+        tags: ['ADM'],
+        summary: 'Crear paradero (ADM-01, C40)',
+        operationId: 'createStop',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['code', 'name', 'latitude', 'longitude'],
+                properties: {
+                  code: { type: 'string' },
+                  name: { type: 'string' },
+                  latitude: { type: 'number' },
+                  longitude: { type: 'number' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: 'Paradero creado' },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          409: { description: 'Código de paradero duplicado' },
+        },
+      },
+    },
+    '/admin/stops/{id}': {
+      patch: {
+        tags: ['ADM'],
+        summary: 'Editar o activar/desactivar paradero (C40, C66)',
+        operationId: 'updateStop',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        requestBody: {
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  name: { type: 'string' },
+                  latitude: { type: 'number' },
+                  longitude: { type: 'number' },
+                  isActive: { type: 'boolean' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Paradero actualizado' },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Paradero no encontrado' },
+          409: { description: 'No se puede desactivar un paradero en recorridos activos' },
+        },
+      },
+      delete: {
+        tags: ['ADM'],
+        summary: 'Eliminar paradero nunca usado (C69)',
+        operationId: 'deleteStop',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: { description: 'Paradero eliminado' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Paradero no encontrado' },
+          409: { description: 'El paradero está en recorridos (IN_USE)' },
+        },
+      },
+    },
+    '/admin/routes': {
+      post: {
+        tags: ['ADM'],
+        summary: 'Crear recorrido de ida o vuelta (C36, C68)',
+        operationId: 'createRoute',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['lineId', 'direction', 'stops', 'schedules'],
+                properties: {
+                  lineId: { type: 'integer' },
+                  direction: { type: 'string', enum: ['OUTBOUND', 'INBOUND'] },
+                  stops: {
+                    type: 'array',
+                    items: { type: 'object', properties: { stopId: { type: 'integer' } } },
+                  },
+                  schedules: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      properties: {
+                        dayOfWeek: { type: 'integer' },
+                        startTime: { type: 'string' },
+                        endTime: { type: 'string' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: 'Recorrido creado con geometría PENDING' },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Línea o paradero no encontrado' },
+          409: { description: 'Sentido duplicado o paraderos repetidos' },
+        },
+      },
+    },
+    '/admin/routes/{id}': {
+      put: {
+        tags: ['ADM'],
+        summary: 'Editar recorrido y horarios (C65)',
+        operationId: 'updateRoute',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        requestBody: {
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  stops: {
+                    type: 'array',
+                    items: { type: 'object', properties: { stopId: { type: 'integer' } } },
+                  },
+                  schedules: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      properties: {
+                        dayOfWeek: { type: 'integer' },
+                        startTime: { type: 'string' },
+                        endTime: { type: 'string' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: {
+            description:
+              'Recorrido actualizado (si cambiaron paraderos la geometría vuelve a PENDING)',
+          },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Recorrido no encontrado' },
+        },
+      },
+      delete: {
+        tags: ['ADM'],
+        summary: 'Eliminar recorrido nunca usado (C69)',
+        operationId: 'deleteRoute',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: { description: 'Recorrido eliminado' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Recorrido no encontrado' },
+          409: { description: 'El recorrido tiene viajes asociados (IN_USE)' },
+        },
+      },
+    },
+    '/admin/incidents': {
+      get: {
+        tags: ['ADM'],
+        summary: 'Listar incidencias de la operación (ADM-04, C61)',
+        operationId: 'listIncidents',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+          { name: 'pageSize', in: 'query', schema: { type: 'integer', default: 20 } },
+          {
+            name: 'status',
+            in: 'query',
+            schema: { type: 'string', enum: ['OPEN', 'REVIEWED', 'RESOLVED'] },
+          },
+          {
+            name: 'severity',
+            in: 'query',
+            schema: { type: 'string', enum: ['LOW', 'MEDIUM', 'HIGH'] },
+          },
+          { name: 'type', in: 'query', schema: { type: 'string', enum: ['VEHICLE', 'ROUTE'] } },
+        ],
+        responses: {
+          200: { description: 'Lista paginada de incidencias' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+        },
+      },
+    },
+    '/admin/incidents/{id}': {
+      get: {
+        tags: ['ADM'],
+        summary: 'Detalle de una incidencia (ADM-04)',
+        operationId: 'getIncident',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: { description: 'Detalle de la incidencia' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Incidencia no encontrada' },
+        },
+      },
+    },
+    '/admin/incidents/{id}/review': {
+      post: {
+        tags: ['ADM'],
+        summary: 'Revisar incidencia por el administrador (C73)',
+        operationId: 'reviewIncident',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        requestBody: {
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: { adminNote: { type: 'string' } },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Incidencia marcada como REVIEWED' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Incidencia no encontrada' },
+          409: { description: 'Solo se revisan incidencias en estado ABIERTA' },
+        },
+      },
+    },
+    '/admin/incidents/{id}/resolve': {
+      post: {
+        tags: ['ADM'],
+        summary: 'Resolver incidencia (ciclo de vida)',
+        operationId: 'resolveIncident',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: { description: 'Incidencia marcada como RESOLVED' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Incidencia no encontrada' },
+          409: { description: 'La incidencia ya está resuelta' },
+        },
+      },
+    },
+    '/admin/incidents/{id}/notify-drivers': {
+      post: {
+        tags: ['ADM'],
+        summary: 'Escalar incidencia a conductores con viaje en el recorrido (C61)',
+        operationId: 'notifyDriversOfIncident',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: { description: 'Conductores notificados (driversNotifiedAt registrado)' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Incidencia no encontrada' },
+          409: { description: 'Incidencia sin viaje asociado' },
+        },
+      },
+    },
+    '/admin/incidents/{id}/notify-passengers': {
+      post: {
+        tags: ['ADM'],
+        summary: 'Escalar incidencia a pasajeros y favoritos (C80)',
+        operationId: 'notifyPassengersOfIncident',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: { description: 'Pasajeros notificados (passengersNotifiedAt registrado)' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Incidencia no encontrada' },
+          409: { description: 'Incidencia sin viaje asociado' },
+        },
+      },
+    },
+    '/admin/trip-stops/unregistered': {
+      get: {
+        tags: ['ADM'],
+        summary: 'Listar paraderos sin registro pendientes de revisión (ADM-05, C03)',
+        operationId: 'listUnregisteredTripStops',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+          { name: 'pageSize', in: 'query', schema: { type: 'integer', default: 20 } },
+        ],
+        responses: {
+          200: { description: 'Lista paginada de pasos sin registro' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+        },
+      },
+    },
+    '/admin/trip-stops/{id}/review': {
+      post: {
+        tags: ['ADM'],
+        summary: 'Marcar revisado un paradero sin registro (C03)',
+        operationId: 'reviewUnregisteredTripStop',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: { description: 'Paradero revisado (reviewedBy y reviewedAt registrados)' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Registro de paradero no encontrado' },
+          409: { description: 'Paso no sin registro o ya revisado' },
+        },
+      },
+    },
+    '/admin/metrics': {
+      get: {
+        tags: ['ADM'],
+        summary: 'Métricas operativas y de cumplimiento (ADM-06, C78)',
+        operationId: 'getOperationMetrics',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'from', in: 'query', schema: { type: 'string', format: 'date-time' } },
+          { name: 'to', in: 'query', schema: { type: 'string', format: 'date-time' } },
+          { name: 'lineId', in: 'query', schema: { type: 'integer' } },
+        ],
+        responses: {
+          200: { description: 'Métricas de la operación' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Línea no encontrada' },
+        },
+      },
+    },
+    '/admin/operation-settings': {
+      get: {
+        tags: ['ADM'],
+        summary: 'Obtener configuración operativa global (C74)',
+        operationId: 'getOperationSettings',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: { description: 'Parámetros de operación' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+        },
+      },
+      put: {
+        tags: ['ADM'],
+        summary: 'Actualizar configuración operativa (C74)',
+        operationId: 'updateOperationSettings',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['toleranceMinutes'],
+                properties: { toleranceMinutes: { type: 'integer', minimum: 0, maximum: 60 } },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Configuración actualizada' },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+        },
+      },
+    },
   },
   components: {
     securitySchemes: {
@@ -2061,6 +2989,64 @@ export const openapiDocument = {
           tripId: { type: ['integer', 'null'] },
           vehicleId: { type: 'integer' },
           reportedAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      CreateDriverRequest: {
+        type: 'object',
+        required: ['name', 'email', 'rut'],
+        properties: {
+          name: { type: 'string' },
+          email: { type: 'string', format: 'email' },
+          rut: { type: 'string', example: '12345678-9' },
+          phone: { type: 'string', example: '+56912345678' },
+        },
+      },
+      UpdateDriverRequest: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          rut: { type: 'string', example: '12345678-9' },
+          phone: { type: ['string', 'null'], example: '+56912345678' },
+        },
+      },
+      CreateVehicleRequest: {
+        type: 'object',
+        required: ['identifier', 'licensePlate', 'capacity'],
+        properties: {
+          identifier: { type: 'string', example: 'V11' },
+          licensePlate: { type: 'string', example: 'ABCD12' },
+          capacity: { type: 'integer', example: 30 },
+        },
+      },
+      UpdateVehicleRequest: {
+        type: 'object',
+        properties: {
+          identifier: { type: 'string' },
+          licensePlate: { type: 'string' },
+          capacity: { type: 'integer' },
+          isEnabled: { type: 'boolean' },
+        },
+      },
+      CreateShiftRequest: {
+        type: 'object',
+        required: ['driverId', 'vehicleId', 'scheduledStart', 'scheduledEnd'],
+        properties: {
+          driverId: { type: 'integer' },
+          vehicleId: { type: 'integer' },
+          scheduledStart: { type: 'string', format: 'date-time' },
+          scheduledEnd: { type: 'string', format: 'date-time' },
+          trips: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['routeId', 'scheduledStart'],
+              properties: {
+                routeId: { type: 'integer' },
+                scheduledStart: { type: 'string', format: 'date-time' },
+                sequence: { type: 'integer' },
+              },
+            },
+          },
         },
       },
     },
