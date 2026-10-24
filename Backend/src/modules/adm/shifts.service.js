@@ -1,5 +1,5 @@
 import { Op } from 'sequelize';
-import { Driver, Route, Shift, Trip, User, Vehicle } from '../../db/models/index.js';
+import { Driver, Line, Route, Shift, Trip, User, Vehicle } from '../../db/models/index.js';
 import { sequelize } from '../../db/connection.js';
 import { AppError, ConflictError, NotFoundError } from '../../shared/errors.js';
 import { parsePagination, toPagedList } from '../../shared/pagination.js';
@@ -74,6 +74,29 @@ async function assertNoOverlap(args) {
   await assertVehicleFree(args);
 }
 
+// Un recorrido solo se asigna si está activo, su línea no está desactivada
+// (ADM-01, C67; una línea suspendida sí admite turnos) y su trazado no falló
+// (C35: hasta recalcularlo no se usa en asignaciones nuevas).
+function assertRouteAssignable(route) {
+  if (!route.isActive) {
+    throw new AppError(409, 'ROUTE_INACTIVE', 'El recorrido está desactivado (C67)');
+  }
+  if (route.Line.status === 'INACTIVE') {
+    throw new AppError(
+      409,
+      'LINE_INACTIVE',
+      'El recorrido pertenece a una línea desactivada (C67)',
+    );
+  }
+  if (route.geometryStatus === 'FAILED') {
+    throw new AppError(
+      409,
+      'ROUTE_GEOMETRY_FAILED',
+      'El trazado del recorrido falló; recalcúlalo antes de asignarlo (C35)',
+    );
+  }
+}
+
 // C76: cada viaje empieza dentro del horario del turno y en orden creciente.
 async function assertTripFitsShift(shift, routeId, scheduledStart, sequence, excludeTripId) {
   if (!(scheduledStart >= shift.scheduledStart && scheduledStart < shift.scheduledEnd)) {
@@ -83,15 +106,9 @@ async function assertTripFitsShift(shift, routeId, scheduledStart, sequence, exc
       'El viaje debe iniciar dentro del horario del turno (C76)',
     );
   }
-  const route = await Route.findByPk(routeId);
+  const route = await Route.findByPk(routeId, { include: [{ model: Line, required: true }] });
   if (!route) throw new NotFoundError('El recorrido no existe');
-  if (route.lineStatus === 'INACTIVE') {
-    throw new AppError(
-      409,
-      'LINE_INACTIVE',
-      'El recorrido pertenece a una línea desactivada (C67)',
-    );
-  }
+  assertRouteAssignable(route);
   const tripWhere = { shiftId: shift.id, id: { [Op.ne]: excludeTripId ?? 0 } };
   const siblings = await Trip.findAll({ where: tripWhere });
   const taken = new Set(siblings.map((trip) => trip.sequence));
@@ -208,21 +225,12 @@ export async function createShift(body, adminUser) {
   }
   const routes = await Route.findAll({
     where: { id: { [Op.in]: planned.map((trip) => trip.routeId) } },
+    include: [{ model: Line, required: true }],
   });
-  const activeRoutes = new Set(
-    routes.filter((route) => route.lineStatus !== 'INACTIVE').map((route) => route.id),
-  );
   for (const trip of planned) {
-    if (!routes.some((route) => route.id === trip.routeId)) {
-      throw new NotFoundError(`El recorrido ${trip.routeId} no existe`);
-    }
-    if (!activeRoutes.has(trip.routeId)) {
-      throw new AppError(
-        409,
-        'LINE_INACTIVE',
-        'Un viaje usa un recorrido de línea desactivada (C67)',
-      );
-    }
+    const route = routes.find((candidate) => candidate.id === trip.routeId);
+    if (!route) throw new NotFoundError(`El recorrido ${trip.routeId} no existe`);
+    assertRouteAssignable(route);
   }
 
   let shift;
