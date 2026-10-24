@@ -28,7 +28,7 @@ import {
   VehicleStatusChange,
   VerificationToken,
 } from '../src/db/models/index.js';
-import { BCRYPT_ROUNDS, ROUTE_DEVIATION } from '../src/config/constants.js';
+import { BCRYPT_ROUNDS, ROUTE_DEVIATION, ROUTE_SCHEDULES_MAX } from '../src/config/constants.js';
 import bcrypt from 'bcrypt';
 
 // Suite del módulo ADM (ADM-01 a ADM-06): conductores y cuentas (C07, C13,
@@ -1018,6 +1018,19 @@ describe('red (ADM-01; C36, C40, C65–C69)', () => {
     });
     expect(response.status).toBe(400);
     expect(response.body.error.code).toBe('INVALID_SCHEDULE');
+  });
+
+  it('rechaza más horarios que días de la semana (C36)', async () => {
+    const stops = await Stop.findAll({ limit: 2, order: [['id', 'ASC']] });
+    const schedule = { dayOfWeek: 1, startTime: '07:00', endTime: '22:00' };
+    const response = await post('/api/v1/admin/routes', admin, {
+      lineId: freeLine.id,
+      direction: 'INBOUND',
+      stops: stops.map((stop) => ({ stopId: stop.id })),
+      schedules: Array.from({ length: ROUTE_SCHEDULES_MAX + 1 }, () => schedule),
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.error.details.map((detail) => detail.path)).toContain('schedules');
   });
 
   it('editar los paraderos invalida la geometría guardada (C65)', async () => {

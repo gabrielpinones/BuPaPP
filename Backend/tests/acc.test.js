@@ -170,7 +170,7 @@ describe('registro y verificación (ACC-01, C10, C12)', () => {
         termsAccepted: true,
       })
       .expect(409);
-    await agent()
+    const withoutTerms = await agent()
       .post('/api/v1/auth/register')
       .send({
         name: 'Sin términos',
@@ -180,6 +180,11 @@ describe('registro y verificación (ACC-01, C10, C12)', () => {
         termsAccepted: false,
       })
       .expect(400);
+    // El mensaje propio en español debe sobrevivir a la versión de zod (C28).
+    expect(withoutTerms.body.error.details).toContainEqual({
+      path: 'termsAccepted',
+      message: 'Debes aceptar los términos',
+    });
   });
 
   it('permite reenviar el código tras el período de espera', async () => {

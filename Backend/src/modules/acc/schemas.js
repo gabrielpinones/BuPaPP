@@ -10,7 +10,7 @@ export const passwordSchema = z.string().superRefine((value, ctx) => {
   const { missing } = validatePassword(value);
   for (const requirement of missing) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: 'custom',
       message: `La contraseña no cumple el requisito ${requirement}`,
     });
   }
@@ -31,9 +31,7 @@ const phone = z
   .regex(/^\+[1-9]\d{7,14}$/, 'El teléfono debe estar en formato E.164 (+569...)');
 const code6 = z.string().regex(/^\d{6}$/, 'El código tiene 6 dígitos');
 const token = z.string().min(10);
-const termsAccepted = z.literal(true, {
-  errorMap: () => ({ message: 'Debes aceptar los términos' }),
-});
+const termsAccepted = z.literal(true, { error: 'Debes aceptar los términos' });
 
 // Nombre visible: 2 a 50 caracteres, letras con tildes, espacios, apóstrofo
 // y guion (propuesta del equipo, C23).
@@ -85,7 +83,7 @@ export const schemas = {
   emailChangeVerify: z.object({ code: code6 }),
   preferences: z.object({
     theme: z.enum(['LIGHT', 'DARK', 'AUTO']),
-    notificationsByType: z.record(z.boolean()).optional(),
+    notificationsByType: z.record(z.string(), z.boolean()).optional(),
   }),
   historyQuery: z.object({
     page: z.coerce.number().int().min(1).optional(),

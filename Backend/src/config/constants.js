@@ -83,6 +83,8 @@ export const BCRYPT_ROUNDS = 12; // Convenciones · seguridad
 
 export const ROUTE_STOPS = { MIN: 2, MAX: 50 }; // C68
 
+export const ROUTE_SCHEDULES_MAX = 7; // C36: un horario por día de la semana
+
 export const STOPS_NEAR_RADIUS_DEFAULT_M = 500; // radio por defecto de paraderos cercanos (C39)
 export const SEARCH_MIN_LENGTH = 2; // largo mínimo de la búsqueda (propuesta equipo)
 

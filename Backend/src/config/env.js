@@ -34,7 +34,7 @@ const schema = z
   .superRefine((env, ctx) => {
     if (env.DB_DIALECT === 'postgres' && !env.DATABASE_URL) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['DATABASE_URL'],
         message: 'es obligatoria cuando DB_DIALECT=postgres',
       });

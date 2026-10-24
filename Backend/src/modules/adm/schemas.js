@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { SETTINGS_LIMITS } from '../../config/constants.js';
+import { ROUTE_SCHEDULES_MAX, SETTINGS_LIMITS } from '../../config/constants.js';
 import { INCIDENT_STATUS, INCIDENT_TYPE, SEVERITY, VEHICLE_STATUS } from '../../db/enums.js';
 
 // Validaciones del módulo ADM (C07, C13, C26, C36, C40, C45, C55, C59,
@@ -16,13 +16,15 @@ const routeStops = z
     message: 'El recorrido no puede repetir paraderos (C68)',
   });
 
-const routeSchedules = z.array(
-  z.object({
-    dayOfWeek: z.number().int().min(0).max(6),
-    startTime: timeHHMM,
-    endTime: timeHHMM,
-  }),
-);
+const routeSchedules = z
+  .array(
+    z.object({
+      dayOfWeek: z.number().int().min(0).max(6),
+      startTime: timeHHMM,
+      endTime: timeHHMM,
+    }),
+  )
+  .max(ROUTE_SCHEDULES_MAX);
 
 export const schemas = {
   listQuery: z.object({
