@@ -1,5 +1,6 @@
 import bcrypt from 'bcrypt';
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { Op } from 'sequelize';
 import {
   ACTIVATION_LINK_HOURS,
   BCRYPT_ROUNDS,
@@ -109,35 +110,94 @@ function lockedRemainingMinutes(user) {
   return Math.ceil((user.lockedUntil.getTime() - Date.now()) / 60000);
 }
 
+const lockedError = (minutes) =>
+  new AppError(
+    429,
+    'ACCOUNT_LOCKED',
+    `Cuenta bloqueada temporalmente; inténtalo de nuevo en ${minutes} min`,
+  );
+
+const lockUntil = () => new Date(Date.now() + LOGIN_LOCK.MINUTES * 60 * 1000);
+
 function assertNotLocked(user) {
   const remaining = lockedRemainingMinutes(user);
-  if (remaining > 0) {
-    throw new AppError(
-      429,
-      'ACCOUNT_LOCKED',
-      `Cuenta bloqueada temporalmente; inténtalo de nuevo en ${remaining} min`,
-    );
-  }
+  if (remaining > 0) throw lockedError(remaining);
 }
 
-async function recordFailedAttempt(user) {
-  user.failedLoginAttempts += 1;
-  if (user.failedLoginAttempts >= LOGIN_LOCK.MAX_ATTEMPTS) {
-    user.lockedUntil = new Date(Date.now() + LOGIN_LOCK.MINUTES * 60 * 1000);
-    user.failedLoginAttempts = 0; // la espera sustituye al contador
-  }
-  await user.save();
-  if (user.lockedUntil && user.lockedUntil > new Date()) {
+// Cada reintento de la reserva significa que otra solicitud avanzó el contador
+// o el bloqueo, y eso solo puede pasar unas pocas veces antes de que todas vean
+// el bloqueo; el tope evita un bucle sin fin si algo raro lo impidiera.
+const RESERVE_MAX_RETRIES = LOGIN_LOCK.MAX_ATTEMPTS * 4;
+
+// El contador de intentos fallidos cubre toda credencial del ingreso: la
+// contraseña, el código 2FA y la contraseña actual al cambiarla (C14, C18).
+// El intento se reserva ANTES de comparar la credencial, con una actualización
+// condicional atómica (compare-and-swap sobre el contador leído y sobre el
+// bloqueo): N solicitudes simultáneas ocupan N cupos distintos y solo las
+// primeras LOGIN_LOCK.MAX_ATTEMPTS llegan a comparar; el resto recibe 429 sin
+// que se evalúe su credencial. No usa transacciones: en SQLite, Sequelize no
+// serializa las simultáneas (la base en memoria comparte una sola conexión),
+// mientras que un UPDATE condicional es atómico en SQLite y en PostgreSQL.
+async function reserveAttempt(userId) {
+  for (let retry = 0; retry < RESERVE_MAX_RETRIES; retry += 1) {
+    const user = await User.findByPk(userId, {
+      attributes: ['id', 'failedLoginAttempts', 'lockedUntil'],
+    });
     assertNotLocked(user);
+    const current = user.failedLoginAttempts;
+    const attempt = current + 1;
+    const unchanged = {
+      id: userId,
+      failedLoginAttempts: current,
+      [Op.or]: [{ lockedUntil: null }, { lockedUntil: { [Op.lte]: new Date() } }],
+    };
+    if (attempt > LOGIN_LOCK.MAX_ATTEMPTS) {
+      // Cupos agotados con intentos aún en curso: se bloquea ya, para que un
+      // intento que nunca termine no deje el contador atascado.
+      const [locked] = await User.update(
+        { lockedUntil: lockUntil(), failedLoginAttempts: 0 },
+        { where: unchanged },
+      );
+      if (locked === 1) throw lockedError(LOGIN_LOCK.MINUTES);
+    } else {
+      const [reserved] = await User.update({ failedLoginAttempts: attempt }, { where: unchanged });
+      if (reserved === 1) return attempt;
+    }
   }
+  throw lockedError(LOGIN_LOCK.MINUTES);
 }
 
-async function clearFailedAttempts(user) {
-  if (user.failedLoginAttempts !== 0 || user.lockedUntil !== null) {
-    user.failedLoginAttempts = 0;
-    user.lockedUntil = null;
-    await user.save();
-  }
+// Credencial incorrecta: el último cupo bloquea la cuenta (la espera sustituye
+// al contador); los anteriores solo se quedan contados y el llamador responde 401.
+async function failAttempt(userId, attempt) {
+  if (attempt < LOGIN_LOCK.MAX_ATTEMPTS) return;
+  await User.update(
+    { lockedUntil: lockUntil(), failedLoginAttempts: 0 },
+    { where: { id: userId } },
+  );
+  throw lockedError(LOGIN_LOCK.MINUTES);
+}
+
+// La credencial era correcta pero el ingreso no termina todavía (cuenta sin
+// verificar, o 2FA pendiente): el cupo se devuelve y los fallos anteriores
+// siguen contando.
+async function releaseAttempt(userId) {
+  await User.decrement('failedLoginAttempts', {
+    where: { id: userId, failedLoginAttempts: { [Op.gt]: 0 } },
+  });
+}
+
+// El ingreso terminó bien: el contador y el bloqueo vuelven a cero.
+async function clearFailedAttempts(userId) {
+  await User.update(
+    { failedLoginAttempts: 0, lockedUntil: null },
+    {
+      where: {
+        id: userId,
+        [Op.or]: [{ failedLoginAttempts: { [Op.ne]: 0 } }, { lockedUntil: { [Op.ne]: null } }],
+      },
+    },
+  );
 }
 
 // ---------- sesiones ----------
@@ -230,7 +290,7 @@ export async function registerOrLoginWithGoogle({ idToken, verifyGoogleIdToken }
     );
   }
   if (existing) {
-    await clearFailedAttempts(existing);
+    await clearFailedAttempts(existing.id);
     const session = await createSession(existing);
     return { user: toPublicUser(existing), ...session, isNew: false };
   }
@@ -313,22 +373,28 @@ export async function login({ identifier, password }) {
       'La cuenta está deshabilitada; contacta al administrador',
     );
   }
+  const attempt = await reserveAttempt(user.id);
   if (!user.passwordHash || !(await bcrypt.compare(password, user.passwordHash))) {
-    await recordFailedAttempt(user);
+    await failAttempt(user.id, attempt);
     throw new UnauthorizedError(GENERIC_CREDENTIALS_MESSAGE);
   }
   if (!user.verifiedAt) {
+    await releaseAttempt(user.id);
     throw new AppError(
       403,
       'ACCOUNT_NOT_VERIFIED',
       'Tu cuenta no está verificada; revisa tu correo o teléfono para completar la verificación',
     );
   }
-  await clearFailedAttempts(user);
 
   if (user.twoFactorEnabled) {
+    // Con 2FA el ingreso termina en loginWithTwoFactor: aquí no se borra el
+    // contador, o quien conoce la contraseña alternaría login y códigos malos
+    // sin llegar nunca al bloqueo (C13, C14).
+    await releaseAttempt(user.id);
     return { twoFactorRequired: true, pendingToken: signTwoFactorPendingToken(user) };
   }
+  await clearFailedAttempts(user.id);
   const session = await createSession(user);
   return { user: toPublicUser(user), ...session };
 }
@@ -343,9 +409,13 @@ export async function loginWithTwoFactor({ pendingToken, code }) {
     throw new UnauthorizedError('La cuenta no está disponible');
   }
   assertNotLocked(user);
+  // Cada código cuenta para el bloqueo, igual que la contraseña (C13, C14).
+  const attempt = await reserveAttempt(user.id);
   if (!user.twoFactorSecret || !verifyTotp(decryptSecret(user.twoFactorSecret), code)) {
+    await failAttempt(user.id, attempt);
     throw new UnauthorizedError('El código de verificación no es válido');
   }
+  await clearFailedAttempts(user.id);
   const session = await createSession(user);
   return { user: toPublicUser(user), ...session };
 }
@@ -426,11 +496,12 @@ export async function confirmPhoneRecovery({ phone, code, password }) {
 
 export async function changePassword(user, { currentPassword, password }) {
   assertNotLocked(user);
+  const attempt = await reserveAttempt(user.id); // C18: mismo contador que el ingreso
   if (!user.passwordHash || !(await bcrypt.compare(currentPassword, user.passwordHash))) {
-    await recordFailedAttempt(user); // C18: mismo contador que el ingreso
+    await failAttempt(user.id, attempt);
     throw new UnauthorizedError('La contraseña actual no es correcta');
   }
-  await clearFailedAttempts(user);
+  await clearFailedAttempts(user.id);
   user.passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
   await user.save();
   await revokeAllSessions(user.id); // C16: la sesión se revoca al cambiar la contraseña

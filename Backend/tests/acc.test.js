@@ -46,7 +46,8 @@ import { createMigrator } from '../src/db/migrator.js';
 import { createApp } from '../src/app.js';
 import { clearRateLimits } from '../src/shared/rateLimit.js';
 import { DateTime } from 'luxon';
-import { BUSINESS_TIMEZONE } from '../src/config/constants.js';
+import { generateSync } from 'otplib';
+import { BUSINESS_TIMEZONE, LOGIN_LOCK } from '../src/config/constants.js';
 import {
   User,
   Driver,
@@ -437,6 +438,131 @@ describe('verificación en dos pasos (C13)', () => {
     const direct = await login('dosfactores@correo.cl');
     expect(direct.body.token).toBeTruthy();
     expect(direct.body.twoFactorRequired).toBeUndefined();
+  });
+});
+
+describe('bloqueo por intentos con solicitudes simultáneas y 2FA (C13, C14, C18)', () => {
+  const WRONG = 'Otra#Clave99';
+  const failedAttemptsOf = async (email) =>
+    (await User.findOne({ where: { email } })).failedLoginAttempts;
+
+  it('una ráfaga de contraseñas incorrectas ocupa los cupos y bloquea la cuenta', async () => {
+    await registerVerified('rafaga@correo.cl');
+    const burst = 20;
+    const responses = await Promise.all(
+      Array.from({ length: burst }, () => login('rafaga@correo.cl', WRONG)),
+    );
+    const statuses = responses.map((response) => response.status);
+    // Solo los cupos anteriores al último llegan a comparar y responden 401; el
+    // último cupo bloquea y el resto de la ráfaga recibe 429 sin que se evalúe.
+    const comparisons = LOGIN_LOCK.MAX_ATTEMPTS - 1;
+    expect(statuses.filter((status) => status === 401)).toHaveLength(comparisons);
+    expect(statuses.filter((status) => status === 429)).toHaveLength(burst - comparisons);
+
+    const user = await User.findOne({ where: { email: 'rafaga@correo.cl' } });
+    expect(user.failedLoginAttempts).toBe(0); // la espera sustituye al contador
+    expect(user.lockedUntil.getTime()).toBeGreaterThan(Date.now());
+    // Con la cuenta bloqueada, ni la contraseña correcta entra.
+    expect((await login('rafaga@correo.cl')).status).toBe(429);
+  });
+
+  it('tres fallos seguidos y un acierto dejan el contador en cero', async () => {
+    await registerVerified('contador@correo.cl');
+    for (let i = 0; i < 3; i += 1) {
+      expect((await login('contador@correo.cl', WRONG)).status).toBe(401);
+    }
+    expect(await failedAttemptsOf('contador@correo.cl')).toBe(3);
+    expect((await login('contador@correo.cl')).status).toBe(200);
+    expect(await failedAttemptsOf('contador@correo.cl')).toBe(0);
+  });
+
+  it('el cambio de contraseña usa el mismo contador, también en ráfaga (C18)', async () => {
+    await registerVerified('cambiaraf@correo.cl');
+    const { token } = (await login('cambiaraf@correo.cl')).body;
+    const burst = 10;
+    const responses = await Promise.all(
+      Array.from({ length: burst }, () =>
+        agent().post('/api/v1/auth/password/change').set('Authorization', `Bearer ${token}`).send({
+          currentPassword: WRONG,
+          password: 'Cambio#Clave1',
+          confirmPassword: 'Cambio#Clave1',
+        }),
+      ),
+    );
+    const statuses = responses.map((response) => response.status);
+    const comparisons = LOGIN_LOCK.MAX_ATTEMPTS - 1;
+    expect(statuses.filter((status) => status === 401)).toHaveLength(comparisons);
+    expect(statuses.filter((status) => status === 429)).toHaveLength(burst - comparisons);
+    const user = await User.findOne({ where: { email: 'cambiaraf@correo.cl' } });
+    expect(user.lockedUntil.getTime()).toBeGreaterThan(Date.now());
+  });
+
+  describe('cuenta con verificación en dos pasos', () => {
+    const email = 'dosfactoresbloqueo@correo.cl';
+    let secret;
+    const validCode = () => generateSync({ secret, digits: 6, period: 30 });
+    const wrongCode = () => String((Number(validCode()) + 1) % 1_000_000).padStart(6, '0');
+    // Contraseña correcta: devuelve el token pendiente a la espera del código.
+    const startLogin = async () => {
+      const response = await login(email);
+      expect(response.status).toBe(200);
+      return response.body.pendingToken;
+    };
+    const sendCode = (pendingToken, code) =>
+      agent().post('/api/v1/auth/2fa').send({ pendingToken, code });
+
+    beforeAll(async () => {
+      await registerVerified(email);
+      const { token } = (await login(email)).body;
+      const enable = await agent()
+        .post('/api/v1/auth/2fa/enable')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+      secret = enable.body.secret;
+      await agent()
+        .post('/api/v1/auth/2fa/confirm')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ code: validCode() })
+        .expect(200);
+    });
+
+    it('empezar el ingreso sin completarlo no consume intentos', async () => {
+      for (let i = 0; i < LOGIN_LOCK.MAX_ATTEMPTS + 1; i += 1) await startLogin();
+      const user = await User.findOne({ where: { email } });
+      expect(user.failedLoginAttempts).toBe(0);
+      expect(user.lockedUntil).toBeNull();
+    });
+
+    it('los códigos incorrectos cuentan y volver a entrar con la contraseña no los borra', async () => {
+      const first = await startLogin();
+      for (let i = 0; i < LOGIN_LOCK.MAX_ATTEMPTS - 1; i += 1) {
+        expect((await sendCode(first, wrongCode())).status).toBe(401);
+      }
+      expect(await failedAttemptsOf(email)).toBe(LOGIN_LOCK.MAX_ATTEMPTS - 1);
+
+      // Quien conoce la contraseña no puede alternar «entrar» y «probar códigos»:
+      // el paso de la contraseña devuelve su cupo pero conserva los fallos.
+      const second = await startLogin();
+      expect(await failedAttemptsOf(email)).toBe(LOGIN_LOCK.MAX_ATTEMPTS - 1);
+      const locked = await sendCode(second, wrongCode());
+      expect(locked.status).toBe(429);
+      expect(locked.body.error.code).toBe('ACCOUNT_LOCKED');
+
+      // Bloqueada, ni el código correcto ni la contraseña sirven.
+      expect((await sendCode(second, validCode())).status).toBe(429);
+      expect((await login(email)).status).toBe(429);
+    });
+
+    it('al vencer el bloqueo, el código correcto entra y el contador vuelve a cero', async () => {
+      await User.update({ lockedUntil: new Date(Date.now() - 1000) }, { where: { email } });
+      const pendingToken = await startLogin();
+      const done = await sendCode(pendingToken, validCode());
+      expect(done.status).toBe(200);
+      expect(done.body.token).toBeTruthy();
+      const user = await User.findOne({ where: { email } });
+      expect(user.failedLoginAttempts).toBe(0);
+      expect(user.lockedUntil).toBeNull();
+    });
   });
 });
 
