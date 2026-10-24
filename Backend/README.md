@@ -17,6 +17,8 @@ npm run dev            # http://localhost:3000 — docs en http://localhost:3000
 
 Generar secretos válidos: `openssl rand -hex 32` (sirve tanto para `JWT_SECRET` como para `TOTP_ENCRYPTION_KEY`). `.env.example` los deja vacíos a propósito: el servidor no arranca hasta que los completes, y con `NODE_ENV=production` rechaza además los valores de ejemplo y las claves de un solo carácter repetido. En el despliegue hay que definir `NODE_ENV=production`; sin eso esa guarda no corre.
 
+Además, en un despliegue: `ADMIN_SEED_PASSWORD` (en producción el seed la exige, no genera claves y solo siembra el admin; `SEED_DEMO_DATA=true` siembra también el catálogo de demostración), `TRUST_PROXY=1` si hay un proxy inverso delante (sin él, los límites por IP ven a todos los clientes como uno solo) y `UPLOADS_DIR` apuntando a un volumen persistente.
+
 | Script                 | Qué hace                                                                                                                  |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `npm run dev`          | Servidor con recarga automática (`node --watch`)                                                                          |
@@ -48,8 +50,8 @@ src/
 ├── app.js         aplicación Express (sin listen, para las pruebas)
 └── server.js      servidor HTTP + Socket.IO + apagado ordenado
 scripts/           migrate.js · seed.js · simulate.js
-tests/             suite Vitest (317 pruebas)
-uploads/           fotos de perfil e incidencias (fases 2 y 6)
+tests/             suite Vitest (340 pruebas)
+uploads/           fotos de perfil e incidencias con nombre aleatorio (fases 2 y 6; carpeta configurable con UPLOADS_DIR)
 data/              archivo SQLite (ignorado por git, se crea solo)
 ```
 
@@ -78,34 +80,37 @@ Los valores que el administrador ajusta en vivo viven en la tabla `operation_set
 
 El resto de los parámetros vive en `src/config/constants.js`:
 
-| Parámetro                             | Valor                                                            | Consulta      |
-| ------------------------------------- | ---------------------------------------------------------------- | ------------- |
-| Sesión de usuario (JWT)               | 7 días                                                           | C15           |
-| Sesión de invitado                    | 24 h sin actividad                                               | C06           |
-| Bloqueo por intentos fallidos         | 5 intentos → 15 min (contraseña, código 2FA y contraseña actual) | C13, C14, C18 |
-| Código de verificación (correo y SMS) | 6 dígitos · 15 min · reenvío 60 s · 5 intentos                   | C10, C12      |
-| Enlace de recuperación                | 30 min, un solo uso                                              | C19           |
-| Código de recuperación por SMS        | 6 dígitos · 10 min · 5 intentos                                  | C20           |
-| Enlace de activación del conductor    | 72 h, un solo uso                                                | C07           |
-| 2FA (TOTP)                            | 6 dígitos · paso 30 s · tolerancia 1 paso                        | C13           |
-| Contraseña                            | 8–15 con mayúscula, minúscula, número y símbolo                  | C09           |
-| Foto de perfil                        | JPG/PNG · 2 MB · 512 × 512 px                                    | C22           |
-| Foto de incidencia                    | JPG/PNG · 5 MB · 1600 px de lado mayor                           | C61           |
-| Alias                                 | 1–15 caracteres A–Z y 0–9                                        | C23           |
-| Envío de GPS del conductor (lado app) | cada 5 s o 10 m, solo con viaje en curso                         | C05           |
-| Precisión mínima del GPS              | se descartan lecturas peores que 50 m                            | C03           |
-| Ocultar vehículo al pasajero          | 10 min sin datos                                                 | C43           |
-| Desvío de ruta                        | más de 100 m durante 60 s                                        | C78           |
-| Inicio anticipado                     | turno 30 min · viaje 15 min                                      | C53           |
-| Recordatorio de turno                 | 30 min antes                                                     | C83           |
-| Turno no realizado                    | 1 h después de su término                                        | C64           |
-| Cierre automático en el terminal      | 15 min tras llegar al último paradero                            | C55           |
-| Plazo para justificar atrasos         | 24 h tras el término del turno                                   | C63           |
-| Nuevo episodio de pérdida de GPS      | tras 60 s de señal estable                                       | C84           |
-| Retención de avisos                   | 90 días                                                          | C82           |
-| Paginación del historial              | 20 registros por página                                          | C32           |
-| Paraderos por recorrido               | 2 a 50, sin repetir                                              | C68           |
-| Costo de bcrypt                       | 12                                                               | Convenciones  |
+| Parámetro                               | Valor                                                            | Consulta             |
+| --------------------------------------- | ---------------------------------------------------------------- | -------------------- |
+| Sesión de usuario (JWT)                 | 7 días                                                           | C15                  |
+| Sesión de invitado                      | 24 h sin actividad                                               | C06                  |
+| Bloqueo por intentos fallidos           | 5 intentos → 15 min (contraseña, código 2FA y contraseña actual) | C13, C14, C18        |
+| Intentos fallidos del código de vínculo | 20 respuestas de error por IP y 15 min; los aciertos no cuentan  | C45 (propuesta)      |
+| Código de verificación (correo y SMS)   | 6 dígitos · 15 min · reenvío 60 s · 5 intentos                   | C10, C12             |
+| Enlace de recuperación                  | 30 min, un solo uso                                              | C19                  |
+| Código de recuperación por SMS          | 6 dígitos · 10 min · 5 intentos                                  | C20                  |
+| Enlace de activación del conductor      | 72 h, un solo uso                                                | C07                  |
+| 2FA (TOTP)                              | 6 dígitos · paso 30 s · tolerancia 1 paso                        | C13                  |
+| Contraseña                              | 8–15 con mayúscula, minúscula, número y símbolo                  | C09                  |
+| Foto de perfil                          | JPG/PNG · 2 MB · 512 × 512 px                                    | C22                  |
+| Foto de incidencia                      | JPG/PNG · 5 MB · 1600 px de lado mayor                           | C61                  |
+| Nombre de las fotos subidas             | 128 bits aleatorios (32 caracteres hexadecimales)                | C22, C61 (propuesta) |
+| Alias                                   | 1–15 caracteres A–Z y 0–9                                        | C23                  |
+| Envío de GPS del conductor (lado app)   | cada 5 s o 10 m, solo con viaje en curso                         | C05                  |
+| Precisión mínima del GPS                | se descartan lecturas peores que 50 m                            | C03                  |
+| Hora de las lecturas del GPS            | se descartan las fechadas más de 60 s por delante del servidor   | C54, C85 (propuesta) |
+| Ocultar vehículo al pasajero            | 10 min sin datos                                                 | C43                  |
+| Desvío de ruta                          | más de 100 m durante 60 s                                        | C78                  |
+| Inicio anticipado                       | turno 30 min · viaje 15 min                                      | C53                  |
+| Recordatorio de turno                   | 30 min antes                                                     | C83                  |
+| Turno no realizado                      | 1 h después de su término                                        | C64                  |
+| Cierre automático en el terminal        | 15 min tras llegar al último paradero                            | C55                  |
+| Plazo para justificar atrasos           | 24 h tras el término del turno                                   | C63                  |
+| Nuevo episodio de pérdida de GPS        | tras 60 s de señal estable                                       | C84                  |
+| Retención de avisos                     | 90 días                                                          | C82                  |
+| Paginación del historial                | 20 registros por página                                          | C32                  |
+| Paraderos por recorrido                 | 2 a 50, sin repetir                                              | C68                  |
+| Costo de bcrypt                         | 12                                                               | Convenciones         |
 
 > Nota: la tabla «Parámetros» original incluía la cercanía pasajero–vehículo (200 m, C46). El CEO **rechazó** esa validación el 13-10-2026, así que ese parámetro no existe ni aquí ni en `operation_settings`.
 
@@ -189,18 +194,18 @@ Marcar el aviso como leído no cambia el estado de la incidencia (C73).
 
 - **SQLite en desarrollo** (`data/voybus.sqlite`), modo WAL y claves foráneas activas — ambos verificados con pruebas (`tests/database.test.js`).
 - El pool de Sequelize queda en **una conexión** para SQLite: los PRAGMA son por conexión y así aplican de forma determinista; SQLite tiene un solo escritor de todas formas (mitigación de R5).
-- **PostgreSQL en producción** (RNF-08, RNF-15): `DB_DIALECT=postgres` + `DATABASE_URL`; los paquetes `pg` y `pg-hstore` ya están en las dependencias. En local: `docker compose --profile postgres up -d postgres`, `DATABASE_URL=postgres://voybus@localhost:5432/voybus`, y después `npm run migrate && npm run seed && npm run dev`. Verificado con PostgreSQL 17: las 7 migraciones (también deshacerlas y rehacerlas), el seed, el arranque del servidor con el cron y las suites de módulos. Un PostgreSQL gestionado suele exigir contraseña y SSL (`?sslmode=require` en la URL): eso no se probó.
+- **PostgreSQL en producción** (RNF-08, RNF-15): `DB_DIALECT=postgres` + `DATABASE_URL`; los paquetes `pg` y `pg-hstore` ya están en las dependencias. En local: `docker compose --profile postgres up -d postgres`, `DATABASE_URL=postgres://voybus@localhost:5432/voybus`, y después `npm run migrate && npm run seed && npm run dev`. Verificado con PostgreSQL 17: las 7 migraciones (también deshacerlas y rehacerlas), el seed (también el de producción, que solo crea el admin), el arranque del servidor con el cron y las suites de módulos. Un PostgreSQL gestionado suele exigir contraseña y SSL (`?sslmode=require` en la URL): eso no se probó.
 - **Pruebas sobre PostgreSQL**: con `TEST_DATABASE_URL` la suite usa PostgreSQL en vez de SQLite en memoria. Cada archivo recrea el esquema `public` de esa base, así que su nombre debe llevar «test» (si no, la suite se niega a correr). `database.test.js` y `migrations.test.js` son de SQLite por naturaleza (WAL, archivo) y se omiten:
 
 ```bash
 docker compose --profile postgres up -d postgres
 docker compose exec postgres createdb -U voybus voybus_test
 TEST_DATABASE_URL=postgres://voybus@localhost:5432/voybus_test \
-  npx vitest run --no-file-parallelism tests/{acc,adm,gps,models,ntf,red,veh,via}.test.js
+  npx vitest run --no-file-parallelism tests/{acc,adm,gps,models,ntf,red,seed,veh,via}.test.js
 ```
 
 - **Migraciones con umzug** (no sequelize-cli): sequelize-cli asume CommonJS y choca con `"type": "module"`; umzug corre módulos ES de forma nativa y da up/down programático para scripts y pruebas.
-- `npm run seed` es idempotente: si la migración se deshizo y rehízo, restaura la fila por defecto de `operation_settings` aunque el seeder ya figure como ejecutado. El seeder `002-demo-data.js` crea el catálogo de desarrollo: admin con `ADMIN_SEED_EMAIL`, 3 líneas con ida y vuelta y sus horarios, 10 paraderos, 10 vehículos, 3 conductores y turnos de hoy con un viaje en curso cada uno (C44). Las claves iniciales salen de `ADMIN_SEED_PASSWORD` o se generan al azar y se muestran una vez en los logs.
+- `npm run seed` es idempotente: si la migración se deshizo y rehízo, restaura la fila por defecto de `operation_settings` aunque el seeder ya figure como ejecutado. El seeder `002-demo-data.js` crea el admin con `ADMIN_SEED_EMAIL` y, salvo en producción, el catálogo de desarrollo: 3 líneas con ida y vuelta y sus horarios, 10 paraderos, 10 vehículos, 3 conductores y turnos de hoy con un viaje en curso cada uno (C44). En desarrollo las claves iniciales salen de `ADMIN_SEED_PASSWORD` o se generan al azar y se muestran una vez en los logs. Con `NODE_ENV=production` el seed solo crea el admin: exige `ADMIN_SEED_PASSWORD` (falla sin ella y nunca genera ni registra una clave) y omite la demostración, porque trae conductores con la clave del admin y vehículos con códigos de vínculo previsibles (`VB-001`). `SEED_DEMO_DATA=true` la siembra igual (con un aviso en el log) y `false` la omite en desarrollo. Si ya corriste el seed sin la demostración y la quieres después, borra la fila `002-demo-data.js` de `sequelize_seeders` y repite `npm run seed`: cada bloque se salta si ya hay datos.
 - **Modelo de datos (Fase 1)**: las 25 tablas del diagrama 7 en 6 migraciones por bloques (cuentas, red, operación, vínculo, avisos); enumeraciones compartidas en `src/db/enums.js`. Únicos simples y compuestos, CHECK (propietario único, day_of_week 0–6) e índices únicos parciales (vinculación activa, solicitud abierta, dedup) creados en las migraciones. La migración 007 agrega `verification_tokens.created_at` (necesario para el reenvío a los 60 s, C10/C12; no estaba en el diagrama 7).
 - Ojo al escribir migraciones nuevas: en SQLite, agregar un CHECK con `addConstraint` reconstruye la tabla y **destruye los índices creados antes**; por eso en estas migraciones el CHECK siempre va primero y los índices después.
 - Ojo al escribir seeders nuevos: umzug los carga con `import()` dinámico y, bajo Vitest, ese módulo puede caer en un segundo grafo con **otra instancia de Sequelize** (otra base `:memory:` vacía). Por eso los seeders trabajan sobre el `context` que les pasa umzug (`queryInterface.sequelize`) definiendo los modelos con las funciones puras `defineX` de `src/db/models/`, nunca sobre el singleton de `models/index.js`.
@@ -217,8 +222,11 @@ TEST_DATABASE_URL=postgres://voybus@localhost:5432/voybus_test \
 - Las páginas de los enlaces de correo (`GET /auth/password/reset` y `GET /auth/activate`) sirven su JavaScript desde `/auth/token-form.js`: la CSP de helmet solo admite scripts del mismo origen, así que un `<script>` en línea queda bloqueado (comprobado en un navegador real).
 - Bloqueo por intentos (C13, C14, C18): el intento se reserva antes de comparar la credencial, con una actualización condicional atómica, y el código 2FA cuenta para el mismo contador. Una ráfaga de 40 logins simultáneos compara 4 veces y el resto recibe 429. Con 2FA, acertar la contraseña devuelve su cupo pero no borra los fallos previos, así que no se puede alternar «entrar» y «probar códigos».
 - En producción el servidor rechaza el `JWT_SECRET` de ejemplo y las claves de un solo carácter repetido; `.env.example` va con ambos secretos vacíos.
-- Límite de solicitudes por IP en `/auth` (100 por 15 min, ventana fija en memoria; `src/shared/rateLimit.js`).
+- Límite de solicitudes por IP en `/auth` (100 por 15 min, ventana fija en memoria; `src/shared/rateLimit.js`). `POST /links` tiene un tope propio de 20 respuestas de error por IP y ventana, porque el código de vínculo tiene 6 dígitos (C45): los aciertos devuelven su cupo, así que el uso normal no cuenta, y el cupo se toma antes de ejecutar la ruta, por lo que una ráfaga de 60 intentos simultáneos deja 20 respuestas 404 y 40 respuestas 429.
+- La IP sale de `req.ip`. Detrás de un proxy inverso hay que definir `TRUST_PROXY` (saltos de proxy de confianza; 0 por defecto, que ignora `X-Forwarded-For`): sin eso todos los clientes comparten la IP del proxy y un solo atacante agotaría el cupo de todos. Un valor mayor que los proxies reales deja falsear la IP con `X-Forwarded-For` y esquivar los límites.
+- El lote de GPS descarta las lecturas fechadas más de 60 s por delante del reloj del servidor (`discardedFuture`): una hora futura dejaba la última señal del viaje por delante del reloj, la posición dejaba de avanzar y el aviso de pérdida de GPS no salía (C85).
 - Las fotos de perfil se validan por tipo real (magic bytes con sharp), se reescalan a 512×512 y se sirven sin metadatos (C22).
+- Las fotos de perfil y de incidencias se guardan con 128 bits aleatorios en el nombre (`uploads/<carpeta>/<32 hex>.jpg`) y se sirven como estáticas sin autenticación, para que la app las muestre sin cabecera: quien conoce la URL ve la foto, y la URL solo la reciben quienes ya pueden verla. Antes el nombre era el id, y bastaba recorrer ids para bajar todas. Reemplazar o quitar la foto de perfil borra el archivo anterior, y `/uploads` no lista carpetas.
 - Dependencias: `npm audit` queda en 0 (revisado el 2026-10-24) con `body-parser` 1.20.9 (entra por el rango de `express` 4 y se fija en el lock), `multer` 2.5, `nodemailer` 10.2, `sqlite3` 6 (ya no arrastra `node-gyp` ni `tar` 6), `node-cron` 4, `zod` 4, `expo-server-sdk` 8 y `overrides.uuid` ^11.1.1. Sequelize 6 fija `uuid` 8 y ninguna versión de la línea 6 lo actualiza; el aviso afecta a `v3/v5/v6` con buffer y Sequelize solo usa `v1/v4`, así que el override es preventivo. No usar `npm audit fix --force`: propone bajar Sequelize a 3.30.0.
 - Node mínimo 22.12: Node 20 llegó a fin de vida el 2026-04-30 y ya no recibe parches de seguridad, y `expo-server-sdk` 7 en adelante exige 22.12. Se probó con 22.12.0 (el mínimo) y con 24.
 - Los avisos de `tar` y `node-gyp` eran de instalación (descomprimir binarios y compilar), no del servidor en ejecución.
@@ -332,11 +340,11 @@ Decisiones que no están en los documentos (opción conservadora; se pueden ajus
 - Fase 2 — cambiar la contraseña revoca **todas** las sesiones, incluida la actual (lectura literal del parámetro de C15/C16: «se revoca al cambiar la contraseña»); hay que iniciar sesión de nuevo.
 - Fase 2 — desactivar el 2FA exige un código TOTP válido; quien pierda el autenticador depende del restablecimiento del admin (C13, en la Fase de administración).
 - Fase 2 — sin `GOOGLE_CLIENT_ID`, el acceso con Google responde 503 (`GOOGLE_NOT_CONFIGURED`); el código de verificación se invalida al agotar los 5 intentos (hay que pedir uno nuevo, C10/C12).
-- Fase 2 — las fotos de perfil se sirven sin autenticación en `/uploads` (la app debe poder mostrarlas; la protección no está en los documentos y se deja como mejora); la sesión de invitado se desliza con cada solicitud autenticada (24 h sin actividad, C06).
+- Fase 2 — las fotos de perfil se sirven sin autenticación en `/uploads` (la app debe poder mostrarlas); desde la revisión el nombre del archivo es aleatorio (ver «Seguridad»); la sesión de invitado se desliza con cada solicitud autenticada (24 h sin actividad, C06).
 - Fase 3 — el listado de líneas muestra las ACTIVE y las SUSPENDED (esta última con su motivo, según RED-01: «las suspendidas se muestran con un aviso») y oculta las INACTIVE; suspender una línea INACTIVE responde 409.
 - Fase 3 — los horarios de un recorrido se entregan ordenados por dayOfWeek (0 a 6) y las horas en formato `HH:MM`.
 - Fase 3 — la geometría de los recorridos sembrados queda PENDING: se calcula con `POST /api/v1/admin/routes/:id/recalculate` una vez definido `ORS_API_KEY` (sin clave responde 503 y el estado no cambia).
-- Fase 3 — contraseñas del seed: los documentos no dicen cómo entra el admin por primera vez; con `ADMIN_SEED_PASSWORD` definida esa es la clave del admin y de los conductores de prueba, y si no se define, el seed genera una aleatoria y la muestra una vez en los logs.
+- Fase 3 — contraseñas del seed: los documentos no dicen cómo entra el admin por primera vez; con `ADMIN_SEED_PASSWORD` definida esa es la clave del admin y de los conductores de prueba, y si no se define, el seed genera una aleatoria y la muestra una vez en los logs (solo fuera de producción: allí es obligatoria).
 - Fase 4 — la sala `trip:{id}` se restringió en la Fase 5: solo entran el conductor de ese viaje, los admin y pasajeros/invitados con una vinculación activa en él.
 - Fase 4 — el límite de 30 s entre lecturas consecutivas del cálculo de paso (C51) reutiliza `stale_location_seconds`: son la misma noción de «señal atrasada».
 - Fase 4 — ocultación de vehículos según C43: entre 30 s y 10 min sin datos el vehículo se muestra a pasajeros e invitados «en gris» (`stale: true`) con la hora de su última señal; a los 10 min (`HIDE_VEHICLE_AFTER_SECONDS = 600`, constante de `constants.js`) se oculta. El admin lo sigue viendo marcado `signalLost: true` desde los 120 s (`lost_location_seconds`) — ese umbral de marcado es decisión nuestra; los 120 s solo sirven, según el CEO, para los avisos de GPS perdido (C04, C85, fase 8).
@@ -368,6 +376,9 @@ Decisiones que no están en los documentos (opción conservadora; se pueden ajus
 - Fase 8 — No se agregó `read-all` ni un endpoint de contador: `GET /notifications?unread=true` entrega el `total`.
 - Revisión — `reserveAttempt` (contador de intentos) no usa transacciones: en SQLite, Sequelize no serializa las simultáneas (la base en memoria comparte una conexión y el segundo `BEGIN` falla), y una actualización condicional es atómica en SQLite y en PostgreSQL.
 - Revisión — `GET /stops?q=` normaliza el texto como la búsqueda global (minúsculas y sin tildes); los filtros `status` de `/admin/drivers` y `/admin/shifts` son enumeraciones (400 con un valor ajeno); las solicitudes de cada entrada del historial salen de la más antigua a la más reciente.
+- Revisión — el documento no dice qué sembrar en un despliegue. Propuesta nuestra: producción siembra solo el admin, con `ADMIN_SEED_PASSWORD` obligatoria, y la demostración queda para desarrollo y pruebas, o para un entorno de demostración que la pida con `SEED_DEMO_DATA=true`.
+- Revisión — los documentos tampoco fijan un tope de intentos del código de vínculo ni una tolerancia de reloj para el GPS. Propuestas nuestras: 20 respuestas de error por IP y 15 min en `/links` (`LINK_RATE_LIMIT`) y 60 s de tolerancia (`GPS_CLOCK_SKEW_SECONDS`), ambas en `constants.js`. Una lectura descartada por su hora no es un error: el lote responde 200 con `discardedFuture`, como con la precisión, para que una hora mala no deje a la app reintentando el mismo lote.
+- Revisión — variables nuevas, todas opcionales: `SEED_DEMO_DATA`, `TRUST_PROXY` (0) y `UPLOADS_DIR` (`uploads`).
 
 ## Dudas abiertas
 
@@ -377,4 +388,7 @@ Decisiones que no están en los documentos (opción conservadora; se pueden ajus
 - `sqlite3` 6.0.0 marcó su repositorio como sin mantenimiento. Sequelize 6 solo acepta esa librería para SQLite, así que no hay reemplazo sin cambiar de ORM. En producción se usa PostgreSQL; el riesgo queda en desarrollo y pruebas.
 - `GET /me/history` pagina por filas unidas: con `subQuery: false` el `LIMIT` cuenta vinculaciones por solicitudes, así que con `pageSize=2` y vinculaciones de 2 solicitudes cada página trae 1 entrada y el `total` no cuadra con las páginas. Hallado al verificar PostgreSQL; sin corregir.
 - Las transacciones simultáneas en SQLite: con la base en memoria (pruebas) el segundo `BEGIN` falla; con archivo cada transacción abre su propia conexión y podría dar `SQLITE_BUSY`, algo que no se midió. Lo usan el lote de GPS y el cierre de viajes; en PostgreSQL no ocurre.
+- El código de vínculo sigue con 6 dígitos (`VB-######`, C45). Con el tope de 20 errores por IP y 15 min, recorrerlo desde una sola IP lleva unos 50 días (con 10 vehículos en servicio, unas 100 000 pruebas en promedio, a 1 920 por día), pero quien tenga muchas IP aún puede. Alargarlo (por ejemplo 8 caracteres alfanuméricos) cambia lo que teclea el pasajero y obliga a reimprimir los QR: decisión del equipo.
+- Las fotos se sirven sin autenticación con un nombre aleatorio. Servirlas solo a su dueño y a los administradores exigiría un endpoint con sesión y que la app envíe la cabecera `Authorization` al mostrarlas.
+- Las fotos subidas antes de este cambio conservan su nombre por id (`profiles/<id>.jpg`, `incidents/<id>.jpg`) hasta que se reemplacen o se quiten, y las de incidencias no se reemplazan. Si una base de desarrollo tiene fotos reales, hay que borrarlas o renombrarlas a mano.
 - Las propuestas de esta fase que el CEO no revisó (rangos de `operation_settings`, definición de `completionRate`, recorrido como ruta en las incidencias) quedan listadas arriba para que el equipo las confirme.

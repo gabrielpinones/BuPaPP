@@ -567,7 +567,10 @@ export const openapiDocument = {
           },
         },
         responses: {
-          200: { description: 'Perfil con photoUrl nueva' },
+          200: {
+            description:
+              'Perfil con photoUrl nueva: un nombre aleatorio que cambia con cada foto. La anterior deja de existir',
+          },
           400: { $ref: '#/components/responses/BadRequest' },
         },
       },
@@ -576,7 +579,7 @@ export const openapiDocument = {
         summary: 'Quitar la foto (vuelve a la predeterminada, C22)',
         operationId: 'removePhoto',
         security: [{ bearerAuth: [] }],
-        responses: { 200: { description: 'Foto eliminada' } },
+        responses: { 200: { description: 'Foto eliminada; su URL deja de servir' } },
       },
     },
     '/me/email': {
@@ -967,7 +970,7 @@ export const openapiDocument = {
         tags: ['GPS'],
         summary: 'Enviar un lote de posiciones del GPS del conductor (C79, C54)',
         description:
-          'Solo con un viaje en curso asignado al conductor. Descarta lecturas con precisión peor que 50 m (C03), guarda la última posición, marca los paraderos superados o sin registro (C03, C51) y publica vehicle:position por Socket.IO. Requiere rol DRIVER.',
+          'Solo con un viaje en curso asignado al conductor. Descarta lecturas con precisión peor que 50 m (C03) y las fechadas más de 60 s por delante de la hora del servidor (discardedFuture: una hora futura congelaría la posición y taparía el aviso de pérdida de GPS, C85), guarda la última posición, marca los paraderos superados o sin registro (C03, C51) y publica vehicle:position por Socket.IO. Un lote con lecturas descartadas responde 200 igual. Requiere rol DRIVER.',
         operationId: 'submitTripLocations',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
@@ -1066,7 +1069,9 @@ export const openapiDocument = {
           'Solo exige que el código corresponda a un vehículo con un viaje en curso (C46): ' +
           'no se valida la ubicación del pasajero. Una vinculación activa por pasajero o ' +
           'invitado. Devuelve el resumen del viaje y los paraderos aún no superados (doc 2.2). ' +
-          'Acepta cuenta de pasajero o sesión de invitado (C06).',
+          'Acepta cuenta de pasajero o sesión de invitado (C06). El código tiene 6 dígitos, así ' +
+          'que cada IP admite 20 respuestas de error (404 o 409) por ventana de 15 min; los ' +
+          'aciertos no cuentan y, agotado el cupo, responde 429 aun con un código correcto.',
         operationId: 'createLinkage',
         security: [{ bearerAuth: [] }],
         requestBody: {
@@ -1088,6 +1093,7 @@ export const openapiDocument = {
           409: {
             description: 'Sin viaje en curso (NO_TRIP_IN_PROGRESS) o ya vinculado (ALREADY_LINKED)',
           },
+          429: { $ref: '#/components/responses/RateLimited' },
         },
       },
     },
@@ -2867,7 +2873,11 @@ export const openapiDocument = {
           email: { type: ['string', 'null'] },
           phone: { type: ['string', 'null'] },
           authProvider: { type: 'string', enum: ['EMAIL', 'PHONE', 'GOOGLE'] },
-          photoUrl: { type: ['string', 'null'] },
+          photoUrl: {
+            type: ['string', 'null'],
+            description:
+              '/uploads/profiles/<32 hex>.jpg. Se sirve sin autenticación: el nombre aleatorio es el secreto, y cambia al reemplazar la foto',
+          },
           verifiedAt: { type: ['string', 'null'], format: 'date-time' },
           twoFactorEnabled: { type: 'boolean' },
           createdAt: { type: 'string', format: 'date-time' },
@@ -2929,7 +2939,12 @@ export const openapiDocument = {
             type: 'number',
             description: 'Precisión del GPS; las lecturas peores que 50 m se descartan (C03)',
           },
-          recordedAt: { type: 'string', format: 'date-time' },
+          recordedAt: {
+            type: 'string',
+            format: 'date-time',
+            description:
+              'Hora de la lectura según el dispositivo. Se descarta si supera la hora del servidor en más de 60 s',
+          },
         },
       },
       DetectedStop: {
@@ -2947,7 +2962,15 @@ export const openapiDocument = {
         properties: {
           received: { type: 'integer' },
           accepted: { type: 'integer' },
-          discardedAccuracy: { type: 'integer' },
+          discardedAccuracy: {
+            type: 'integer',
+            description: 'Lecturas descartadas por precisión peor que 50 m',
+          },
+          discardedFuture: {
+            type: 'integer',
+            description:
+              'Lecturas descartadas por tener una hora más de 60 s en el futuro (revisar el reloj del dispositivo)',
+          },
           lastPosition: {
             type: ['object', 'null'],
             properties: {
@@ -3297,7 +3320,11 @@ export const openapiDocument = {
           type: { type: 'string', enum: ['VEHICLE', 'ROUTE'] },
           severity: { type: 'string', enum: ['LOW', 'MEDIUM', 'HIGH'] },
           description: { type: 'string' },
-          photoUrl: { type: ['string', 'null'] },
+          photoUrl: {
+            type: ['string', 'null'],
+            description:
+              '/uploads/incidents/<32 hex>.jpg. Se sirve sin autenticación: el nombre aleatorio es el secreto',
+          },
           status: { type: 'string', enum: ['OPEN', 'REVIEWED', 'RESOLVED'] },
           tripId: { type: ['integer', 'null'] },
           vehicleId: { type: 'integer' },
