@@ -865,6 +865,15 @@ describe('red (ADM-01; C36, C40, C65–C69)', () => {
     expect(driverNotices).toBeGreaterThanOrEqual(1);
   });
 
+  it('reactiva una línea desactivada (ADM-01)', async () => {
+    const line = await Route.findByPk(seedTrip.routeId);
+    const reactivated = await post(`/api/v1/admin/lines/${line.lineId}/reactivate`, admin);
+    expect(reactivated.status).toBe(200);
+    expect(reactivated.body.status).toBe('ACTIVE');
+    const again = await post(`/api/v1/admin/lines/${line.lineId}/reactivate`, admin);
+    expect(again.status).toBe(409);
+  });
+
   it('crea paraderos y rechaza el código duplicado', async () => {
     const created = await post('/api/v1/admin/stops', admin, {
       code: 'PX1',
@@ -968,6 +977,62 @@ describe('red (ADM-01; C36, C40, C65–C69)', () => {
     const fresh = await Route.findByPk(route.id);
     expect(fresh.geometryStatus).toBe('PENDING');
     expect(fresh.geometry).toBeNull();
+  });
+
+  it('desactiva y reactiva un recorrido; con viajes futuros exige force (ADM-01, C66)', async () => {
+    const route = await Route.findOne({ where: { lineId: freeLine.id, direction: 'OUTBOUND' } });
+    const shift = await Shift.create({
+      driverId: drivers.ana.id,
+      vehicleId: vehicles[3].id,
+      createdBy: 1,
+      scheduledStart: tomorrowAt(2),
+      scheduledEnd: tomorrowAt(3),
+      status: 'SCHEDULED',
+    });
+    const trip = await Trip.create({
+      shiftId: shift.id,
+      routeId: route.id,
+      sequence: 1,
+      scheduledStart: tomorrowAt(2, 10),
+      status: 'SCHEDULED',
+    });
+
+    const blocked = await post(`/api/v1/admin/routes/${route.id}/deactivate`, admin);
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error.code).toBe('ROUTE_HAS_FUTURE_TRIPS');
+    expect(blocked.body.error.details.affected).toHaveLength(1);
+    expect(blocked.body.error.details.affected[0].tripId).toBe(trip.id);
+
+    const forced = await post(`/api/v1/admin/routes/${route.id}/deactivate?force=true`, admin);
+    expect(forced.status).toBe(200);
+    expect(forced.body).toMatchObject({ id: route.id, isActive: false });
+    expect(await Trip.findByPk(trip.id)).toMatchObject({
+      status: 'CANCELLED',
+      cancelReason: 'FORCED_DEACTIVATION',
+    });
+    const notice = await Notification.findOne({
+      where: { userId: drivers.ana.id, type: 'ASSIGNMENT_CHANGED', relatedId: freeLine.id },
+    });
+    expect(notice).toBeTruthy();
+    const twice = await post(`/api/v1/admin/routes/${route.id}/deactivate`, admin);
+    expect(twice.status).toBe(409);
+
+    // Desactivado: no se asigna en turnos nuevos.
+    const assign = await post('/api/v1/admin/shifts', admin, {
+      driverId: drivers.pedro.id,
+      vehicleId: vehicles[4].id,
+      scheduledStart: tomorrowAt(20).toISOString(),
+      scheduledEnd: tomorrowAt(21).toISOString(),
+      trips: [{ routeId: route.id, scheduledStart: tomorrowAt(20, 10).toISOString() }],
+    });
+    expect(assign.status).toBe(409);
+    expect(assign.body.error.code).toBe('ROUTE_INACTIVE');
+
+    const reactivated = await post(`/api/v1/admin/routes/${route.id}/reactivate`, admin);
+    expect(reactivated.status).toBe(200);
+    expect(reactivated.body.isActive).toBe(true);
+    const already = await post(`/api/v1/admin/routes/${route.id}/reactivate`, admin);
+    expect(already.status).toBe(409);
   });
 
   it('solo elimina lo que nunca se usó (C69)', async () => {

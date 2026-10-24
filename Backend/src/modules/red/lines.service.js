@@ -145,8 +145,9 @@ export async function suspendLine(id, { reason, expectedResumeAt }) {
 export async function reactivateLine(id) {
   const line = await Line.findByPk(id);
   if (!line) throw new NotFoundError('La línea no existe');
-  if (line.status !== 'SUSPENDED') {
-    throw new ConflictError('La línea no está suspendida');
+  // Se reactiva tanto una línea suspendida (C37) como una desactivada (ADM-01).
+  if (line.status === 'ACTIVE') {
+    throw new ConflictError('La línea ya está activa');
   }
   line.status = 'ACTIVE';
   line.statusReason = null;

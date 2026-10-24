@@ -106,6 +106,28 @@ networkRouter.put(
   },
 );
 
+networkRouter.post('/routes/:id/deactivate', async (req, res, next) => {
+  try {
+    res.json(
+      await service.deactivateRoute(
+        Number.parseInt(req.params.id, 10),
+        { force: isForceRequested(req) },
+        req.auth.user,
+      ),
+    );
+  } catch (err) {
+    next(err);
+  }
+});
+
+networkRouter.post('/routes/:id/reactivate', async (req, res, next) => {
+  try {
+    res.json(await service.reactivateRoute(Number.parseInt(req.params.id, 10), req.auth.user));
+  } catch (err) {
+    next(err);
+  }
+});
+
 networkRouter.delete('/routes/:id', async (req, res, next) => {
   try {
     res.json(await service.deleteRoute(Number.parseInt(req.params.id, 10)));

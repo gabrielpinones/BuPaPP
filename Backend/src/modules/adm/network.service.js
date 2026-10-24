@@ -92,8 +92,9 @@ export async function updateLine(lineId, { name, color }) {
   return lineSummary(line);
 }
 
-// Viajes programados futuros de la línea (los en curso siguen, C66).
-async function futureTripsOfLine(lineId) {
+// Viajes programados futuros de una línea o un recorrido (los en curso siguen,
+// C66). `routeWhere` filtra los recorridos: { lineId } o { id }.
+async function futureTripsOf(routeWhere) {
   return Trip.findAll({
     where: { status: 'SCHEDULED' },
     include: [
@@ -103,10 +104,50 @@ async function futureTripsOfLine(lineId) {
         where: { status: ['SCHEDULED', 'IN_PROGRESS'] },
         attributes: ['driverId'],
       },
-      { model: Route, required: true, where: { lineId }, attributes: ['id'] },
+      { model: Route, required: true, where: routeWhere, attributes: ['id'] },
     ],
     order: [['scheduledStart', 'ASC']],
   });
+}
+
+// C66: la desactivación con viajes futuros afectados responde 409 con la lista
+// y se confirma con force=true.
+function futureTripsConflict(code, message, trips) {
+  return new AppError(409, code, message, {
+    affected: trips.map((trip) => ({
+      tripId: trip.id,
+      routeId: trip.routeId,
+      shiftId: trip.shiftId,
+      driverId: trip.Shift.driverId,
+      scheduledStart: trip.scheduledStart,
+    })),
+  });
+}
+
+// Cancela los viajes futuros (FORCED_DEACTIVATION) dentro de la transacción del
+// llamador.
+async function cancelFutureTrips(trips, { transaction }) {
+  for (const trip of trips) {
+    await trip.update(
+      { status: 'CANCELLED', cancelReason: 'FORCED_DEACTIVATION', actualEnd: new Date() },
+      { transaction },
+    );
+  }
+}
+
+// C66: se avisa a los conductores de los viajes cancelados.
+async function notifyDriversOfCancelledTrips(trips, { message, payload, lineId, dedupKey }) {
+  for (const driverId of new Set(trips.map((trip) => trip.Shift.driverId))) {
+    await notifyUsers({
+      userIds: [driverId],
+      type: 'ASSIGNMENT_CHANGED',
+      message,
+      payload,
+      relatedType: 'line',
+      relatedId: lineId,
+      dedupKey: `${dedupKey}:driver:${driverId}`,
+    });
+  }
 }
 
 // C66/C67: desactivar la línea exige que no queden viajes programados
@@ -116,50 +157,27 @@ async function futureTripsOfLine(lineId) {
 export async function deactivateLine(lineId, { force }, adminUser) {
   const line = await loadLine(lineId);
   if (line.status === 'INACTIVE') throw new ConflictError('La línea ya está desactivada');
-  const affected = await futureTripsOfLine(line.id);
+  const affected = await futureTripsOf({ lineId: line.id });
   if (affected.length > 0 && !force) {
-    throw new AppError(
-      409,
+    throw futureTripsConflict(
       'LINE_HAS_FUTURE_TRIPS',
       'La línea tiene viajes programados; confirma con force=true para cancelarlos (C66)',
-      {
-        affected: affected.map((trip) => ({
-          tripId: trip.id,
-          routeId: trip.routeId,
-          shiftId: trip.shiftId,
-          driverId: trip.Shift.driverId,
-          scheduledStart: trip.scheduledStart,
-        })),
-      },
+      affected,
     );
   }
-  if (affected.length > 0) {
-    await sequelize.transaction(async (transaction) => {
-      for (const trip of affected) {
-        await trip.update(
-          { status: 'CANCELLED', cancelReason: 'FORCED_DEACTIVATION', actualEnd: new Date() },
-          { transaction },
-        );
-      }
-      await line.update(
-        { status: 'INACTIVE', statusReason: null, expectedResumeAt: null },
-        { transaction },
-      );
-    });
-    for (const driverId of new Set(affected.map((trip) => trip.Shift.driverId))) {
-      await notifyUsers({
-        userIds: [driverId],
-        type: 'ASSIGNMENT_CHANGED',
-        message: `La línea ${line.code} fue desactivada y tus viajes programados fueron cancelados (C66)`,
-        payload: { lineId: line.id, lineCode: line.code },
-        relatedType: 'line',
-        relatedId: line.id,
-        dedupKey: `LINE_DEACTIVATED:${line.id}:driver:${driverId}`,
-      });
-    }
-  } else {
-    await line.update({ status: 'INACTIVE', statusReason: null, expectedResumeAt: null });
-  }
+  await sequelize.transaction(async (transaction) => {
+    await cancelFutureTrips(affected, { transaction });
+    await line.update(
+      { status: 'INACTIVE', statusReason: null, expectedResumeAt: null },
+      { transaction },
+    );
+  });
+  await notifyDriversOfCancelledTrips(affected, {
+    message: `La línea ${line.code} fue desactivada y tus viajes programados fueron cancelados (C66)`,
+    payload: { lineId: line.id, lineCode: line.code },
+    lineId: line.id,
+    dedupKey: `LINE_DEACTIVATED:${line.id}`,
+  });
   logger.info(
     `Línea ${line.id} desactivada por admin ${adminUser.id} (C66), viajes cancelados: ${affected.length}`,
   );
@@ -367,6 +385,43 @@ export async function updateRoute(routeId, { stops, schedules }, adminUser) {
   logger.info(
     `Recorrido ${route.id} editado por admin ${adminUser.id} (C65), paraderos cambiados: ${stopsChanged}`,
   );
+  return routeSummary(await loadRouteWithDetails(route.id));
+}
+
+// ADM-01 / C69: un recorrido se desactiva (queda oculto y sin asignaciones
+// nuevas); con viajes futuros afectados rige C66.
+export async function deactivateRoute(routeId, { force }, adminUser) {
+  const route = await loadRouteWithDetails(routeId);
+  if (!route.isActive) throw new ConflictError('El recorrido ya está desactivado');
+  const affected = await futureTripsOf({ id: route.id });
+  if (affected.length > 0 && !force) {
+    throw futureTripsConflict(
+      'ROUTE_HAS_FUTURE_TRIPS',
+      'El recorrido tiene viajes programados; confirma con force=true para cancelarlos (C66)',
+      affected,
+    );
+  }
+  await sequelize.transaction(async (transaction) => {
+    await cancelFutureTrips(affected, { transaction });
+    await route.update({ isActive: false }, { transaction });
+  });
+  await notifyDriversOfCancelledTrips(affected, {
+    message: 'Un recorrido fue desactivado y tus viajes programados en él fueron cancelados (C66)',
+    payload: { lineId: route.lineId, routeId: route.id },
+    lineId: route.lineId,
+    dedupKey: `ROUTE_DEACTIVATED:${route.id}`,
+  });
+  logger.info(
+    `Recorrido ${route.id} desactivado por admin ${adminUser.id} (C66), viajes cancelados: ${affected.length}`,
+  );
+  return routeSummary(await loadRouteWithDetails(route.id));
+}
+
+export async function reactivateRoute(routeId, adminUser) {
+  const route = await loadRouteWithDetails(routeId);
+  if (route.isActive) throw new ConflictError('El recorrido ya está activo');
+  await route.update({ isActive: true });
+  logger.info(`Recorrido ${route.id} reactivado por admin ${adminUser.id}`);
   return routeSummary(await loadRouteWithDetails(route.id));
 }
 
