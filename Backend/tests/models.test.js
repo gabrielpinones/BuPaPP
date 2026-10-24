@@ -51,13 +51,41 @@ const failure = (promise) =>
     (err) => err,
   );
 
-// Exige que la promesa falle con un error de base de datos que case con el
-// patrón (mensaje crudo del driver, p. ej. "UNIQUE constraint failed").
+// Exige que la promesa falle con una violación de restricción de la base. Los
+// patrones describen el mensaje de SQLite («UNIQUE constraint failed:
+// tabla.columna»); sobre PostgreSQL (TEST_DATABASE_URL) se comprueba lo mismo
+// con sus mensajes: clave duplicada con las mismas columnas, CHECK con el mismo
+// nombre o clave foránea.
 async function expectDbError(promise, pattern) {
   const err = await failure(promise);
   expect(err).not.toBeNull();
-  const raw = String(err.original?.message ?? err.message ?? '');
-  expect(raw).toMatch(pattern);
+  const original = err.original ?? err;
+  const raw = String(original.message ?? err.message ?? '');
+  if (sequelize.getDialect() === 'sqlite') {
+    expect(raw).toMatch(pattern);
+    return;
+  }
+  const [kind] = pattern.source.split(' ');
+  if (kind === 'UNIQUE') {
+    expect(raw).toMatch(/duplicate key value violates unique constraint/);
+    const columns = [...pattern.source.matchAll(/\w+\\\.(\w+)/g)].map((match) => match[1]);
+    expect(String(original.detail)).toContain(`Key (${columns.join(', ')})`);
+  } else if (kind === 'CHECK') {
+    const name = /chk_\w+/.exec(pattern.source)[0];
+    expect(raw).toMatch(new RegExp(`violates check constraint "${name}"`));
+  } else {
+    expect(raw).toMatch(/violates foreign key constraint/);
+  }
+}
+
+// Nombres de las tablas de la base (SQLite o PostgreSQL).
+async function tableNames() {
+  const sql =
+    sequelize.getDialect() === 'sqlite'
+      ? "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+      : "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'";
+  const [rows] = await sequelize.query(sql);
+  return rows.map((row) => row.name);
 }
 
 beforeAll(async () => {
@@ -137,11 +165,8 @@ afterAll(async () => {
 
 describe('tablas del modelo', () => {
   it('crea las 25 tablas del diagrama 7', async () => {
-    const [rows] = await sequelize.query(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
-    );
-    // 25 del dominio + 2 de control de umzug (sequelize_migrations/seeders).
-    const domain = rows.filter((row) => !row.name.startsWith('sequelize_'));
+    // 25 del dominio + las de control de umzug (sequelize_migrations/seeders).
+    const domain = (await tableNames()).filter((name) => !name.startsWith('sequelize_'));
     expect(domain).toHaveLength(25);
   });
 });

@@ -210,8 +210,8 @@ describe('registro y verificación (ACC-01, C10, C12)', () => {
     // Simula que el código anterior se creó hace 2 minutos.
     const user = await User.findOne({ where: { email: 'reenvio@correo.cl' } });
     await sequelize.query(
-      "UPDATE verification_tokens SET created_at = datetime('now', '-2 minutes') WHERE user_id = ? AND used_at IS NULL",
-      { replacements: [user.id] },
+      'UPDATE verification_tokens SET created_at = ? WHERE user_id = ? AND used_at IS NULL',
+      { replacements: [new Date(Date.now() - 2 * 60 * 1000), user.id] },
     );
     await agent().post('/api/v1/auth/resend-code').send({ email: 'reenvio@correo.cl' }).expect(200);
 
@@ -222,7 +222,7 @@ describe('registro y verificación (ACC-01, C10, C12)', () => {
       { replacements: [user.id] },
     );
     expect(sha256(freshCode)).toBe(userTokens[0][0].token_hash);
-    expect(userTokens[0][0].activo).toBe(1);
+    expect(Boolean(userTokens[0][0].activo)).toBe(true); // SQLite entrega 1; PostgreSQL, true
   });
 
   it('registra con teléfono y valida el código SMS (C10)', async () => {
@@ -1053,12 +1053,9 @@ describe('invitado (C06)', () => {
 
   it('rechaza al invitado vencido', async () => {
     const response = await agent().post('/api/v1/guest/sessions').expect(201);
-    await sequelize.query(
-      "UPDATE guest_sessions SET expires_at = datetime('now', '-1 minute') WHERE id = ?",
-      {
-        replacements: [response.body.guestSessionId],
-      },
-    );
+    await sequelize.query('UPDATE guest_sessions SET expires_at = ? WHERE id = ?', {
+      replacements: [new Date(Date.now() - 60 * 1000), response.body.guestSessionId],
+    });
     await agent()
       .get('/api/v1/me')
       .set('Authorization', `Bearer ${response.body.token}`)
