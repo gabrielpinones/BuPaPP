@@ -2,7 +2,7 @@
 
 API REST y tiempo real de VoyBus (app móvil de transporte público — curso Desarrollo de Soluciones Móviles, UCN, 2026-20).
 
-Stack: Node.js LTS (≥ 20.17) · Express 4 · Sequelize 6 · SQLite en desarrollo (PostgreSQL en producción cambiando solo la configuración) · Socket.IO · zod · helmet · winston · Luxon · Vitest + Supertest · ESLint + Prettier.
+Stack: Node.js LTS (≥ 22.12) · Express 4 · Sequelize 6 · SQLite en desarrollo (PostgreSQL en producción cambiando solo la configuración) · Socket.IO · zod · helmet · winston · Luxon · Vitest + Supertest · ESLint + Prettier.
 
 ## Instalación y ejecución
 
@@ -205,7 +205,8 @@ Marcar el aviso como leído no cambia el estado de la incidencia (C73).
 - Los tokens de Expo Push no se escriben en los logs ni viajan en las respuestas; el cuerpo de un aviso tampoco se registra al entregarlo.
 - Límite de solicitudes por IP en `/auth` (100 por 15 min, ventana fija en memoria; `src/shared/rateLimit.js`).
 - Las fotos de perfil se validan por tipo real (magic bytes con sharp), se reescalan a 512×512 y se sirven sin metadatos (C22).
-- Dependencias: `npm audit` queda en 0 (revisado el 2026-10-24) con `body-parser` 1.20.9 (entra por el rango de `express` 4 y se fija en el lock), `multer` 2.5, `nodemailer` 10.2, `sqlite3` 6 (ya no arrastra `node-gyp` ni `tar` 6; exige Node ≥ 20.17), `node-cron` 4, `zod` 4 y `overrides.uuid` ^11.1.1. Sequelize 6 fija `uuid` 8 y ninguna versión de la línea 6 lo actualiza; el aviso afecta a `v3/v5/v6` con buffer y Sequelize solo usa `v1/v4`, así que el override es preventivo. No usar `npm audit fix --force`: propone bajar Sequelize a 3.30.0.
+- Dependencias: `npm audit` queda en 0 (revisado el 2026-10-24) con `body-parser` 1.20.9 (entra por el rango de `express` 4 y se fija en el lock), `multer` 2.5, `nodemailer` 10.2, `sqlite3` 6 (ya no arrastra `node-gyp` ni `tar` 6), `node-cron` 4, `zod` 4 y `overrides.uuid` ^11.1.1. Sequelize 6 fija `uuid` 8 y ninguna versión de la línea 6 lo actualiza; el aviso afecta a `v3/v5/v6` con buffer y Sequelize solo usa `v1/v4`, así que el override es preventivo. No usar `npm audit fix --force`: propone bajar Sequelize a 3.30.0.
+- Node mínimo 22.12: Node 20 llegó a fin de vida el 2026-04-30 y ya no recibe parches de seguridad, y `expo-server-sdk` 7 en adelante exige 22.12. Se probó con 22.12.0 (el mínimo) y con 24.
 - Los avisos de `tar` y `node-gyp` eran de instalación (descomprimir binarios y compilar), no del servidor en ejecución.
 
 ## Decisiones
