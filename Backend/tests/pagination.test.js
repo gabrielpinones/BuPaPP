@@ -37,4 +37,12 @@ describe('force=true', () => {
     expect(isForceRequested({ force: '1' })).toBe(false);
     expect(isForceRequested({})).toBe(false);
   });
+
+  it('lee el query de la solicitud y trata cualquier otro valor como ausente', () => {
+    expect(isForceRequested({ query: { force: 'true' } })).toBe(true);
+    for (const force of ['false', '0', '1', 'si', '', undefined, ['true', 'true']]) {
+      expect(isForceRequested({ query: { force } })).toBe(false);
+    }
+    expect(isForceRequested({ query: {} })).toBe(false);
+  });
 });

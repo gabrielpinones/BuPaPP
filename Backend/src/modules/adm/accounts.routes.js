@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { validate } from '../../middlewares/validate.js';
+import { isForceRequested } from '../../shared/force.js';
 import { schemas } from './schemas.js';
 import * as service from './accounts.service.js';
 
@@ -57,13 +58,15 @@ accountsRouter.post('/drivers/:id/resend-activation', async (req, res, next) => 
   }
 });
 
+// Solo el texto `true` confirma la cancelación en cascada: `force=false` o
+// cualquier otro valor se trata como ausente.
 accountsRouter.post('/users/:id/disable', async (req, res, next) => {
   try {
     res.json(
       await service.setUserEnabled(
         Number.parseInt(req.params.id, 10),
         false,
-        req.query,
+        { force: isForceRequested(req) },
         req.auth.user,
       ),
     );
@@ -75,12 +78,7 @@ accountsRouter.post('/users/:id/disable', async (req, res, next) => {
 accountsRouter.post('/users/:id/enable', async (req, res, next) => {
   try {
     res.json(
-      await service.setUserEnabled(
-        Number.parseInt(req.params.id, 10),
-        true,
-        req.query,
-        req.auth.user,
-      ),
+      await service.setUserEnabled(Number.parseInt(req.params.id, 10), true, {}, req.auth.user),
     );
   } catch (err) {
     next(err);

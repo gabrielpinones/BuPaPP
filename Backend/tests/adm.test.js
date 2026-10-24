@@ -451,6 +451,20 @@ describe('conductores y cuentas (ADM-02; C07, C13, C26, C71, C72)', () => {
       expect(response.body.error.details.affected).toHaveLength(1);
     });
 
+    it('solo confirma con force=true: force=false u otro valor no cancela nada (C71)', async () => {
+      for (const flag of ['false', '0', '1', 'si']) {
+        const response = await post(
+          `/api/v1/admin/users/${scheduled.id}/disable?force=${flag}`,
+          admin,
+        );
+        expect(response.status).toBe(409);
+        expect(response.body.error.code).toBe('SHIFTS_IN_PROGRESS');
+      }
+      expect((await User.findByPk(scheduled.id)).status).toBe('ACTIVE');
+      expect((await Shift.findByPk(scheduledTrip.shiftId)).status).toBe('SCHEDULED');
+      expect((await Trip.findByPk(scheduledTrip.id)).status).toBe('SCHEDULED');
+    });
+
     it('con force cancela los turnos programados y revoca las sesiones (C26, C71)', async () => {
       const response = await post(`/api/v1/admin/users/${scheduled.id}/disable?force=true`, admin);
       expect(response.status).toBe(200);
