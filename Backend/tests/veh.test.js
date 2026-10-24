@@ -296,6 +296,49 @@ describe('inicio de turno (VEH-03, C53, C58, C59)', () => {
     expect(response.body.error.code).toBe('VEHICLE_NOT_OPERATIONAL');
   });
 
+  it('no devuelve a operativo un vehículo en mantenimiento o fuera de servicio (C59)', async () => {
+    const admin = await User.findOne({ where: { role: 'ADMIN' } });
+    const suplente = await User.findOne({ where: { email: 'suplente@voybus.cl' } });
+    // V08: ningún otro caso de esta suite lo usa.
+    const blocked = await Vehicle.findOne({ where: { identifier: 'V08' } });
+    const shift = await Shift.create({
+      driverId: suplente.id,
+      vehicleId: blocked.id,
+      createdBy: admin.id,
+      scheduledStart: new Date(Date.now() + 10 * MIN),
+      scheduledEnd: new Date(Date.now() + 2 * 60 * MIN),
+      status: 'SCHEDULED',
+    });
+
+    for (const status of ['MAINTENANCE', 'OUT_OF_SERVICE']) {
+      await blocked.update({ status });
+      for (const vehicleStatus of ['OPERATIONAL', 'OPERATIONAL_WITH_OBSERVATIONS']) {
+        const response = await post(`/api/v1/driver/shifts/${shift.id}/start`, tokens.suplente, {
+          vehicleStatus,
+          reason: 'Todo quedó en orden para salir',
+        });
+        expect(response.status).toBe(409);
+        expect(response.body.error.code).toBe('VEHICLE_NOT_OPERATIONAL');
+      }
+      await blocked.reload();
+      expect(blocked.status).toBe(status);
+    }
+    await shift.reload();
+    expect(shift.status).toBe('SCHEDULED');
+    expect(await VehicleStatusChange.count({ where: { shiftId: shift.id } })).toBe(0);
+
+    // Con el vehículo en «con observaciones» sí puede volver a operativo al iniciar.
+    await blocked.update({ status: 'OPERATIONAL_WITH_OBSERVATIONS' });
+    const ok = await post(`/api/v1/driver/shifts/${shift.id}/start`, tokens.suplente, {
+      vehicleStatus: 'OPERATIONAL',
+    });
+    expect(ok.status).toBe(200);
+    expect(ok.body.vehicle.status).toBe('OPERATIONAL');
+
+    // Deja el turno y el vehículo como estaban para el resto de la suite.
+    await post(`/api/v1/driver/shifts/${shift.id}/finish`, tokens.suplente);
+  });
+
   it('rechaza iniciar antes de la ventana anticipada (C53)', async () => {
     const tooEarly = await Shift.findOne({
       where: {
@@ -520,6 +563,29 @@ describe('estado del vehículo (C58, C59, C60)', () => {
     const blocked = await post(`/api/v1/driver/trips/${pending.id}/start`, tokens.pedro);
     expect(blocked.status).toBe(409);
     expect(blocked.body.error.code).toBe('VEHICLE_NOT_OPERATIONAL');
+  });
+
+  it('con el vehículo fuera de servicio, el conductor no lo reactiva «con observaciones» (C59)', async () => {
+    const pedro = await User.findOne({ where: { email: 'pedro.soto@voybus.cl' } });
+    const pedroShift = await Shift.findOne({
+      where: { driverId: pedro.id, status: 'IN_PROGRESS' },
+    });
+    const url = `/api/v1/driver/shifts/${pedroShift.id}/vehicle-status`;
+
+    const revive = await post(url, tokens.pedro, {
+      status: 'OPERATIONAL_WITH_OBSERVATIONS',
+      reason: 'Ya quedó bien, puedo seguir',
+    });
+    expect(revive.status).toBe(409);
+    expect(revive.body.error.code).toBe('VEHICLE_NOT_OPERATIONAL');
+    expect((await Vehicle.findByPk(pedroShift.vehicleId)).status).toBe('OUT_OF_SERVICE');
+
+    // Repetir el aviso de fuera de servicio (un reintento del cliente) no falla.
+    const again = await post(url, tokens.pedro, {
+      status: 'OUT_OF_SERVICE',
+      reason: 'Sigue sin poder circular',
+    });
+    expect(again.status).toBe(200);
   });
 
   it('rechaza cerrar el turno con un viaje en curso', async () => {

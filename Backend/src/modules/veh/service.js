@@ -116,12 +116,29 @@ async function ownedTrip(driverId, tripId) {
   return trip;
 }
 
+// Estados con los que un vehículo puede salir a circular (C59, C60).
+const OPERATIONAL_STATUSES = ['OPERATIONAL', 'OPERATIONAL_WITH_OBSERVATIONS'];
+
 function assertVehicleOperational(vehicle) {
-  if (!['OPERATIONAL', 'OPERATIONAL_WITH_OBSERVATIONS'].includes(vehicle.status)) {
+  if (!OPERATIONAL_STATUSES.includes(vehicle.status)) {
     throw new AppError(
       409,
       'VEHICLE_NOT_OPERATIONAL',
       `El vehículo ${vehicle.identifier} está ${vehicle.status}; el administrador debe resolverlo antes de continuar (C59, C60)`,
+    );
+  }
+}
+
+// C59: el conductor registra operativo, con observaciones o fuera de servicio,
+// pero solo el admin devuelve un vehículo a operativo desde mantenimiento o
+// fuera de servicio. Pasar a «fuera de servicio» siempre se permite: así
+// repetir ese aviso (un reintento del cliente) no falla.
+function assertDriverMaySet(vehicle, nextStatus) {
+  if (OPERATIONAL_STATUSES.includes(nextStatus) && !OPERATIONAL_STATUSES.includes(vehicle.status)) {
+    throw new AppError(
+      409,
+      'VEHICLE_NOT_OPERATIONAL',
+      `El vehículo ${vehicle.identifier} está ${vehicle.status}; solo el administrador lo devuelve a operativo (C59)`,
     );
   }
 }
@@ -202,6 +219,7 @@ export async function startShift(driverId, shiftId, { vehicleStatus, reason }) {
       'No puedes iniciar el turno con el vehículo fuera de servicio; avisa al administrador (C60)',
     );
   }
+  assertDriverMaySet(vehicle, vehicleStatus);
   const now = new Date();
   const earliest = new Date(shift.scheduledStart.getTime() - EARLY_START.SHIFT_MINUTES * 60000);
   if (now < earliest) {
@@ -287,6 +305,7 @@ export async function setVehicleStatus(driverId, shiftId, { status, reason }) {
     throw new AppError(409, 'SHIFT_NOT_IN_PROGRESS', 'El turno no está en curso');
   }
   const vehicle = shift.Vehicle;
+  assertDriverMaySet(vehicle, status);
   const fromStatus = vehicle.status;
   let closedEvents = [];
   let finishedTripId = null;
