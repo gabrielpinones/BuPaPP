@@ -28,7 +28,7 @@ import { advanceStopRequests } from '../via/service.js';
 // precisión peor que 50 m, se guarda solo la última posición (doc 2.2) y se
 // marcan los paraderos superados o sin registro, todo en una transacción.
 
-async function loadSettings() {
+export async function loadSettings() {
   const settings = await OperationSettings.findOne();
   if (!settings) {
     throw new AppError(
@@ -270,7 +270,7 @@ export async function submitLocations({ user, tripId, locations }) {
   };
 }
 
-function serializeLiveTrip(trip, settings, nowMs) {
+export function serializeLiveTrip(trip, settings, nowMs) {
   const ageSeconds = trip.lastLocationAt
     ? Math.round((nowMs - trip.lastLocationAt.getTime()) / 1000)
     : null;

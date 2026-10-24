@@ -1214,6 +1214,72 @@ describe('incidencias y paraderos sin registro (ADM-04, ADM-05; C61, C73, C80)',
   });
 });
 
+describe('monitoreo de un vehículo (ADM-04)', () => {
+  let linkageId;
+
+  beforeAll(async () => {
+    // Un invitado vinculado al viaje de Carolina con una solicitud abierta.
+    const guest = await newGuest();
+    const linked = await post('/api/v1/links', guest, { linkCode: 'VB-001', method: 'QR' });
+    expect(linked.status).toBe(201);
+    linkageId = linked.body.linkage.id;
+    const requested = await post(
+      `/api/v1/links/${linkageId}/stop-requests`,
+      guest,
+      { stopId: seedStops[seedStops.length - 1].id },
+      { 'Idempotency-Key': 'clave-adm-monitor-001' },
+    );
+    expect(requested.status).toBe(201);
+  });
+
+  it('entrega conductor, turno, línea, ubicación, vehículo, solicitudes e incidencias', async () => {
+    const response = await get(`/api/v1/admin/live/trips/${seedTrip.id}`, admin);
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      tripId: seedTrip.id,
+      direction: 'OUTBOUND',
+      driver: { id: drivers.carolina.id, name: 'Carolina Rojas' },
+      shift: { id: seedTrip.shiftId },
+      vehicle: { identifier: vehicles[0].identifier, status: 'OPERATIONAL' },
+      stale: expect.any(Boolean),
+      signalLost: expect.any(Boolean),
+    });
+    expect(response.body.line.code).toBeTruthy();
+    expect(response.body.latitude).toBeTypeOf('number');
+    expect(response.body.at).toBeTruthy(); // hora de la última actualización
+    expect(response.body.pendingStops).toHaveLength(1);
+    expect(response.body.pendingStops[0]).toMatchObject({
+      stopId: seedStops[seedStops.length - 1].id,
+      openRequests: 1,
+    });
+    expect(response.body.incidents.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('una solicitud cerrada deja de aparecer como pendiente', async () => {
+    const linkage = await Linkage.findByPk(linkageId);
+    await StopRequest.update(
+      { status: 'CLOSED', closeReason: 'UNLINKED', closedAt: new Date() },
+      { where: { linkageId: linkage.id } },
+    );
+    const response = await get(`/api/v1/admin/live/trips/${seedTrip.id}`, admin);
+    expect(response.body.pendingStops).toEqual([]);
+  });
+
+  it('rechaza un viaje inexistente y uno que no está en curso', async () => {
+    const missing = await get('/api/v1/admin/live/trips/999999', admin);
+    expect(missing.status).toBe(404);
+    const cancelled = await Trip.findOne({ where: { status: 'CANCELLED' } });
+    const closed = await get(`/api/v1/admin/live/trips/${cancelled.id}`, admin);
+    expect(closed.status).toBe(409);
+    expect(closed.body.error.code).toBe('TRIP_NOT_IN_PROGRESS');
+  });
+
+  it('solo lo ve un administrador', async () => {
+    const response = await get(`/api/v1/admin/live/trips/${seedTrip.id}`, tokens.carolina);
+    expect(response.status).toBe(403);
+  });
+});
+
 describe('métricas y configuración (ADM-06; C74, C78)', () => {
   it('entrega métricas globales consistentes con la operación', async () => {
     const response = await get('/api/v1/admin/metrics', admin);
