@@ -110,6 +110,7 @@ export const openapiDocument = {
           400: { $ref: '#/components/responses/BadRequest' },
           409: { $ref: '#/components/responses/Conflict' },
           429: { $ref: '#/components/responses/RateLimited' },
+          503: { description: 'Producción sin proveedor de SMS (SMS_NOT_CONFIGURED)' },
         },
       },
     },
@@ -185,6 +186,7 @@ export const openapiDocument = {
         responses: {
           200: { description: 'Resultado genérico (no revela si la cuenta existe)' },
           429: { description: 'Demasiado pronto para reenviar (RESEND_TOO_SOON)' },
+          503: { description: 'Reenvío por SMS en producción, sin proveedor (SMS_NOT_CONFIGURED)' },
         },
       },
     },
@@ -357,7 +359,10 @@ export const openapiDocument = {
             },
           },
         },
-        responses: { 200: { description: 'Mensaje genérico' } },
+        responses: {
+          200: { description: 'Mensaje genérico' },
+          503: { description: 'Producción sin proveedor de SMS (SMS_NOT_CONFIGURED)' },
+        },
       },
     },
     '/auth/recovery/phone/confirm': {

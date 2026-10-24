@@ -18,7 +18,7 @@ import {
   sendPasswordResetEmail,
   sendVerificationCodeEmail,
 } from '../../shared/mailer.js';
-import { sendSmsCode } from '../../shared/sms.js';
+import { assertSmsAvailable, sendSmsCode } from '../../shared/sms.js';
 import {
   decryptSecret,
   encryptSecret,
@@ -260,6 +260,7 @@ export async function registerWithEmail({ name, email, password }) {
 }
 
 export async function registerWithPhone({ name, phone, password }) {
+  assertSmsAvailable();
   const existing = await User.findOne({ where: { phone } });
   if (existing) throw new ConflictError('Ya existe una cuenta con ese teléfono');
 
@@ -330,6 +331,7 @@ export async function verifyAccount({ email, phone, code }) {
 }
 
 export async function resendCode({ email, phone }) {
+  if (!email) assertSmsAvailable();
   const user = email
     ? await User.findOne({ where: { email: normalizeEmail(email) } })
     : await User.findOne({ where: { phone } });
@@ -466,6 +468,7 @@ export async function resetPasswordWithToken({ token, password }) {
 }
 
 export async function requestPhoneRecovery({ phone }) {
+  assertSmsAvailable();
   const user = await User.findOne({ where: { phone } });
   if (!user || user.authProvider !== 'PHONE' || !user.verifiedAt) {
     return { sent: false };

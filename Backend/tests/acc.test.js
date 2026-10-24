@@ -27,6 +27,7 @@ vi.mock('../src/shared/mailer.js', () => ({
   }),
 }));
 vi.mock('../src/shared/sms.js', () => ({
+  assertSmsAvailable: vi.fn(),
   sendSmsCode: vi.fn(async (sms) => {
     sentSms.push(sms);
     return true;
@@ -61,6 +62,8 @@ import {
   StopRequest,
 } from '../src/db/models/index.js';
 import { createDriverActivation } from '../src/modules/acc/auth.service.js';
+import { assertSmsAvailable } from '../src/shared/sms.js';
+import { AppError } from '../src/shared/errors.js';
 
 const app = createApp();
 const agent = () => request(app);
@@ -1083,6 +1086,49 @@ describe('invitado (C06)', () => {
       .get('/api/v1/me')
       .set('Authorization', `Bearer ${response.body.token}`)
       .expect(401);
+  });
+});
+
+describe('servidor sin proveedor de SMS (producción)', () => {
+  const unavailable = () => {
+    assertSmsAvailable.mockImplementationOnce(() => {
+      throw new AppError(503, 'SMS_NOT_CONFIGURED', 'El envío de SMS no está disponible');
+    });
+  };
+
+  it('registrar con teléfono responde 503 antes de crear la cuenta o el código', async () => {
+    unavailable();
+    const users = await User.count();
+    const sent = sentSms.length;
+    const response = await agent().post('/api/v1/auth/register/phone').send({
+      name: 'Sin SMS',
+      phone: '+56911112222',
+      password: PASSWORD,
+      confirmPassword: PASSWORD,
+      termsAccepted: true,
+    });
+    expect(response.status).toBe(503);
+    expect(response.body.error.code).toBe('SMS_NOT_CONFIGURED');
+    expect(await User.count()).toBe(users);
+    expect(sentSms).toHaveLength(sent);
+  });
+
+  it('reenviar el código y recuperar por teléfono responden 503 aunque la cuenta no exista', async () => {
+    for (const [path, body] of [
+      ['/api/v1/auth/resend-code', { phone: '+56900000000' }],
+      ['/api/v1/auth/recovery/phone', { phone: '+56900000000' }],
+    ]) {
+      unavailable();
+      const response = await agent().post(path).send(body);
+      expect(response.status, path).toBe(503);
+      expect(response.body.error.code).toBe('SMS_NOT_CONFIGURED');
+    }
+  });
+
+  it('reenviar el código por correo no depende del SMS', async () => {
+    unavailable(); // se consumiría solo si el flujo por correo llamara a assertSmsAvailable
+    await agent().post('/api/v1/auth/resend-code').send({ email: 'nadie@correo.cl' }).expect(200);
+    assertSmsAvailable.mockReset();
   });
 });
 
