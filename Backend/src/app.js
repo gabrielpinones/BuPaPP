@@ -5,6 +5,8 @@ import swaggerUi from 'swagger-ui-express';
 import { env } from './config/env.js';
 import { UPLOADS_URL_PREFIX, uploadsRoot } from './shared/uploads.js';
 import { openapiDocument } from './docs/openapi.js';
+import { requireAuth } from './middlewares/auth.js';
+import { requirePhotoAccess } from './middlewares/photoAccess.js';
 import { requestId } from './middlewares/requestId.js';
 import { requestLogger } from './middlewares/requestLogger.js';
 import { notFound } from './middlewares/notFound.js';
@@ -50,8 +52,19 @@ export function createApp() {
   );
 
   // Fotos de perfil (C22) e incidencias (C61) reprocesadas, servidas como estáticas
-  // con nombre aleatorio (shared/uploads.js). Sin índice ni redirección de carpetas.
-  app.use(UPLOADS_URL_PREFIX, express.static(uploadsRoot(), { index: false, redirect: false }));
+  // solo con sesión y solo a su dueño o a un administrador (shared/uploads.js). Sin
+  // índice ni redirección de carpetas, y con Cache-Control private: no son contenido público.
+  app.use(
+    UPLOADS_URL_PREFIX,
+    requireAuth,
+    requirePhotoAccess,
+    express.static(uploadsRoot(), {
+      index: false,
+      redirect: false,
+      cacheControl: false,
+      setHeaders: (res) => res.setHeader('Cache-Control', 'private, no-cache'),
+    }),
+  );
 
   // Routers de los módulos (acc, red, gps, via, veh, adm y ntf).
   app.use('/api/v1', accRouter());

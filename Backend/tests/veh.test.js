@@ -13,6 +13,7 @@ import { createApp } from '../src/app.js';
 import { attachRealtime } from '../src/realtime/index.js';
 import { clearRateLimits } from '../src/shared/rateLimit.js';
 import { uploadsRoot } from '../src/shared/uploads.js';
+import { env } from '../src/config/env.js';
 import {
   Driver,
   Linkage,
@@ -701,14 +702,19 @@ describe('incidencias (VEH-03, C61)', () => {
       .field('description', 'Parabrisas roto por piedra en la ruta')
       .attach('photo', photo, { filename: 'danio.png', contentType: 'image/png' });
     expect(response.status).toBe(201);
-    expect(response.body.photoUrl).toMatch(/^\/uploads\/incidents\/[0-9a-f]{32}\.jpg$/);
-    const filePath = path.join(uploadsRoot(), response.body.photoUrl.slice('/uploads/'.length));
+    const { photoUrl } = response.body;
+    expect(photoUrl).toMatch(/^\/uploads\/incidents\/\d+\/[0-9a-f]{32}\.jpg$/);
+    const filePath = path.join(uploadsRoot(), photoUrl.slice('/uploads/'.length));
     expect(fs.existsSync(filePath)).toBe(true);
-    const served = await agent().get(response.body.photoUrl);
-    expect(served.status).toBe(200);
+
+    // La ven quien la reportó y los administradores; para el resto no existe.
+    expect((await get(photoUrl, tokens.ana)).status).toBe(200);
+    expect((await get(photoUrl, await login(env.ADMIN_SEED_EMAIL))).status).toBe(200);
+    expect((await get(photoUrl, tokens.carolina)).status).toBe(404);
+    expect((await get(photoUrl, await newGuest())).status).toBe(404);
+    expect((await agent().get(photoUrl)).status).toBe(401);
     // El id de la incidencia no sirve para llegar a la foto.
-    const guessed = await agent().get(`/uploads/incidents/${response.body.id}.jpg`);
-    expect(guessed.status).toBe(404);
+    expect((await get(`/uploads/incidents/${response.body.id}.jpg`, tokens.ana)).status).toBe(404);
   });
 
   it('rechaza datos inválidos', async () => {

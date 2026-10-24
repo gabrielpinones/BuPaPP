@@ -569,7 +569,7 @@ export const openapiDocument = {
         responses: {
           200: {
             description:
-              'Perfil con photoUrl nueva: un nombre aleatorio que cambia con cada foto. La anterior deja de existir',
+              'Perfil con photoUrl nueva: una ruta con la carpeta del usuario y un nombre aleatorio que cambia con cada foto. La anterior deja de existir',
           },
           400: { $ref: '#/components/responses/BadRequest' },
         },
@@ -580,6 +580,49 @@ export const openapiDocument = {
         operationId: 'removePhoto',
         security: [{ bearerAuth: [] }],
         responses: { 200: { description: 'Foto eliminada; su URL deja de servir' } },
+      },
+    },
+    '/uploads/{folder}/{ownerId}/{file}': {
+      // Fuera de /api/v1: la URL completa es la que devuelven photoUrl.
+      servers: [{ url: '/' }],
+      get: {
+        tags: ['ACC'],
+        summary: 'Descargar una foto subida: de perfil (C22) o de incidencia (C61)',
+        description:
+          'Exige sesión (la cabecera Authorization de siempre). La ven su dueño y los administradores; ' +
+          'para cualquier otro, invitados incluidos, responde 404 como si no existiera. La ruta ' +
+          'se toma tal cual de photoUrl. La respuesta lleva Cache-Control: private, no-cache.',
+        operationId: 'getUploadedPhoto',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          {
+            name: 'folder',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', enum: ['profiles', 'incidents'] },
+          },
+          {
+            name: 'ownerId',
+            in: 'path',
+            required: true,
+            description: 'Id del usuario dueño (perfil) o del conductor que reportó (incidencia)',
+            schema: { type: 'integer' },
+          },
+          {
+            name: 'file',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', pattern: '^[0-9a-f]{32}\\.jpg$' },
+          },
+        ],
+        responses: {
+          200: {
+            description: 'La imagen en JPEG',
+            content: { 'image/jpeg': { schema: { type: 'string', format: 'binary' } } },
+          },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          404: { description: 'La foto no existe o no es tuya' },
+        },
       },
     },
     '/me/email': {
@@ -2876,7 +2919,7 @@ export const openapiDocument = {
           photoUrl: {
             type: ['string', 'null'],
             description:
-              '/uploads/profiles/<32 hex>.jpg. Se sirve sin autenticación: el nombre aleatorio es el secreto, y cambia al reemplazar la foto',
+              '/uploads/profiles/<idUsuario>/<32 hex>.jpg. Pídela con la cabecera Authorization: solo la ven su dueño y los administradores. Cambia al reemplazar la foto',
           },
           verifiedAt: { type: ['string', 'null'], format: 'date-time' },
           twoFactorEnabled: { type: 'boolean' },
@@ -3323,7 +3366,7 @@ export const openapiDocument = {
           photoUrl: {
             type: ['string', 'null'],
             description:
-              '/uploads/incidents/<32 hex>.jpg. Se sirve sin autenticación: el nombre aleatorio es el secreto',
+              '/uploads/incidents/<idConductor>/<32 hex>.jpg. Pídela con la cabecera Authorization: solo la ven el conductor que reportó la incidencia y los administradores',
           },
           status: { type: 'string', enum: ['OPEN', 'REVIEWED', 'RESOLVED'] },
           tripId: { type: ['integer', 'null'] },

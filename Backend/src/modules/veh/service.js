@@ -579,6 +579,7 @@ export async function createIncident(driverId, { type, severity, description, ph
   if (image) {
     incident.photoUrl = await writePhoto(
       'incidents',
+      driverId,
       image
         .resize(INCIDENT_PHOTO.MAX_SIDE_PX, INCIDENT_PHOTO.MAX_SIDE_PX, { fit: 'inside' })
         .jpeg({ quality: 85 }),

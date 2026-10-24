@@ -781,7 +781,7 @@ describe('perfil (ACC-05, C22, C23)', () => {
     expect(conflict.body.error.details.alias).toBe('MARIAJ');
   });
 
-  it('sube una foto real, la reescala a 512×512 y la sirve con nombre aleatorio; quitarla vuelve a la predeterminada', async () => {
+  it('sube una foto real, la reescala a 512×512 y la sirve solo a su dueño; quitarla vuelve a la predeterminada', async () => {
     const fake = await agent()
       .post('/api/v1/me/photo')
       .set('Authorization', `Bearer ${token}`)
@@ -799,29 +799,41 @@ describe('perfil (ACC-05, C22, C23)', () => {
         .post('/api/v1/me/photo')
         .set('Authorization', `Bearer ${token}`)
         .attach('photo', big, 'perfil.png');
-    const uploaded = await upload().expect(200);
-    expect(uploaded.body.photoUrl).toMatch(/^\/uploads\/profiles\/[0-9a-f]{32}\.jpg$/);
+    const view = (url, bearer = token) => {
+      const request = agent().get(url);
+      return bearer ? request.set('Authorization', `Bearer ${bearer}`) : request;
+    };
 
-    const served = await agent().get(uploaded.body.photoUrl).expect(200);
+    const uploaded = await upload().expect(200);
+    expect(uploaded.body.photoUrl).toMatch(
+      new RegExp(`^/uploads/profiles/${uploaded.body.id}/[0-9a-f]{32}\\.jpg$`),
+    );
+
+    const served = await view(uploaded.body.photoUrl).expect(200);
+    expect(served.headers['cache-control']).toBe('private, no-cache');
     const resized = await sharp(served.body).metadata();
     expect(resized.width).toBe(512);
     expect(resized.height).toBe(512);
 
-    // El nombre no sale del id: la ruta que se adivina con el id no existe.
-    await agent().get(`/uploads/profiles/${uploaded.body.id}.jpg`).expect(404);
+    // Solo con sesión y solo su dueño: sin sesión 401; con la de otra cuenta, 404.
+    await view(uploaded.body.photoUrl, null).expect(401);
+    const other = await registerVerified('curiosa@correo.cl');
+    const otherToken = (await login(other.email)).body.token;
+    await view(uploaded.body.photoUrl, otherToken).expect(404);
+    await view(`/uploads/profiles/${uploaded.body.id}.jpg`).expect(404);
 
     // Reemplazarla da una URL nueva y borra el archivo anterior.
     const replaced = await upload().expect(200);
     expect(replaced.body.photoUrl).not.toBe(uploaded.body.photoUrl);
-    await agent().get(uploaded.body.photoUrl).expect(404);
-    await agent().get(replaced.body.photoUrl).expect(200);
+    await view(uploaded.body.photoUrl).expect(404);
+    await view(replaced.body.photoUrl).expect(200);
 
     const removed = await agent()
       .delete('/api/v1/me/photo')
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
     expect(removed.body.photoUrl).toBeNull();
-    await agent().get(replaced.body.photoUrl).expect(404);
+    await view(replaced.body.photoUrl).expect(404);
   });
 });
 

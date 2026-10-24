@@ -66,6 +66,7 @@ export async function saveProfilePhoto(user, buffer) {
   const previousUrl = user.photoUrl;
   const photoUrl = await writePhoto(
     'profiles',
+    user.id,
     image
       .resize(PROFILE_PHOTO.SIZE_PX, PROFILE_PHOTO.SIZE_PX, { fit: 'cover' })
       .jpeg({ quality: 85 }),

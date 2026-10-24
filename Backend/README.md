@@ -51,7 +51,7 @@ src/
 └── server.js      servidor HTTP + Socket.IO + apagado ordenado
 scripts/           migrate.js · seed.js · simulate.js
 tests/             suite Vitest (340 pruebas)
-uploads/           fotos de perfil e incidencias con nombre aleatorio (fases 2 y 6; carpeta configurable con UPLOADS_DIR)
+uploads/           fotos de perfil e incidencias en <carpeta>/<idDueño>/<nombre aleatorio>.jpg (fases 2 y 6; carpeta configurable con UPLOADS_DIR)
 data/              archivo SQLite (ignorado por git, se crea solo)
 ```
 
@@ -94,7 +94,7 @@ El resto de los parámetros vive en `src/config/constants.js`:
 | Contraseña                              | 8–15 con mayúscula, minúscula, número y símbolo                  | C09                  |
 | Foto de perfil                          | JPG/PNG · 2 MB · 512 × 512 px                                    | C22                  |
 | Foto de incidencia                      | JPG/PNG · 5 MB · 1600 px de lado mayor                           | C61                  |
-| Nombre de las fotos subidas             | 128 bits aleatorios (32 caracteres hexadecimales)                | C22, C61 (propuesta) |
+| Ruta de las fotos subidas               | `<carpeta>/<idDueño>/<32 hex>.jpg`, solo con sesión              | C22, C61 (propuesta) |
 | Alias                                   | 1–15 caracteres A–Z y 0–9                                        | C23                  |
 | Envío de GPS del conductor (lado app)   | cada 5 s o 10 m, solo con viaje en curso                         | C05                  |
 | Precisión mínima del GPS                | se descartan lecturas peores que 50 m                            | C03                  |
@@ -226,7 +226,7 @@ TEST_DATABASE_URL=postgres://voybus@localhost:5432/voybus_test \
 - La IP sale de `req.ip`. Detrás de un proxy inverso hay que definir `TRUST_PROXY` (saltos de proxy de confianza; 0 por defecto, que ignora `X-Forwarded-For`): sin eso todos los clientes comparten la IP del proxy y un solo atacante agotaría el cupo de todos. Un valor mayor que los proxies reales deja falsear la IP con `X-Forwarded-For` y esquivar los límites.
 - El lote de GPS descarta las lecturas fechadas más de 60 s por delante del reloj del servidor (`discardedFuture`): una hora futura dejaba la última señal del viaje por delante del reloj, la posición dejaba de avanzar y el aviso de pérdida de GPS no salía (C85).
 - Las fotos de perfil se validan por tipo real (magic bytes con sharp), se reescalan a 512×512 y se sirven sin metadatos (C22).
-- Las fotos de perfil y de incidencias se guardan con 128 bits aleatorios en el nombre (`uploads/<carpeta>/<32 hex>.jpg`) y se sirven como estáticas sin autenticación, para que la app las muestre sin cabecera: quien conoce la URL ve la foto, y la URL solo la reciben quienes ya pueden verla. Antes el nombre era el id, y bastaba recorrer ids para bajar todas. Reemplazar o quitar la foto de perfil borra el archivo anterior, y `/uploads` no lista carpetas.
+- Las fotos de perfil y de incidencias se guardan en `uploads/<carpeta>/<idDueño>/<32 hex>.jpg` (128 bits aleatorios en el nombre) y `/uploads` exige sesión: las ven su dueño y los administradores; para cualquier otro, invitados incluidos, la foto no existe (404). La carpeta del dueño decide el permiso, sin consultar la base, y cualquier ruta que no tenga esa forma exacta da 404 antes de llegar al servidor estático. La app envía la cabecera `Authorization: Bearer …` al mostrar la imagen (en React Native, `source={{ uri, headers }}`). Las respuestas llevan `Cache-Control: private, no-cache`. Reemplazar o quitar la foto de perfil borra el archivo anterior, y `/uploads` no lista carpetas. Antes el nombre era el id y bastaba recorrerlos para bajar todas.
 - Dependencias: `npm audit` queda en 0 (revisado el 2026-10-24) con `body-parser` 1.20.9 (entra por el rango de `express` 4 y se fija en el lock), `multer` 2.5, `nodemailer` 10.2, `sqlite3` 6 (ya no arrastra `node-gyp` ni `tar` 6), `node-cron` 4, `zod` 4, `expo-server-sdk` 8 y `overrides.uuid` ^11.1.1. Sequelize 6 fija `uuid` 8 y ninguna versión de la línea 6 lo actualiza; el aviso afecta a `v3/v5/v6` con buffer y Sequelize solo usa `v1/v4`, así que el override es preventivo. No usar `npm audit fix --force`: propone bajar Sequelize a 3.30.0.
 - Node mínimo 22.12: Node 20 llegó a fin de vida el 2026-04-30 y ya no recibe parches de seguridad, y `expo-server-sdk` 7 en adelante exige 22.12. Se probó con 22.12.0 (el mínimo) y con 24.
 - Los avisos de `tar` y `node-gyp` eran de instalación (descomprimir binarios y compilar), no del servidor en ejecución.
@@ -340,7 +340,7 @@ Decisiones que no están en los documentos (opción conservadora; se pueden ajus
 - Fase 2 — cambiar la contraseña revoca **todas** las sesiones, incluida la actual (lectura literal del parámetro de C15/C16: «se revoca al cambiar la contraseña»); hay que iniciar sesión de nuevo.
 - Fase 2 — desactivar el 2FA exige un código TOTP válido; quien pierda el autenticador depende del restablecimiento del admin (C13, en la Fase de administración).
 - Fase 2 — sin `GOOGLE_CLIENT_ID`, el acceso con Google responde 503 (`GOOGLE_NOT_CONFIGURED`); el código de verificación se invalida al agotar los 5 intentos (hay que pedir uno nuevo, C10/C12).
-- Fase 2 — las fotos de perfil se sirven sin autenticación en `/uploads` (la app debe poder mostrarlas); desde la revisión el nombre del archivo es aleatorio (ver «Seguridad»); la sesión de invitado se desliza con cada solicitud autenticada (24 h sin actividad, C06).
+- Fase 2 — las fotos de perfil se servían sin autenticación en `/uploads`; desde la revisión exigen sesión y solo las ven su dueño y los administradores (ver «Seguridad»); la sesión de invitado se desliza con cada solicitud autenticada (24 h sin actividad, C06).
 - Fase 3 — el listado de líneas muestra las ACTIVE y las SUSPENDED (esta última con su motivo, según RED-01: «las suspendidas se muestran con un aviso») y oculta las INACTIVE; suspender una línea INACTIVE responde 409.
 - Fase 3 — los horarios de un recorrido se entregan ordenados por dayOfWeek (0 a 6) y las horas en formato `HH:MM`.
 - Fase 3 — la geometría de los recorridos sembrados queda PENDING: se calcula con `POST /api/v1/admin/routes/:id/recalculate` una vez definido `ORS_API_KEY` (sin clave responde 503 y el estado no cambia).
@@ -378,6 +378,7 @@ Decisiones que no están en los documentos (opción conservadora; se pueden ajus
 - Revisión — `GET /stops?q=` normaliza el texto como la búsqueda global (minúsculas y sin tildes); los filtros `status` de `/admin/drivers` y `/admin/shifts` son enumeraciones (400 con un valor ajeno); las solicitudes de cada entrada del historial salen de la más antigua a la más reciente.
 - Revisión — el documento no dice qué sembrar en un despliegue. Propuesta nuestra: producción siembra solo el admin, con `ADMIN_SEED_PASSWORD` obligatoria, y la demostración queda para desarrollo y pruebas, o para un entorno de demostración que la pida con `SEED_DEMO_DATA=true`.
 - Revisión — los documentos tampoco fijan un tope de intentos del código de vínculo ni una tolerancia de reloj para el GPS. Propuestas nuestras: 20 respuestas de error por IP y 15 min en `/links` (`LINK_RATE_LIMIT`) y 60 s de tolerancia (`GPS_CLOCK_SKEW_SECONDS`), ambas en `constants.js`. Una lectura descartada por su hora no es un error: el lote responde 200 con `discardedFuture`, como con la precisión, para que una hora mala no deje a la app reintentando el mismo lote.
+- Revisión — las fotos las ven solo su dueño y los administradores (el usuario decidió el 24-10-2026 «solo con sesión»). Los documentos no muestran la foto de un usuario a otro; si la app llega a mostrar la del conductor al pasajero, hay que ampliar `requirePhotoAccess` (`src/middlewares/photoAccess.js`).
 - Revisión — variables nuevas, todas opcionales: `SEED_DEMO_DATA`, `TRUST_PROXY` (0) y `UPLOADS_DIR` (`uploads`).
 
 ## Dudas abiertas
@@ -389,6 +390,5 @@ Decisiones que no están en los documentos (opción conservadora; se pueden ajus
 - `GET /me/history` pagina por filas unidas: con `subQuery: false` el `LIMIT` cuenta vinculaciones por solicitudes, así que con `pageSize=2` y vinculaciones de 2 solicitudes cada página trae 1 entrada y el `total` no cuadra con las páginas. Hallado al verificar PostgreSQL; sin corregir.
 - Las transacciones simultáneas en SQLite: con la base en memoria (pruebas) el segundo `BEGIN` falla; con archivo cada transacción abre su propia conexión y podría dar `SQLITE_BUSY`, algo que no se midió. Lo usan el lote de GPS y el cierre de viajes; en PostgreSQL no ocurre.
 - El código de vínculo sigue con 6 dígitos (`VB-######`, C45). Con el tope de 20 errores por IP y 15 min, recorrerlo desde una sola IP lleva unos 50 días (con 10 vehículos en servicio, unas 100 000 pruebas en promedio, a 1 920 por día), pero quien tenga muchas IP aún puede. Alargarlo (por ejemplo 8 caracteres alfanuméricos) cambia lo que teclea el pasajero y obliga a reimprimir los QR: decisión del equipo.
-- Las fotos se sirven sin autenticación con un nombre aleatorio. Servirlas solo a su dueño y a los administradores exigiría un endpoint con sesión y que la app envíe la cabecera `Authorization` al mostrarlas.
-- Las fotos subidas antes de este cambio conservan su nombre por id (`profiles/<id>.jpg`, `incidents/<id>.jpg`) hasta que se reemplacen o se quiten, y las de incidencias no se reemplazan. Si una base de desarrollo tiene fotos reales, hay que borrarlas o renombrarlas a mano.
+- Las fotos subidas antes de este cambio (`profiles/<id>.jpg`, `incidents/<id>.jpg`, sin carpeta de dueño) dejan de servirse, incluso a su dueño, y su `photoUrl` queda apuntando a una ruta que da 404. En el perfil basta volver a subir o quitar la foto (`removePhoto` borra también el archivo antiguo); las de incidencias no se reemplazan. Si una base de desarrollo tiene fotos reales, hay que volver a subirlas.
 - Las propuestas de esta fase que el CEO no revisó (rangos de `operation_settings`, definición de `completionRate`, recorrido como ruta en las incidencias) quedan listadas arriba para que el equipo las confirme.
