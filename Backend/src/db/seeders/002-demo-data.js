@@ -27,6 +27,11 @@ import { normalizeSearchText } from '../../modules/red/search.service.js';
 // salen de ADMIN_SEED_PASSWORD o se generan al azar y se muestran una vez
 // en los logs (decisión documentada en el README).
 //
+// Producción solo siembra el admin: el catálogo de demostración trae
+// conductores que comparten la clave del admin y vehículos con códigos de
+// vínculo previsibles (VB-001), y una clave generada no debe quedar en los
+// logs de un servidor. Ver seedsDemoData y resolveSeedPassword.
+//
 // Los modelos se definen sobre la instancia de Sequelize del contexto de
 // umzug (no sobre el singleton de models/index.js): umzug carga este
 // módulo con import() dinámico y bajo Vitest puede crear un segundo grafo
@@ -35,8 +40,20 @@ import { normalizeSearchText } from '../../modules/red/search.service.js';
 
 const PASSWORD_FALLBACK = () => `VB${randomBytes(6).toString('hex')}!`;
 
+// SEED_DEMO_DATA manda; sin valor, la demostración se siembra en desarrollo y
+// pruebas, y no en producción.
+export function seedsDemoData({ NODE_ENV, SEED_DEMO_DATA }) {
+  return SEED_DEMO_DATA ?? NODE_ENV !== 'production';
+}
+
 function resolveSeedPassword(role) {
   if (env.ADMIN_SEED_PASSWORD) return env.ADMIN_SEED_PASSWORD;
+  if (env.NODE_ENV === 'production') {
+    throw new Error(
+      `Define ADMIN_SEED_PASSWORD para sembrar la contraseña de ${role}: ` +
+        'en producción el seed no genera claves ni las muestra en los logs.',
+    );
+  }
   const generated = PASSWORD_FALLBACK();
   logger.warn(
     `ADMIN_SEED_PASSWORD no está definida: la contraseña de ${role} del seed es "${generated}". ` +
@@ -135,6 +152,18 @@ export async function up({ context: queryInterface }) {
       verifiedAt: new Date(),
       termsAcceptedAt: new Date(),
     });
+  }
+
+  if (!seedsDemoData(env)) {
+    logger.info(
+      'Seed sin catálogo de demostración (producción); SEED_DEMO_DATA=true lo siembra igual.',
+    );
+    return;
+  }
+  if (env.NODE_ENV === 'production') {
+    logger.warn(
+      'SEED_DEMO_DATA=true en producción: se crean conductores de demostración con la clave del admin.',
+    );
   }
 
   // --- Paraderos (al menos 10, RED-02) ---

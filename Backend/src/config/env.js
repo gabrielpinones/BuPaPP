@@ -28,6 +28,9 @@ export const envSchema = z
       .regex(/^[0-9a-fA-F]{64}$/, 'debe ser 32 bytes en hexadecimal (64 caracteres)'),
     ADMIN_SEED_EMAIL: z.string().email('debe ser un correo válido'),
     ADMIN_SEED_PASSWORD: z.string().min(8).optional(),
+    // Fuerza (true) o impide (false) el catálogo de demostración del seed; sin
+    // valor, se siembra salvo en producción (ver seeders/002-demo-data.js).
+    SEED_DEMO_DATA: z.stringbool().optional(),
 
     // Fases posteriores: opcionales hasta que su fase las use.
     GOOGLE_CLIENT_ID: z.string().optional(),
