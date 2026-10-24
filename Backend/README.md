@@ -50,7 +50,7 @@ src/
 ├── app.js         aplicación Express (sin listen, para las pruebas)
 └── server.js      servidor HTTP + Socket.IO + apagado ordenado
 scripts/           migrate.js · seed.js · simulate.js
-tests/             suite Vitest (340 pruebas)
+tests/             suite Vitest (381 pruebas)
 uploads/           fotos de perfil e incidencias en <carpeta>/<idDueño>/<nombre aleatorio>.jpg (fases 2 y 6; carpeta configurable con UPLOADS_DIR)
 data/              archivo SQLite (ignorado por git, se crea solo)
 ```
@@ -202,7 +202,7 @@ Marcar el aviso como leído no cambia el estado de la incidencia (C73).
 docker compose --profile postgres up -d postgres
 docker compose exec postgres createdb -U voybus voybus_test
 TEST_DATABASE_URL=postgres://voybus@localhost:5432/voybus_test \
-  npx vitest run --no-file-parallelism tests/{acc,adm,gps,models,ntf,red,seed,veh,via}.test.js
+  npx vitest run --no-file-parallelism tests/{acc,adm,gps,models,ntf,params,red,seed,veh,via}.test.js
 ```
 
 - **Migraciones con umzug** (no sequelize-cli): sequelize-cli asume CommonJS y choca con `"type": "module"`; umzug corre módulos ES de forma nativa y da up/down programático para scripts y pruebas.
