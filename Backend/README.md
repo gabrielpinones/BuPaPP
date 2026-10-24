@@ -46,7 +46,7 @@ src/
 ├── app.js         aplicación Express (sin listen, para las pruebas)
 └── server.js      servidor HTTP + Socket.IO + apagado ordenado
 scripts/           migrate.js · seed.js · simulate.js
-tests/             suite Vitest (244 pruebas)
+tests/             suite Vitest (246 pruebas)
 uploads/           fotos de perfil e incidencias (fases 2 y 6)
 data/              archivo SQLite (ignorado por git, se crea solo)
 ```
@@ -272,6 +272,7 @@ El ayudante pidió documentarlas, fase a fase. Ninguna fue revisada una por una 
 **Fase 7 — administración**:
 
 - C07/C72 — conductor creado sin contraseña (`passwordHash: null`), con enlace de activación de 72 h que se envía **solo por correo**: el token no viaja en la respuesta HTTP (`activationSent: true`). RUT único validado en creación y edición.
+- C07 (propuesta del equipo) — `POST /admin/drivers/:id/resend-activation` reenvía el enlace a un conductor que aún no tiene contraseña: invalida el anterior, vence a las 72 h y va solo por correo. Se agregó porque un conductor sin activar no puede usar la recuperación de contraseña (exige cuenta verificada). 409 si ya activó (`ALREADY_ACTIVATED`) o si la cuenta está deshabilitada.
 - C13 — restablecer 2FA apaga el doble factor y limpia el secreto cifrado; la acción queda registrada en los logs del servidor (el modelo no incluye tabla de auditoría).
 - C26/C71 — deshabilitar un conductor o un vehículo: con un **turno en curso** responde 409 `ACTIVE_SHIFT` y **no se confirma con `force`** (los viajes en curso siguen, C66); con turnos **programados** responde 409 `SHIFTS_IN_PROGRESS` con la lista y `force=true` los cancela (turno `CANCELLED`, viajes programados `CANCELLED` con `FORCED_DEACTIVATION`) y avisa a sus conductores. Deshabilitar una cuenta revoca todas sus sesiones.
 - C59 — solo el administrador puede poner un vehículo en mantenimiento (`MAINTENANCE`) y devolverlo a operativo (`OPERATIONAL`) desde mantenimiento o fuera de servicio, registrando el cambio en `vehicle_status_changes` con `changed_by = admin.id`. `GET /admin/vehicles/:id/status-changes` lista el historial (fecha, responsable y motivo; ADM-02).
@@ -333,6 +334,5 @@ Decisiones que no están en los documentos (opción conservadora; se pueden ajus
 
 - El cierre `STOP_PASSED` desde ENVIADA (propuesta de la Fase 5, en «Propuestas del equipo implementadas») no fue revisado por el CEO: el diagrama lo dibuja solo desde PRÓXIMA, pero sin ese cierre una solicitud ENVIADA cuyo destino se supera quedaría abierta para siempre.
 - El envío de notificaciones push vía Expo (servicio externo) y las tareas de retención (90 días) se completarán en la Fase 8 (NTF).
-- Los documentos no definen cómo reenviar un enlace de activación vencido (72 h): no se agregó un endpoint «por si acaso». Consecuencia: un conductor que no activó su cuenta a tiempo no puede usar la recuperación de contraseña (exige cuenta verificada) y queda sin acceso. Propuesta pendiente de tu visto bueno: `POST /admin/drivers/:id/resend-activation`, que genera y envía un enlace nuevo con `createDriverActivation`.
 - La carpeta `Docs/` (decisiones, diagramas y ERS) sigue sin versionar en git; el README la enlaza con rutas relativas.
 - Las propuestas de esta fase que el CEO no revisó (rangos de `operation_settings`, definición de `completionRate`, recorrido como ruta en las incidencias) quedan listadas arriba para que el equipo las confirme.

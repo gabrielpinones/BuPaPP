@@ -1564,6 +1564,27 @@ export const openapiDocument = {
         },
       },
     },
+    '/admin/drivers/{id}/resend-activation': {
+      post: {
+        tags: ['ADM'],
+        summary: 'Reenviar el enlace de activación a un conductor sin contraseña (C07)',
+        description:
+          'Genera un enlace nuevo de 72 h y un solo uso que invalida el anterior. Se envía solo por correo: el token no viaja en la respuesta.',
+        operationId: 'resendDriverActivation',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          200: { description: 'Enlace reenviado (`activationSent: true`)' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { description: 'Conductor no encontrado' },
+          409: {
+            description:
+              'La cuenta ya fue activada (ALREADY_ACTIVATED) o está deshabilitada (USER_DISABLED)',
+          },
+        },
+      },
+    },
     '/admin/users/{id}/disable': {
       post: {
         tags: ['ADM'],
