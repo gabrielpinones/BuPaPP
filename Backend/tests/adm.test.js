@@ -294,44 +294,88 @@ describe('conductores y cuentas (ADM-02; C07, C13, C26, C71, C72)', () => {
     expect(response.status).toBe(409);
   });
 
-  it('deshabilitar conductor con turnos abiertos exige force (C71)', async () => {
-    const response = await post(`/api/v1/admin/users/${drivers.carolina.id}/disable`, admin);
-    expect(response.status).toBe(409);
-    expect(response.body.error.code).toBe('SHIFTS_IN_PROGRESS');
-    expect(response.body.error.details.affected.length).toBeGreaterThanOrEqual(1);
-  });
-
-  it('con force cancela lo abierto y revoca las sesiones (C26, C71)', async () => {
-    const response = await post(
+  it('no deshabilita a un conductor con un turno en curso, ni con force (C71)', async () => {
+    const plain = await post(`/api/v1/admin/users/${drivers.carolina.id}/disable`, admin);
+    expect(plain.status).toBe(409);
+    expect(plain.body.error.code).toBe('ACTIVE_SHIFT');
+    expect(plain.body.error.details.affected.length).toBeGreaterThanOrEqual(1);
+    const forced = await post(
       `/api/v1/admin/users/${drivers.carolina.id}/disable?force=true`,
       admin,
     );
-    expect(response.status).toBe(200);
-    expect(response.body).toMatchObject({ status: 'DISABLED', cancelledShifts: true });
+    expect(forced.status).toBe(409);
+    expect(forced.body.error.code).toBe('ACTIVE_SHIFT');
+    const user = await User.findByPk(drivers.carolina.id);
+    expect(user.status).toBe('ACTIVE');
     const trip = await Trip.findByPk(seedTrip.id);
-    expect(trip.status).toBe('CANCELLED');
-    expect(trip.cancelReason).toBe('ADMIN');
-    const denied = await get('/api/v1/driver/shifts', tokens.carolina);
-    expect(denied.status).toBe(401);
-    const loginAgain = await agent()
-      .post('/api/v1/auth/login')
-      .send({ identifier: 'carolina.rojas@voybus.cl', password: process.env.ADMIN_SEED_PASSWORD });
-    expect(loginAgain.status).toBe(403);
+    expect(trip.status).toBe('IN_PROGRESS'); // los viajes en curso siguen (C66)
   });
 
-  it('rehabilita la cuenta y puede volver a iniciar sesión', async () => {
-    const response = await post(`/api/v1/admin/users/${drivers.carolina.id}/enable`, admin);
-    expect(response.status).toBe(200);
-    const loginBack = await agent()
-      .post('/api/v1/auth/login')
-      .send({ identifier: 'carolina.rojas@voybus.cl', password: process.env.ADMIN_SEED_PASSWORD });
-    expect(loginBack.status).toBe(200);
-    tokens.carolina = loginBack.body.token;
-    await Shift.update({ status: 'IN_PROGRESS' }, { where: { id: seedTrip.shiftId } });
-    await Trip.update(
-      { status: 'IN_PROGRESS', cancelReason: null, actualEnd: null },
-      { where: { id: seedTrip.id } },
-    );
+  describe('conductor con turnos programados', () => {
+    let scheduled; // conductor solo con un turno programado
+    let scheduledToken;
+    let scheduledTrip;
+
+    beforeAll(async () => {
+      scheduled = await User.create({
+        role: 'DRIVER',
+        name: 'Conductor Programado',
+        email: 'programado@voybus.cl',
+        authProvider: 'EMAIL',
+        passwordHash: await bcrypt.hash('Prog#Clave123', BCRYPT_ROUNDS),
+        verifiedAt: new Date(),
+        termsAcceptedAt: new Date(),
+      });
+      await Driver.create({ userId: scheduled.id, rut: '17890123-4' });
+      scheduledToken = await login('programado@voybus.cl', 'Prog#Clave123');
+      const shift = await Shift.create({
+        driverId: scheduled.id,
+        vehicleId: vehicles[2].id,
+        createdBy: 1,
+        scheduledStart: tomorrowAt(1),
+        scheduledEnd: tomorrowAt(3),
+        status: 'SCHEDULED',
+      });
+      scheduledTrip = await Trip.create({
+        shiftId: shift.id,
+        routeId: seedTrip.routeId,
+        sequence: 1,
+        scheduledStart: tomorrowAt(1, 30),
+        status: 'SCHEDULED',
+      });
+    });
+
+    it('exige force y entrega la lista de turnos afectados (C71)', async () => {
+      const response = await post(`/api/v1/admin/users/${scheduled.id}/disable`, admin);
+      expect(response.status).toBe(409);
+      expect(response.body.error.code).toBe('SHIFTS_IN_PROGRESS');
+      expect(response.body.error.details.affected).toHaveLength(1);
+    });
+
+    it('con force cancela los turnos programados y revoca las sesiones (C26, C71)', async () => {
+      const response = await post(`/api/v1/admin/users/${scheduled.id}/disable?force=true`, admin);
+      expect(response.status).toBe(200);
+      expect(response.body).toMatchObject({ status: 'DISABLED', cancelledShifts: true });
+      const trip = await Trip.findByPk(scheduledTrip.id);
+      expect(trip).toMatchObject({ status: 'CANCELLED', cancelReason: 'FORCED_DEACTIVATION' });
+      const shift = await Shift.findByPk(scheduledTrip.shiftId);
+      expect(shift.status).toBe('CANCELLED');
+      const denied = await get('/api/v1/driver/shifts', scheduledToken);
+      expect(denied.status).toBe(401);
+      const loginAgain = await agent()
+        .post('/api/v1/auth/login')
+        .send({ identifier: 'programado@voybus.cl', password: 'Prog#Clave123' });
+      expect(loginAgain.status).toBe(403);
+    });
+
+    it('rehabilita la cuenta y puede volver a iniciar sesión', async () => {
+      const response = await post(`/api/v1/admin/users/${scheduled.id}/enable`, admin);
+      expect(response.status).toBe(200);
+      const loginBack = await agent()
+        .post('/api/v1/auth/login')
+        .send({ identifier: 'programado@voybus.cl', password: 'Prog#Clave123' });
+      expect(loginBack.status).toBe(200);
+    });
   });
 
   it('restablece la verificación en dos pasos (C13)', async () => {
@@ -420,6 +464,24 @@ describe('vehículos (ADM-02; C45, C59, C70, C71)', () => {
     expect(forced.body.isEnabled).toBe(false);
     const cancelled = await Trip.findOne({ where: { shiftId: shift.id } });
     expect(cancelled).toMatchObject({ status: 'CANCELLED', cancelReason: 'FORCED_DEACTIVATION' });
+    const notice = await Notification.findOne({
+      where: { userId: drivers.ana.id, type: 'ASSIGNMENT_CHANGED', relatedId: shift.id },
+    });
+    expect(notice).toBeTruthy(); // C66: se avisa al conductor del turno cancelado
+  });
+
+  it('no deshabilita un vehículo con un turno en curso, ni con force (C71)', async () => {
+    const plain = await patch(`/api/v1/admin/vehicles/${vehicles[0].id}`, admin, {
+      isEnabled: false,
+    });
+    expect(plain.status).toBe(409);
+    expect(plain.body.error.code).toBe('ACTIVE_SHIFT');
+    const forced = await patch(`/api/v1/admin/vehicles/${vehicles[0].id}?force=true`, admin, {
+      isEnabled: false,
+    });
+    expect(forced.status).toBe(409);
+    expect(forced.body.error.code).toBe('ACTIVE_SHIFT');
+    expect((await Vehicle.findByPk(vehicles[0].id)).isEnabled).toBe(true);
   });
 
   it('el admin pone un vehículo en mantenimiento y lo devuelve a operativo (C59)', async () => {

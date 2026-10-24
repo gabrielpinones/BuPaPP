@@ -1,10 +1,15 @@
 import { Driver, Shift, Trip, User } from '../../db/models/index.js';
 import { sequelize } from '../../db/connection.js';
 import { logger } from '../../config/logger.js';
-import { AppError, ConflictError, NotFoundError } from '../../shared/errors.js';
+import { ConflictError, NotFoundError } from '../../shared/errors.js';
 import { parsePagination, toPagedList } from '../../shared/pagination.js';
 import { createDriverActivation, normalizeEmail, revokeAllSessions } from '../acc/auth.service.js';
-import { cancelShiftsCascade, findBlockingShifts, publishRequestEvents } from './shared.service.js';
+import {
+  assertNoShiftInProgress,
+  cancelShiftsCascade,
+  findBlockingShifts,
+  shiftsConflict,
+} from './shared.service.js';
 
 // Cuentas y conductores (C07, C13, C26, C71, C72). Deshabilitar revoca las
 // sesiones y conserva los registros; si hay turnos abiertos, la API responde
@@ -96,8 +101,9 @@ export async function updateDriver(driverUserId, { name, rut, phone }) {
   return serializeDriver(await Driver.findByPk(driverUserId, { include: [User] }));
 }
 
-// Deshabilitar una cuenta (C26). Para conductores con turnos abiertos aplica
-// C71: 409 con la lista, o force=true para cancelarlos.
+// Deshabilitar una cuenta (C26). Para conductores aplica C71: con un turno en
+// curso se rechaza sin posibilidad de force; con turnos programados responde
+// 409 con la lista y force=true los cancela.
 export async function setUserEnabled(targetUserId, enabled, { force }, adminUser) {
   if (Number(targetUserId) === adminUser.id) {
     throw new ConflictError('No puedes deshabilitar tu propia cuenta');
@@ -111,45 +117,30 @@ export async function setUserEnabled(targetUserId, enabled, { force }, adminUser
   }
 
   const driver = await Driver.findByPk(user.id);
-  let events = [];
   let hadBlocking = false;
   if (driver) {
     const blocking = await findBlockingShifts({ driverId: driver.userId });
+    assertNoShiftInProgress(blocking);
     if (blocking.length > 0 && !force) {
-      throw conflictWithAffectedShifts(blocking);
+      throw shiftsConflict(
+        blocking,
+        'Tiene turnos programados; revísalos o confirma con force=true para cancelarlos',
+      );
     }
     if (blocking.length > 0) {
       hadBlocking = true;
       await sequelize.transaction(async (transaction) => {
-        events = await cancelShiftsCascade(
+        await cancelShiftsCascade(
           blocking.map((shift) => shift.id),
           { transaction },
         );
       });
-      publishRequestEvents(events);
     }
   }
   await user.update({ status: 'DISABLED' });
   await revokeAllSessions(user.id); // C26: no inicia sesión y se revocan las sesiones
   logger.info(`Cuenta ${user.id} deshabilitada por admin ${adminUser.id}`);
   return { id: user.id, status: 'DISABLED', cancelledShifts: hadBlocking };
-}
-
-function conflictWithAffectedShifts(shifts) {
-  return new AppError(
-    409,
-    'SHIFTS_IN_PROGRESS',
-    'Tiene turnos abiertos; revísalos o confirma con force=true',
-    {
-      affected: shifts.map((shift) => ({
-        shiftId: shift.id,
-        driverId: shift.driverId,
-        status: shift.status,
-        scheduledStart: shift.scheduledStart,
-        scheduledEnd: shift.scheduledEnd,
-      })),
-    },
-  );
 }
 
 // Restablece la verificación en dos pasos (C13). El modelo no tiene tabla de

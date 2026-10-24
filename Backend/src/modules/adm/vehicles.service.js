@@ -5,7 +5,13 @@ import { sequelize } from '../../db/connection.js';
 import { logger } from '../../config/logger.js';
 import { AppError, ConflictError, NotFoundError } from '../../shared/errors.js';
 import { parsePagination, toPagedList } from '../../shared/pagination.js';
-import { cancelShiftsCascade, findBlockingShifts, publishRequestEvents } from './shared.service.js';
+import { notifyUsers } from '../ntf/service.js';
+import {
+  assertNoShiftInProgress,
+  cancelShiftsCascade,
+  findBlockingShifts,
+  shiftsConflict,
+} from './shared.service.js';
 
 // Vehículos (ADM-02; C45, C59, C70, C71). Solo el admin pone «en
 // mantenimiento» y devuelve a operativo desde mantenimiento o fuera de
@@ -79,34 +85,35 @@ export async function updateVehicle(vehicleId, body, { force }, adminUser) {
     const taken = await Vehicle.findOne({ where: { licensePlate: next.licensePlate } });
     if (taken) throw new ConflictError('Ya existe un vehículo con esa patente');
   }
-  // C70/C71: deshabilitar con turnos abiertos exige force=true.
+  // C70/C71: con un turno en curso se rechaza sin force; con turnos
+  // programados exige force=true, que los cancela y avisa a sus conductores.
   if (next.isEnabled === false && vehicle.isEnabled) {
     const blocking = await findBlockingShifts({ vehicleId: vehicle.id });
+    assertNoShiftInProgress(blocking);
     if (blocking.length > 0 && !force) {
-      throw new AppError(
-        409,
-        'SHIFTS_IN_PROGRESS',
-        'El vehículo tiene turnos abiertos; confirma con force=true para cancelarlos',
-        {
-          affected: blocking.map((shift) => ({
-            shiftId: shift.id,
-            driverId: shift.driverId,
-            status: shift.status,
-            scheduledStart: shift.scheduledStart,
-            scheduledEnd: shift.scheduledEnd,
-          })),
-        },
+      throw shiftsConflict(
+        blocking,
+        'El vehículo tiene turnos programados; confirma con force=true para cancelarlos',
       );
     }
-    let events = [];
     if (blocking.length > 0) {
       await sequelize.transaction(async (transaction) => {
-        events = await cancelShiftsCascade(
+        await cancelShiftsCascade(
           blocking.map((shift) => shift.id),
           { transaction },
         );
       });
-      publishRequestEvents(events);
+      for (const shift of blocking) {
+        await notifyUsers({
+          userIds: [shift.driverId],
+          type: 'ASSIGNMENT_CHANGED',
+          message: `Tu turno del ${shift.scheduledStart.toISOString()} fue cancelado: el vehículo ${vehicle.identifier} fue deshabilitado (C71)`,
+          payload: { shiftId: shift.id, vehicleId: vehicle.id },
+          relatedType: 'shift',
+          relatedId: shift.id,
+          dedupKey: `ASSIGNMENT_CHANGED:shift:${shift.id}:vehicle-disabled`,
+        });
+      }
     }
   }
   await vehicle.update(next);
