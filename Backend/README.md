@@ -46,7 +46,7 @@ src/
 ├── app.js         aplicación Express (sin listen, para las pruebas)
 └── server.js      servidor HTTP + Socket.IO + apagado ordenado
 scripts/           migrate.js · seed.js · simulate.js
-tests/             suite Vitest (293 pruebas)
+tests/             suite Vitest (294 pruebas)
 uploads/           fotos de perfil e incidencias (fases 2 y 6)
 data/              archivo SQLite (ignorado por git, se crea solo)
 ```
@@ -54,7 +54,7 @@ data/              archivo SQLite (ignorado por git, se crea solo)
 ## Convenciones
 
 - **Rutas** bajo `/api/v1` (administración bajo `/api/v1/admin`, rol ADMIN). Cuerpos JSON validados con zod.
-- **Errores**: `{ error: { code, message, details } }`. Códigos en inglés, mensajes en español (la app es solo en español, C28).
+- **Errores**: `{ error: { code, message, details } }`. Códigos en inglés, mensajes en español (la app es solo en español, C28); los mensajes por defecto de zod también, con `z.locales.es()` (`src/config/zod.js`), y los de cada esquema tienen prioridad.
 - **Listas**: `{ items, total, page, pageSize }`; 20 registros por página por defecto (C32), tope de 100.
 - **Conflictos**: una acción que afecta registros existentes responde `409` con la lista de afectados en `details.affected` y se confirma reenviándola con `?force=true`.
 - **Fechas**: la BD y la API usan UTC en ISO 8601. Los horarios de negocio (recorridos y turnos) se interpretan en `America/Santiago` con Luxon, incluido el cambio de horario (`src/shared/time.js`).

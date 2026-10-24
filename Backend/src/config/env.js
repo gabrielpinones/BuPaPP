@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { z } from 'zod';
+import './zod.js';
 
 // Configuración por variables de entorno, validada al arrancar: si falta una
 // obligatoria el proceso termina de inmediato con el detalle de cada variable.

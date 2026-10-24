@@ -283,6 +283,13 @@ describe('inicio y cierre de sesión (ACC-02, ACC-03, C14, C15, C16)', () => {
     expect(wrong.body.error.message).toBe(unknown.body.error.message);
   });
 
+  it('valida el cuerpo y responde los mensajes por defecto de zod en español (C28)', async () => {
+    const response = await agent().post('/api/v1/auth/login').send({}).expect(400);
+    const messages = response.body.error.details.map((detail) => detail.message);
+    expect(messages.length).toBeGreaterThan(0);
+    for (const message of messages) expect(message).toMatch(/inválida/);
+  });
+
   it('bloquea la cuenta tras 5 intentos fallidos y la libera al vencer la espera', async () => {
     for (let i = 0; i < 5; i += 1) {
       await login('login@correo.cl', 'Otra#Clave99');
