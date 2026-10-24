@@ -13,7 +13,8 @@ export function createSequelize() {
   };
 
   if (env.DB_DIALECT === 'postgres') {
-    return new Sequelize(env.DATABASE_URL, base);
+    // Dialecto explícito: no depende del esquema de la URL (postgres:// o postgresql://).
+    return new Sequelize(env.DATABASE_URL, { ...base, dialect: 'postgres' });
   }
 
   // SQLite: pool de una sola conexión para que los PRAGMA (WAL, claves
@@ -34,16 +35,16 @@ export function createSequelize() {
 export const sequelize = createSequelize();
 
 // PRAGMA de SQLite exigidos por las convenciones: modo WAL y claves foráneas
-// activas. Exportado para reutilizarlo en las pruebas.
+// activas. Exportado para reutilizarlo en las pruebas; en otros dialectos
+// (PostgreSQL) no hace nada, así la misma suite corre sobre ambos.
 export async function applySqlitePragmas(sequelizeInstance) {
+  if (sequelizeInstance.getDialect() !== 'sqlite') return;
   await sequelizeInstance.query('PRAGMA journal_mode = WAL;');
   await sequelizeInstance.query('PRAGMA foreign_keys = ON;');
 }
 
 export async function connectDatabase() {
   await sequelize.authenticate();
-  if (sequelize.getDialect() === 'sqlite') {
-    await applySqlitePragmas(sequelize);
-  }
+  await applySqlitePragmas(sequelize);
   logger.info(`Base de datos conectada (${sequelize.getDialect()})`);
 }
