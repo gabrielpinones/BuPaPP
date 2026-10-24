@@ -11,6 +11,7 @@ import {
   Driver,
   FavoriteLine,
   Incident,
+  Line,
   Linkage,
   Notification,
   OperationSettings,
@@ -247,7 +248,9 @@ describe('conductores y cuentas (ADM-02; C07, C13, C26, C71, C72)', () => {
       where: { userId: user.id },
       order: [['id', 'DESC']],
     });
-    expect(token.expiresAt.getTime() - token.createdAt.getTime()).toBe(72 * 60 * MIN);
+    // created_at lo fija la BD un instante después de calcular expires_at.
+    const lifetimeMs = token.expiresAt.getTime() - token.createdAt.getTime();
+    expect(Math.abs(lifetimeMs - 72 * 60 * MIN)).toBeLessThan(1000);
   });
 
   it('rechaza correo y RUT duplicados (C72)', async () => {
@@ -482,6 +485,49 @@ describe('turnos y viajes (ADM-01, ADM-03; C55, C75, C76)', () => {
       order: [['id', 'DESC']],
     });
     expect(notice).toBeTruthy();
+  });
+
+  it('rechaza recorridos desactivados, de línea desactivada o con trazado fallido (ADM-01, C35, C67)', async () => {
+    const line = await Line.create({
+      code: 'ASG1',
+      name: 'Línea de prueba',
+      color: '#112233',
+      searchText: 'asg1 linea de prueba',
+    });
+    const route = await Route.create({ lineId: line.id, direction: 'OUTBOUND' });
+    const attempt = () =>
+      post(
+        '/api/v1/admin/shifts',
+        admin,
+        shiftBody({
+          scheduledStart: tomorrowAt(4).toISOString(),
+          scheduledEnd: tomorrowAt(6).toISOString(),
+          trips: [{ routeId: route.id, scheduledStart: tomorrowAt(4, 10).toISOString() }],
+        }),
+      );
+
+    await route.update({ isActive: false });
+    const inactiveRoute = await attempt();
+    expect(inactiveRoute.status).toBe(409);
+    expect(inactiveRoute.body.error.code).toBe('ROUTE_INACTIVE');
+
+    await route.update({ isActive: true });
+    await line.update({ status: 'INACTIVE' });
+    const inactiveLine = await attempt();
+    expect(inactiveLine.status).toBe(409);
+    expect(inactiveLine.body.error.code).toBe('LINE_INACTIVE');
+
+    await line.update({ status: 'ACTIVE' });
+    await route.update({ geometryStatus: 'FAILED' });
+    const failedGeometry = await attempt();
+    expect(failedGeometry.status).toBe(409);
+    expect(failedGeometry.body.error.code).toBe('ROUTE_GEOMETRY_FAILED');
+
+    // Una línea suspendida sí admite turnos (C67) y un trazado pendiente también.
+    await line.update({ status: 'SUSPENDED' });
+    await route.update({ geometryStatus: 'PENDING' });
+    const suspended = await attempt();
+    expect(suspended.status).toBe(201);
   });
 
   it('rechaza la superposición de turnos del conductor (C76)', async () => {
