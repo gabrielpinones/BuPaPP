@@ -199,6 +199,17 @@ describe('lotes de GPS del conductor (C79, C54)', () => {
     expect(trip.lastLocationAt.getTime()).toBeGreaterThanOrEqual(before.lastLocationAt.getTime());
   });
 
+  it('varios lotes simultáneos del mismo viaje se procesan todos (las transacciones se encolan en SQLite)', async () => {
+    const responses = await Promise.all(
+      Array.from({ length: 12 }, (_, index) =>
+        postLocations(driverTrip.id, driverToken, [
+          { ...AWAY, accuracyM: 5, recordedAt: new Date(Date.now() - index * 1000).toISOString() },
+        ]),
+      ),
+    );
+    expect(responses.map((response) => response.status)).toEqual(Array(12).fill(200));
+  });
+
   it('descarta las lecturas con precisión peor que 50 m (C03)', async () => {
     const before = await Trip.findByPk(driverTrip.id);
     const response = await postLocations(driverTrip.id, driverToken, [

@@ -24,12 +24,32 @@ export function createSequelize() {
   if (storage !== ':memory:') {
     fs.mkdirSync(path.dirname(path.resolve(storage)), { recursive: true });
   }
-  return new Sequelize({
+  const instance = new Sequelize({
     ...base,
     dialect: 'sqlite',
     storage,
     pool: { max: 1 },
   });
+  runTransactionsOneAtATime(instance);
+  return instance;
+}
+
+// SQLite admite un solo escritor. Con transacciones simultáneas la segunda falla:
+// SQLITE_BUSY con la base en archivo (cada transacción abre su propia conexión) y
+// «cannot start a transaction within a transaction» con la base en memoria
+// (todas comparten una). Medido con el lote de GPS sobre un archivo: 30 lotes a la
+// vez dejaban 17 respuestas 500. Se encolan para que corran de a una; con el
+// callback administrado de Sequelize la cola avanza al confirmar o deshacer.
+// PostgreSQL no lo necesita. Una transacción abierta dentro del callback de otra
+// esperaría a la externa y se bloquearía: ninguna lo hace, y la suite lo comprueba.
+export function runTransactionsOneAtATime(instance) {
+  const open = instance.transaction.bind(instance);
+  let queue = Promise.resolve();
+  instance.transaction = (...args) => {
+    const run = queue.then(() => open(...args));
+    queue = run.catch(() => {});
+    return run;
+  };
 }
 
 export const sequelize = createSequelize();
