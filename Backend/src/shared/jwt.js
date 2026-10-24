@@ -5,7 +5,9 @@ import { SESSION, TWOFA_PENDING_MINUTES } from '../config/constants.js';
 
 // Emisión y verificación de JWT (convención: HS256). Tres tipos:
 // - sesión de usuario: { sub, role, jti } con el jti en sessions (C15, C16);
-// - invitado: { sub, role: 'GUEST' } con la vigencia en guest_sessions;
+// - invitado: { sub, role: 'GUEST' } con la vigencia en guest_sessions. La ventana
+//   de 24 h sin actividad (C06) se desliza en la BD, pero el propio JWT vence a las
+//   24 h de crearse: la ventana solo puede acortar la sesión, nunca alargarla;
 // - intermedio de 2FA: { sub, purpose: '2fa' }, corto, sin jti en la BD.
 
 const ISSUER = 'voybus-api';

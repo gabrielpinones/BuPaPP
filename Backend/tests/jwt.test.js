@@ -28,6 +28,17 @@ describe('verifySessionToken', () => {
     expect(verifySessionToken(pending)).toBeNull();
   });
 
+  it('rechaza el token de invitado a las 24 h de crearse, aunque la ventana en la BD siga abierta', () => {
+    const day = 24 * 60 * 60;
+    const issuedAt = Math.floor(Date.now() / 1000) - day - 60;
+    const old = jwt.sign({ sub: 3, role: 'GUEST', iat: issuedAt }, env.JWT_SECRET, {
+      algorithm: 'HS256',
+      expiresIn: `${24}h`,
+      issuer: 'voybus-api',
+    });
+    expect(verifySessionToken(old)).toBeNull();
+  });
+
   it('rechaza un token de usuario sin jti, uno con otro firmante y uno alterado', () => {
     expect(verifySessionToken(forged({ sub: 7, role: 'DRIVER' }))).toBeNull();
     expect(
