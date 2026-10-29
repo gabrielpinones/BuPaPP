@@ -823,3 +823,86 @@ describe('llegada al terminal detectada por GPS (C55)', () => {
     });
   });
 });
+
+describe('transiciones simultáneas de turno y viaje (auditoría)', () => {
+  it('iniciar un viaje y cerrar el turno a la vez nunca deja un viaje en curso bajo un turno terminado', async () => {
+    const suplente = await User.findOne({ where: { email: 'suplente@voybus.cl' } });
+    const admin = await User.findOne({ where: { role: 'ADMIN' } });
+    const vehicle = (await Vehicle.findAll({ order: [['identifier', 'ASC']] }))[9];
+    await vehicle.update({ status: 'OPERATIONAL' });
+
+    let startWon = 0;
+    let finishWon = 0;
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const shift = await Shift.create({
+        driverId: suplente.id,
+        vehicleId: vehicle.id,
+        createdBy: admin.id,
+        scheduledStart: new Date(Date.now() - 5 * MIN),
+        scheduledEnd: new Date(Date.now() + 8 * 60 * MIN),
+        actualStart: new Date(Date.now() - 5 * MIN),
+        status: 'IN_PROGRESS',
+      });
+      const trip = await Trip.create({
+        shiftId: shift.id,
+        routeId: routeA.id,
+        sequence: 1,
+        scheduledStart: new Date(Date.now() - MIN),
+        status: 'SCHEDULED',
+      });
+
+      const [start, finish] = await Promise.all([
+        post(`/api/v1/driver/trips/${trip.id}/start`, tokens.suplente),
+        post(`/api/v1/driver/shifts/${shift.id}/finish`, tokens.suplente),
+      ]);
+
+      // Exactamente una de las dos gana; la otra recibe 409.
+      expect([start.status, finish.status].sort()).toEqual([200, 409]);
+      if (start.status === 200) startWon += 1;
+      else finishWon += 1;
+      const storedShift = await Shift.findByPk(shift.id);
+      const storedTrip = await Trip.findByPk(trip.id);
+      expect(storedShift.status === 'FINISHED' && storedTrip.status === 'IN_PROGRESS').toBe(false);
+      if (storedShift.status === 'FINISHED') expect(storedTrip.status).toBe('CANCELLED');
+      else expect(storedTrip.status).toBe('IN_PROGRESS');
+
+      // Se deja el escenario limpio para la vuelta siguiente.
+      await Trip.update({ status: 'FINISHED', actualEnd: new Date() }, { where: { id: trip.id } });
+      await Shift.update(
+        { status: 'FINISHED', actualEnd: new Date() },
+        { where: { id: shift.id } },
+      );
+    }
+    expect(startWon + finishWon).toBe(8);
+  });
+
+  it('finalizar un viaje dos veces a la vez cierra una sola vez', async () => {
+    const suplente = await User.findOne({ where: { email: 'suplente@voybus.cl' } });
+    const admin = await User.findOne({ where: { role: 'ADMIN' } });
+    const vehicle = (await Vehicle.findAll({ order: [['identifier', 'ASC']] }))[9];
+    const shift = await Shift.create({
+      driverId: suplente.id,
+      vehicleId: vehicle.id,
+      createdBy: admin.id,
+      scheduledStart: new Date(Date.now() - 5 * MIN),
+      scheduledEnd: new Date(Date.now() + 8 * 60 * MIN),
+      actualStart: new Date(Date.now() - 5 * MIN),
+      status: 'IN_PROGRESS',
+    });
+    const trip = await Trip.create({
+      shiftId: shift.id,
+      routeId: routeA.id,
+      sequence: 1,
+      scheduledStart: new Date(Date.now() - MIN),
+      actualStart: new Date(),
+      status: 'IN_PROGRESS',
+    });
+    const finish = () =>
+      post(`/api/v1/driver/trips/${trip.id}/finish`, tokens.suplente, {
+        reasonNote: 'Fin anticipado',
+      });
+    const responses = await Promise.all([finish(), finish(), finish()]);
+    expect(responses.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(responses.filter((r) => r.status === 409)).toHaveLength(2);
+  });
+});

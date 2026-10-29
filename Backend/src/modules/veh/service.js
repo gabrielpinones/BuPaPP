@@ -233,7 +233,15 @@ export async function startShift(driverId, shiftId, { vehicleStatus, reason }) {
   const startDelayMin = delayMinutes(actualStart, shift.scheduledStart);
   const fromStatus = vehicle.status;
   await sequelize.transaction(async (transaction) => {
-    await shift.update({ status: 'IN_PROGRESS', actualStart, startDelayMin }, { transaction });
+    // Las comprobaciones de arriba se hicieron fuera de la transacción: el UPDATE repite la
+    // del estado, y si otra solicitud ya inició el turno no se pisa.
+    const [started] = await Shift.update(
+      { status: 'IN_PROGRESS', actualStart, startDelayMin },
+      { where: { id: shift.id, status: 'SCHEDULED' }, transaction },
+    );
+    if (started === 0) {
+      throw new AppError(409, 'SHIFT_NOT_SCHEDULED', 'El turno no está programado');
+    }
     await vehicle.update({ status: vehicleStatus }, { transaction });
     await VehicleStatusChange.create(
       {
@@ -277,18 +285,32 @@ export async function finishShift(driverId, shiftId) {
 
   let cancelledTrips = 0;
   await sequelize.transaction(async (transaction) => {
-    const pending = await Trip.findAll({
-      where: { shiftId: shift.id, status: 'SCHEDULED' },
+    // Primero se cierra el turno con un UPDATE condicional: toma la fila del turno, la misma
+    // que toca startTrip, así que ambos se ordenan y el segundo ve el resultado del primero.
+    // Después se comprueba que no haya un viaje en curso (uno que arrancó justo ahora): si lo
+    // hay, la transacción se revierte y el turno sigue abierto.
+    const [finished] = await Shift.update(
+      { status: 'FINISHED', actualEnd, endedEarly },
+      { where: { id: shift.id, status: 'IN_PROGRESS' }, transaction },
+    );
+    if (finished === 0) {
+      throw new AppError(409, 'SHIFT_NOT_IN_PROGRESS', 'El turno no está en curso');
+    }
+    const running = await Trip.count({
+      where: { shiftId: shift.id, status: 'IN_PROGRESS' },
       transaction,
     });
-    for (const trip of pending) {
-      await trip.update(
-        { status: 'CANCELLED', cancelReason: 'NOT_PERFORMED', actualEnd },
-        { transaction },
+    if (running > 0) {
+      throw new AppError(
+        409,
+        'TRIP_IN_PROGRESS',
+        'Finaliza el viaje en curso antes de cerrar el turno',
       );
-      cancelledTrips += 1;
     }
-    await shift.update({ status: 'FINISHED', actualEnd, endedEarly }, { transaction });
+    [cancelledTrips] = await Trip.update(
+      { status: 'CANCELLED', cancelReason: 'NOT_PERFORMED', actualEnd },
+      { where: { shiftId: shift.id, status: 'SCHEDULED' }, transaction },
+    );
   });
   return { ...(await getShift(driverId, shift.id)), cancelledTrips };
 }
@@ -315,15 +337,18 @@ export async function setVehicleStatus(driverId, shiftId, { status, reason }) {
       transaction,
     });
     if (status === 'OUT_OF_SERVICE' && trip) {
-      await trip.update(
+      const [finished] = await Trip.update(
         {
           status: 'FINISHED',
           endReason: 'VEHICLE_OUT_OF_SERVICE',
           actualEnd: changedAt,
           reasonNote: reason,
         },
-        { transaction },
+        { where: { id: trip.id, status: 'IN_PROGRESS' }, transaction },
       );
+      if (finished === 0) {
+        throw new AppError(409, 'TRIP_NOT_IN_PROGRESS', 'El viaje ya no está en curso');
+      }
       const closed = await closeTripContext({
         tripId: trip.id,
         reason: 'TRIP_FINISHED',
@@ -441,16 +466,40 @@ export async function startTrip(driverId, tripId) {
   const startDelayMin = delayMinutes(actualStart, trip.scheduledStart);
   const route = await Route.scope('withGeometry').findByPk(trip.routeId);
   await sequelize.transaction(async (transaction) => {
-    await copyTripStops(trip, transaction);
-    await trip.update(
+    // El UPDATE del turno no cambia nada: toma la fila, la misma que cierra finishShift, y
+    // confirma que el turno sigue en curso. Sin ella, iniciar un viaje y cerrar el turno
+    // a la vez podían dejar un viaje en curso bajo un turno terminado.
+    const [shiftOpen] = await Shift.update(
+      { status: 'IN_PROGRESS' },
+      { where: { id: shift.id, status: 'IN_PROGRESS' }, transaction },
+    );
+    if (shiftOpen === 0) {
+      throw new AppError(409, 'SHIFT_NOT_IN_PROGRESS', 'Primero inicia el turno (C53)');
+    }
+    const [started] = await Trip.update(
       {
         status: 'IN_PROGRESS',
         actualStart,
         startDelayMin,
         routeGeometry: route?.geometry ?? null,
       },
-      { transaction },
+      { where: { id: trip.id, status: 'SCHEDULED' }, transaction },
     );
+    if (started === 0) {
+      throw new AppError(409, 'TRIP_NOT_SCHEDULED', 'El viaje no está programado');
+    }
+    const others = await Trip.count({
+      where: { shiftId: shift.id, status: 'IN_PROGRESS', id: { [Op.ne]: trip.id } },
+      transaction,
+    });
+    if (others > 0) {
+      throw new AppError(
+        409,
+        'TRIP_ALREADY_IN_PROGRESS',
+        'Solo un viaje del turno puede estar en curso (C53)',
+      );
+    }
+    await copyTripStops(trip, transaction);
   });
   const fresh = await Trip.findByPk(trip.id);
   const stops = await TripStop.findAll({
@@ -499,7 +548,7 @@ export async function finishTrip(driverId, tripId, { reasonNote }) {
 
   let closedEvents = [];
   await sequelize.transaction(async (transaction) => {
-    await trip.update(
+    const [finished] = await Trip.update(
       {
         status: 'FINISHED',
         endReason,
@@ -509,8 +558,11 @@ export async function finishTrip(driverId, tripId, { reasonNote }) {
           ? { arrivedTerminalAt: lastStop.passedAt ?? actualEnd }
           : {}),
       },
-      { transaction },
+      { where: { id: trip.id, status: 'IN_PROGRESS' }, transaction },
     );
+    if (finished === 0) {
+      throw new AppError(409, 'TRIP_NOT_IN_PROGRESS', 'El viaje no está en curso');
+    }
     const closed = await closeTripContext({
       tripId: trip.id,
       reason: 'TRIP_FINISHED',
@@ -619,11 +671,14 @@ export async function autoCloseTrips(now = new Date()) {
     );
     if (now <= deadline) continue;
     let closedEvents = [];
+    let finished = 0;
     await sequelize.transaction(async (transaction) => {
-      await trip.update(
+      [finished] = await Trip.update(
         { status: 'FINISHED', endReason: 'AUTO_CLOSED', actualEnd: now },
-        { transaction },
+        { where: { id: trip.id, status: 'IN_PROGRESS' }, transaction },
       );
+      // Lo cerró el conductor mientras tanto: no hay nada que cerrar ni que publicar.
+      if (finished === 0) return;
       const closedContext = await closeTripContext({
         tripId: trip.id,
         reason: 'TRIP_FINISHED',
@@ -631,6 +686,7 @@ export async function autoCloseTrips(now = new Date()) {
       });
       closedEvents = closedContext.events;
     });
+    if (finished === 0) continue;
     for (const event of closedEvents) {
       publishToTripRoom(trip.id, 'request:status', { tripId: trip.id, ...event });
     }
@@ -646,14 +702,21 @@ export async function markShiftsNotPerformed(now = new Date()) {
   const shifts = await Shift.findAll({
     where: { status: 'SCHEDULED', scheduledEnd: { [Op.lte]: deadline } },
   });
+  let marked = 0;
   for (const shift of shifts) {
     await sequelize.transaction(async (transaction) => {
+      // Condicional: si el conductor inició el turno mientras tanto, no se marca.
+      const [updated] = await Shift.update(
+        { status: 'NOT_PERFORMED' },
+        { where: { id: shift.id, status: 'SCHEDULED' }, transaction },
+      );
+      if (updated === 0) return;
       await Trip.update(
         { status: 'CANCELLED', cancelReason: 'NOT_PERFORMED', actualEnd: now },
         { where: { shiftId: shift.id, status: 'SCHEDULED' }, transaction },
       );
-      await shift.update({ status: 'NOT_PERFORMED' }, { transaction });
+      marked += 1;
     });
   }
-  return shifts.length;
+  return marked;
 }
