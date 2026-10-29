@@ -173,14 +173,19 @@ export async function submitLocations({ user, tripId, locations }) {
   await sequelize.transaction(async (transaction) => {
     const tripStops = await loadTripStops(trip, transaction);
     const byId = new Map(tripStops.map((tripStop) => [tripStop.id, tripStop]));
-    const pendingStops = tripStops
-      .filter((tripStop) => tripStop.passStatus === 'PENDING')
-      .map((tripStop) => ({
-        tripStopId: tripStop.id,
-        latitude: tripStop.Stop.latitude,
-        longitude: tripStop.Stop.longitude,
-        done: false,
-      }));
+    // Un paradero que el servidor marcó UNREGISTERED y el admin aún no revisó sigue
+    // siendo candidato: un lote atrasado (reintento, subida en cola) que llega después de
+    // uno más nuevo lo recorre de verdad, y debe poder corregirlo a PASSED. Los ya
+    // revisados por el admin no se tocan.
+    const isCandidate = (tripStop) =>
+      tripStop.passStatus === 'PENDING' ||
+      (tripStop.passStatus === 'UNREGISTERED' && tripStop.reviewedAt === null);
+    const pendingStops = tripStops.filter(isCandidate).map((tripStop) => ({
+      tripStopId: tripStop.id,
+      latitude: tripStop.Stop.latitude,
+      longitude: tripStop.Stop.longitude,
+      done: false,
+    }));
 
     const detection = detectPasses({
       readings: kept,
@@ -190,10 +195,18 @@ export async function submitLocations({ user, tripId, locations }) {
     });
 
     for (const hit of detection.passed) {
-      await TripStop.update(
+      // Condicional: si otro lote ya resolvió este paradero, no se pisa ni se informa dos veces.
+      const [changed] = await TripStop.update(
         { passStatus: 'PASSED', passedAt: hit.passedAt },
-        { where: { id: hit.tripStopId }, transaction },
+        {
+          where: {
+            id: hit.tripStopId,
+            [Op.or]: [{ passStatus: 'PENDING' }, { passStatus: 'UNREGISTERED', reviewedAt: null }],
+          },
+          transaction,
+        },
       );
+      if (changed === 0) continue;
       const tripStop = byId.get(hit.tripStopId);
       passed.push({
         tripStopId: hit.tripStopId,
@@ -204,11 +217,14 @@ export async function submitLocations({ user, tripId, locations }) {
       });
     }
     for (const missed of detection.unregistered) {
-      await TripStop.update(
-        { passStatus: 'UNREGISTERED' },
-        { where: { id: missed.tripStopId }, transaction },
-      );
       const tripStop = byId.get(missed.tripStopId);
+      // Los que ya estaban sin registro (candidatos de un lote anterior) no son novedad.
+      if (tripStop.passStatus !== 'PENDING') continue;
+      const [changed] = await TripStop.update(
+        { passStatus: 'UNREGISTERED' },
+        { where: { id: missed.tripStopId, passStatus: 'PENDING' }, transaction },
+      );
+      if (changed === 0) continue;
       unregistered.push({
         tripStopId: missed.tripStopId,
         stopId: tripStop.stopId,
@@ -230,16 +246,30 @@ export async function submitLocations({ user, tripId, locations }) {
       arrivedTerminal = true;
     }
 
+    // La posición solo avanza: la condición va en el UPDATE y no en la copia del viaje que se
+    // leyó antes de la transacción, porque dos lotes solapados la leen igual y el más
+    // viejo podía escribir al último y llevar la posición y la hora de señal hacia atrás.
     const newest = kept.length > 0 ? kept[kept.length - 1] : null;
-    if (newest && (!trip.lastLocationAt || newest.recordedAt > trip.lastLocationAt)) {
-      await Trip.update(
+    let moved = false;
+    if (newest) {
+      const [advanced] = await Trip.update(
         {
           lastLatitude: newest.latitude,
           lastLongitude: newest.longitude,
           lastLocationAt: newest.recordedAt,
         },
-        { where: { id: trip.id }, transaction },
+        {
+          where: {
+            id: trip.id,
+            status: 'IN_PROGRESS',
+            [Op.or]: [{ lastLocationAt: null }, { lastLocationAt: { [Op.lt]: newest.recordedAt } }],
+          },
+          transaction,
+        },
       );
+      moved = advanced === 1;
+    }
+    if (moved) {
       advancedPosition = {
         latitude: newest.latitude,
         longitude: newest.longitude,
@@ -252,8 +282,8 @@ export async function submitLocations({ user, tripId, locations }) {
     // transacción que los paraderos.
     requestEvents = await advanceStopRequests({ tripId: trip.id, transaction });
 
-    // Desvío de ruta (C78), con la lectura más nueva del lote.
-    if (newest && (!trip.lastLocationAt || newest.recordedAt > trip.lastLocationAt)) {
+    // Desvío de ruta (C78), con la lectura más nueva del lote, solo si la posición avanzó.
+    if (moved) {
       deviation = await trackDeviation({ trip, newest, transaction });
     }
   });

@@ -390,6 +390,109 @@ describe('detección de paraderos (C03, C51)', () => {
   });
 });
 
+describe('lotes fuera de orden (auditoría)', () => {
+  const coords = () =>
+    driverStops.map((routeStop) => ({
+      latitude: routeStop.Stop.latitude,
+      longitude: routeStop.Stop.longitude,
+    }));
+  let sequence = 10;
+
+  async function freshTrip() {
+    sequence += 1;
+    const trip = await Trip.create({
+      shiftId: driverTrip.shiftId,
+      routeId: driverTrip.routeId,
+      sequence,
+      scheduledStart: new Date(),
+      actualStart: new Date(),
+      status: 'IN_PROGRESS',
+    });
+    return trip;
+  }
+  const statusesOf = async (trip) =>
+    (await TripStop.findAll({ where: { tripId: trip.id }, order: [['stopOrder', 'ASC']] })).map(
+      (row) => row.passStatus,
+    );
+
+  // Dos lotes de un mismo recorrido: el viejo cubre los paraderos 1 y 2; el nuevo, el 3 y el 4.
+  function batches() {
+    const [c0, c1, c2, c3] = coords();
+    const base = Date.now() - 120 * 1000;
+    return {
+      older: pair(c0, c1, base),
+      newer: pair(c2, c3, base + 60 * 1000),
+      newerAt: new Date(base + 65 * 1000),
+    };
+  }
+
+  it('un lote atrasado que llega después de uno más nuevo deja los mismos paraderos que en orden', async () => {
+    const inOrder = await freshTrip();
+    const late = await freshTrip();
+    const { older, newer } = batches();
+
+    await postLocations(inOrder.id, driverToken, older).expect(200);
+    await postLocations(inOrder.id, driverToken, newer).expect(200);
+
+    await postLocations(late.id, driverToken, newer).expect(200);
+    // Con el lote nuevo solo, los dos primeros paraderos quedaron saltados.
+    expect((await statusesOf(late)).slice(0, 4)).toEqual([
+      'UNREGISTERED',
+      'UNREGISTERED',
+      'PASSED',
+      'PASSED',
+    ]);
+    const response = await postLocations(late.id, driverToken, older).expect(200);
+    // El lote atrasado corrige lo que el nuevo marcó sin registro, sin volver a informarlo.
+    expect(response.body.passed).toHaveLength(2);
+    expect(response.body.unregistered).toHaveLength(0);
+
+    expect(await statusesOf(late)).toEqual(await statusesOf(inOrder));
+    expect((await statusesOf(late)).slice(0, 4)).toEqual(['PASSED', 'PASSED', 'PASSED', 'PASSED']);
+    await inOrder.update({ status: 'FINISHED', actualEnd: new Date() });
+    await late.update({ status: 'FINISHED', actualEnd: new Date() });
+  });
+
+  it('un paradero sin registro que el admin ya revisó no se corrige con un lote atrasado', async () => {
+    const trip = await freshTrip();
+    const { older, newer } = batches();
+    await postLocations(trip.id, driverToken, newer).expect(200);
+    const [first] = await TripStop.findAll({
+      where: { tripId: trip.id },
+      order: [['stopOrder', 'ASC']],
+    });
+    await first.update({ reviewedAt: new Date() });
+
+    await postLocations(trip.id, driverToken, older).expect(200);
+    expect((await statusesOf(trip)).slice(0, 4)).toEqual([
+      'UNREGISTERED',
+      'PASSED',
+      'PASSED',
+      'PASSED',
+    ]);
+    await trip.update({ status: 'FINISHED', actualEnd: new Date() });
+  });
+
+  it('lotes solapados no llevan la posición ni la hora de señal hacia atrás', async () => {
+    const trip = await freshTrip();
+    const { older, newer, newerAt } = batches();
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      await Trip.update(
+        { lastLatitude: null, lastLongitude: null, lastLocationAt: null },
+        { where: { id: trip.id } },
+      );
+      // El viejo y el nuevo llegan juntos: los dos leen el viaje sin posición.
+      await Promise.all([
+        postLocations(trip.id, driverToken, newer),
+        postLocations(trip.id, driverToken, older),
+      ]);
+      const stored = await Trip.findByPk(trip.id);
+      expect(stored.lastLocationAt.getTime()).toBe(newerAt.getTime());
+    }
+    await trip.update({ status: 'FINISHED', actualEnd: new Date() });
+  });
+});
+
 describe('estado actual por REST (RED-03*, ADM-04)', () => {
   it('lista los vehículos en servicio de una línea, con marca de señal stale', async () => {
     const line = await Line.findOne({ where: { id: lineId } });
