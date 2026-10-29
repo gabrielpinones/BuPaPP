@@ -53,6 +53,11 @@ export const openapiDocument = {
       post: {
         tags: ['ACC'],
         summary: 'Registro con correo (ACC-01)',
+        description:
+          'Si el correo pertenece a una cuenta de pasajero sin verificar, el registro nuevo la ' +
+          'reemplaza (nombre y contraseña) y anula los códigos anteriores; así quien reservó el ' +
+          'correo no deja fuera a su dueño. Las cuentas que no se verifican en 48 h se purgan. ' +
+          'Dentro de los 60 s siguientes a otro registro del mismo correo responde 429 RESEND_TOO_SOON.',
         operationId: 'registerEmail',
         requestBody: {
           required: true,
@@ -122,7 +127,9 @@ export const openapiDocument = {
         description:
           'Exige que Google declare verificado el correo del token (email_verified). Una cuenta ya ' +
           'registrada solo entra con la misma cuenta de Google (el sub guardado al crearla): otra ' +
-          'cuenta de Google con el mismo correo recibe 401. Una cuenta deshabilitada recibe 403.',
+          'cuenta de Google con el mismo correo recibe 401. Una cuenta deshabilitada recibe 403. ' +
+          'Si la cuenta tiene la verificación en dos pasos activada no se crea sesión: responde ' +
+          '{ twoFactorRequired: true, pendingToken } y el ingreso termina en POST /auth/2fa.',
         operationId: 'loginGoogle',
         requestBody: {
           required: true,
@@ -137,7 +144,10 @@ export const openapiDocument = {
           },
         },
         responses: {
-          200: { description: 'Sesión creada para cuenta existente' },
+          200: {
+            description:
+              'Sesión creada para cuenta existente, o { twoFactorRequired, pendingToken } si tiene 2FA',
+          },
           201: { description: 'Cuenta de Google creada y sesión iniciada' },
           401: {
             description:
@@ -301,6 +311,11 @@ export const openapiDocument = {
       post: {
         tags: ['ACC'],
         summary: 'Pedir enlace de recuperación (respuesta genérica, C19)',
+        description:
+          'Dentro de los 60 s siguientes a otra solicitud de la misma cuenta no se envía otro ' +
+          'correo ni se invalida el enlace anterior; la respuesta es la misma. Un enlace pendiente ' +
+          'deja de valer al cambiar la contraseña o el correo, al restablecer el 2FA o al ' +
+          'deshabilitar la cuenta.',
         operationId: 'forgotPassword',
         requestBody: {
           required: true,
@@ -454,8 +469,27 @@ export const openapiDocument = {
       post: {
         tags: ['ACC'],
         summary: 'Generar el secreto TOTP para escanear (C13)',
+        description:
+          'Exige autenticarse de nuevo: la contraseña actual o, en una cuenta de Google (sin ' +
+          'contraseña), un idToken de Google reciente de la misma cuenta. Las contraseñas erróneas ' +
+          'cuentan en el bloqueo del ingreso. Solo cuentas: un invitado recibe 403.',
         operationId: 'enableTwoFactor',
         security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                description: 'Envía password, o idToken si la cuenta es de Google',
+                properties: {
+                  password: { type: 'string' },
+                  idToken: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
         responses: {
           200: {
             description: 'Secreto y otpauth URI para la app autenticadora',
@@ -468,7 +502,10 @@ export const openapiDocument = {
               },
             },
           },
+          400: { $ref: '#/components/responses/BadRequest' },
           401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Sesión de invitado' },
+          429: { description: 'Cuenta bloqueada (ACCOUNT_LOCKED) o límite por IP' },
         },
       },
     },
@@ -650,6 +687,10 @@ export const openapiDocument = {
       put: {
         tags: ['ACC'],
         summary: 'Solicitar cambio de correo: se verifica el nuevo antes de reemplazar (C24)',
+        description:
+          'La contraseña cuenta en el mismo bloqueo del ingreso. Una solicitud cada 60 s por cuenta ' +
+          '(429 RESEND_TOO_SOON, también con solicitudes simultáneas) y a lo más 3 códigos al día ' +
+          'a una misma dirección (429 RATE_LIMITED).',
         operationId: 'requestEmailChange',
         security: [{ bearerAuth: [] }],
         requestBody: {
@@ -667,6 +708,7 @@ export const openapiDocument = {
         responses: {
           200: { description: 'Código enviado al correo nuevo' },
           401: { $ref: '#/components/responses/Unauthorized' },
+          429: { description: 'Cuenta bloqueada, espera de 60 s o tope diario por dirección' },
         },
       },
     },
@@ -674,6 +716,7 @@ export const openapiDocument = {
       post: {
         tags: ['ACC'],
         summary: 'Confirmar el cambio de correo con el código (C24)',
+        description: 'El código se agota a los 5 intentos fallidos, como el de verificación.',
         operationId: 'confirmEmailChange',
         security: [{ bearerAuth: [] }],
         requestBody: {
@@ -691,6 +734,7 @@ export const openapiDocument = {
         responses: {
           200: { description: 'Correo actualizado' },
           401: { $ref: '#/components/responses/Unauthorized' },
+          429: { $ref: '#/components/responses/RateLimited' },
         },
       },
     },
@@ -855,7 +899,7 @@ export const openapiDocument = {
         tags: ['RED'],
         summary: 'Listar líneas visibles (RED-01, C34)',
         description:
-          'Sin sesión. Incluye inicio y término del recorrido de ida, y si la línea está «en horario» según la hora de Chile. Las desactivadas no aparecen; las suspendidas vienen con su motivo.',
+          'Sin sesión, con límite por IP (600 por 15 min). Incluye inicio y término del recorrido de ida, y si la línea está «en horario» según la hora de Chile. Las desactivadas no aparecen; las suspendidas vienen con su motivo. No trae la geometría de los recorridos: está en el detalle de la línea.',
         operationId: 'listLines',
         responses: {
           200: {
@@ -866,6 +910,7 @@ export const openapiDocument = {
               },
             },
           },
+          429: { $ref: '#/components/responses/RateLimited' },
         },
       },
     },
@@ -1258,7 +1303,11 @@ export const openapiDocument = {
           },
           409: {
             description:
-              'Vinculación cerrada (LINKAGE_CLOSED); solicitud abierta (OPEN_REQUEST_EXISTS); clave con otro destino (IDEMPOTENCY_MISMATCH); paradero ya superado (STOP_ALREADY_PASSED); vehículo a menos de 150 m del siguiente paradero (TOO_CLOSE_TO_STOP, C49)',
+              'Vinculación cerrada (LINKAGE_CLOSED); solicitud abierta (OPEN_REQUEST_EXISTS); clave con otro destino (IDEMPOTENCY_MISMATCH); paradero ya superado (STOP_ALREADY_PASSED); viaje ya no en curso (TRIP_NOT_IN_PROGRESS); vehículo a menos de 150 m del siguiente paradero (TOO_CLOSE_TO_STOP, C49)',
+          },
+          429: {
+            description:
+              'Tope de 50 solicitudes por vinculación (STOP_REQUEST_LIMIT) o límite de 60 por sesión y ventana (RATE_LIMITED)',
           },
         },
       },
@@ -1748,7 +1797,7 @@ export const openapiDocument = {
         tags: ['NTF'],
         summary: 'Registrar el token de Expo Push del dispositivo (C02)',
         description:
-          'Alta o actualización por `token`. Si el dispositivo cambia de cuenta o de invitado, el token pasa al nuevo dueño. En Android el push no funciona en Expo Go (SDK 53 en adelante): hace falta un development build; mientras tanto los avisos llegan por la bandeja y por Socket.IO (`notification:new`).',
+          'Alta o actualización por `token`. Si el dispositivo cambia de cuenta o de invitado, el token pasa al nuevo dueño. Cada dueño conserva sus 10 tokens más recientes (el más antiguo cede su lugar). Los tokens se borran al cerrar la sesión que los registró y todos los del usuario al cambiar la contraseña o deshabilitar la cuenta: la app los registra de nuevo al iniciar sesión. Los que no se registran en 90 días se purgan. En Android el push no funciona en Expo Go (SDK 53 en adelante): hace falta un development build; mientras tanto los avisos llegan por la bandeja y por Socket.IO (`notification:new`).',
         operationId: 'registerPushToken',
         security: [{ bearerAuth: [] }],
         requestBody: {
@@ -1770,6 +1819,7 @@ export const openapiDocument = {
           201: { description: '`{ registered: true }`' },
           400: { description: 'Token que no es de Expo (INVALID_PUSH_TOKEN) o cuerpo inválido' },
           401: { $ref: '#/components/responses/Unauthorized' },
+          429: { $ref: '#/components/responses/RateLimited' },
         },
       },
     },
@@ -2785,7 +2835,7 @@ export const openapiDocument = {
         content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
       },
       RateLimited: {
-        description: 'Límite de solicitudes por IP superado',
+        description: 'Límite de solicitudes superado (por IP, o por sesión en algunas rutas)',
         content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
       },
     },
