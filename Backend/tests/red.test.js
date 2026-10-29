@@ -7,7 +7,7 @@ import { createApp } from '../src/app.js';
 import { clearRateLimits } from '../src/shared/rateLimit.js';
 import { setRoutingProvider, RoutingProvider } from '../src/routing/index.js';
 import { Line, Route, RouteSchedule, Stop } from '../src/db/models/index.js';
-import { BUSINESS_TIMEZONE } from '../src/config/constants.js';
+import { BUSINESS_TIMEZONE, NETWORK_RATE_LIMIT } from '../src/config/constants.js';
 import { env } from '../src/config/env.js';
 
 // Suite del módulo RED (RED-01, RED-02, C34 a C40): consulta pública de
@@ -403,5 +403,14 @@ describe('lecturas públicas de la red sin geometría (auditoría: GET /lines)',
       expect(route.stops.length).toBeGreaterThan(1);
       expect(route.schedules.length).toBeGreaterThan(0);
     }
+  });
+
+  it('limita las lecturas públicas por IP (429 tras el tope)', async () => {
+    for (let i = 0; i < NETWORK_RATE_LIMIT.MAX_REQUESTS; i += 1) {
+      await agent().get('/api/v1/stops/999999').expect(404);
+    }
+    const blocked = await agent().get('/api/v1/stops/999999').expect(429);
+    expect(blocked.body.error.code).toBe('RATE_LIMITED');
+    await agent().get('/api/v1/lines').expect(429);
   });
 });

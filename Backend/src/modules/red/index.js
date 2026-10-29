@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { validate } from '../../middlewares/validate.js';
 import { requireAuth, requireRole } from '../../middlewares/auth.js';
 import { rateLimit } from '../../shared/rateLimit.js';
+import { NETWORK_RATE_LIMIT } from '../../config/constants.js';
 import { schemas } from './schemas.js';
 import { getLine, listLines, reactivateLine, suspendLine } from './lines.service.js';
 import { getStop, listStops } from './stops.service.js';
@@ -13,8 +14,12 @@ import { parseId } from '../../shared/params.js';
 // sesión; los usuarios e invitados la usan igual.
 export function redRouter() {
   const router = Router();
+  const networkLimiter = rateLimit({
+    keyPrefix: 'network',
+    maxRequests: NETWORK_RATE_LIMIT.MAX_REQUESTS,
+  });
 
-  router.get('/lines', async (_req, res, next) => {
+  router.get('/lines', networkLimiter, async (_req, res, next) => {
     try {
       res.json(await listLines());
     } catch (err) {
@@ -22,7 +27,7 @@ export function redRouter() {
     }
   });
 
-  router.get('/lines/:id', async (req, res, next) => {
+  router.get('/lines/:id', networkLimiter, async (req, res, next) => {
     try {
       res.json(await getLine(parseId(req.params.id)));
     } catch (err) {
@@ -30,15 +35,20 @@ export function redRouter() {
     }
   });
 
-  router.get('/stops', validate({ query: schemas.stopsQuery }), async (req, res, next) => {
-    try {
-      res.json(await listStops(req.validated.query));
-    } catch (err) {
-      next(err);
-    }
-  });
+  router.get(
+    '/stops',
+    networkLimiter,
+    validate({ query: schemas.stopsQuery }),
+    async (req, res, next) => {
+      try {
+        res.json(await listStops(req.validated.query));
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
 
-  router.get('/stops/:id', async (req, res, next) => {
+  router.get('/stops/:id', networkLimiter, async (req, res, next) => {
     try {
       res.json(await getStop(parseId(req.params.id)));
     } catch (err) {

@@ -33,6 +33,12 @@ export const RATE_LIMIT = { WINDOW_MINUTES: 15, MAX_REQUESTS: 100 }; // límite 
 // pasajero que se equivoca de vez en cuando queda muy por debajo (propuesta equipo).
 export const LINK_RATE_LIMIT = { MAX_FAILURES: 20 };
 
+// Lecturas públicas de la red (líneas y paraderos) por IP en la ventana de
+// RATE_LIMIT: sin sesión, así que van acotadas, pero con holgura porque la app
+// las consulta a cada toque y varios pasajeros pueden salir por la misma IP
+// (propuesta equipo, hallazgo de la auditoría sobre GET /lines).
+export const NETWORK_RATE_LIMIT = { MAX_REQUESTS: 600 };
+
 // C09: 8 a 15 caracteres ASCII imprimibles sin espacio, con mayúscula, minúscula,
 // número y símbolo. Los 32 símbolos aceptados se listan en el README.
 export const PASSWORD = {
