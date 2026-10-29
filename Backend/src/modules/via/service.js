@@ -14,7 +14,7 @@ import {
 import { sequelize } from '../../db/connection.js';
 import { AppError } from '../../shared/errors.js';
 import { haversineM } from '../../shared/geo.js';
-import { publishToTripRoom } from '../../realtime/index.js';
+import { leaveTripRoom, publishToTripRoom } from '../../realtime/index.js';
 import { notifyStopNext } from '../ntf/events.js';
 
 // Cierra el contexto VIA de un viaje que termina o se cancela (ciclos de
@@ -191,6 +191,8 @@ export async function unlink({ auth, linkageId }) {
   for (const event of closed.events) {
     publishToTripRoom(linkage.tripId, 'request:status', { tripId: linkage.tripId, ...event });
   }
+  // Sin vinculación ya no tiene derecho a la sala: se saca a sus sockets.
+  leaveTripRoom(linkage, linkage.tripId);
   return {
     id: linkage.id,
     unlinkedAt: closed.closedAt,

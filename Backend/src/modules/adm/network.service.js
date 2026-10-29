@@ -6,6 +6,7 @@ import { AppError, ConflictError, NotFoundError } from '../../shared/errors.js';
 import { normalizeSearchText } from '../red/search.service.js';
 import { recalculateRoute } from '../red/routes.service.js';
 import { notifyUsers } from '../ntf/service.js';
+import { forgetLineIds } from '../../realtime/index.js';
 
 // Gestión del catálogo de red (ADM-01; C35, C36, C40, C65–C69). La suspensión
 // y reactivación de líneas (C37) vive en el módulo RED; aquí están el alta,
@@ -83,6 +84,7 @@ export async function createLine({ code, name, color }) {
     color,
     searchText: normalizeSearchText(code, name),
   });
+  forgetLineIds(); // los clientes ya pueden suscribirse a la línea nueva
   return lineSummary(line);
 }
 

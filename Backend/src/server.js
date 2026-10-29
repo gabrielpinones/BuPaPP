@@ -25,7 +25,7 @@ server.listen(env.PORT, () => {
 // Apagado ordenado: deja de aceptar conexiones, detiene los cron, cierra
 // Socket.IO y la BD.
 let shuttingDown = false;
-function shutdown(signal) {
+function shutdown(signal, exitCode = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
   logger.info(`Señal ${signal}: apagado ordenado`);
@@ -34,8 +34,21 @@ function shutdown(signal) {
   io.close();
   server.close(async () => {
     await sequelize.close();
-    process.exit(0);
+    process.exit(exitCode);
   });
 }
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+// Red de seguridad: un error que ningún handler atrapó deja el proceso en un
+// estado indefinido, así que se registra y se apaga ordenadamente con código 1
+// (el supervisor lo levanta). Los handlers de socket atrapan lo suyo en
+// realtime/limits.js; esto cubre lo que se escape.
+process.on('uncaughtException', (err) => {
+  logger.error('Excepción no capturada', { stack: err?.stack });
+  shutdown('uncaughtException', 1);
+});
+process.on('unhandledRejection', (reason) => {
+  logger.error('Promesa rechazada sin manejar', { stack: reason?.stack ?? String(reason) });
+  shutdown('unhandledRejection', 1);
+});

@@ -39,6 +39,19 @@ export const LINK_RATE_LIMIT = { MAX_FAILURES: 20 };
 // (propuesta equipo, hallazgo de la auditoría sobre GET /lines).
 export const NETWORK_RATE_LIMIT = { MAX_REQUESTS: 600 };
 
+// Tiempo real, por socket (propuesta equipo, hallazgos de la auditoría): las
+// salas que puede tener, el cubo de eventos de suscripción (ráfaga y recarga por
+// segundo) y cuántos eventos rechazados se toleran antes de cortar la conexión.
+// MAX_TRIP_ROOMS da holgura al administrador, que puede seguir varios viajes.
+export const SOCKET_LIMITS = {
+  MAX_LINE_ROOMS: 20,
+  MAX_TRIP_ROOMS: 5,
+  BURST_EVENTS: 20,
+  REFILL_PER_SECOND: 5,
+  MAX_REJECTED_EVENTS: 50,
+  LINE_CACHE_SECONDS: 30,
+};
+
 // C09: 8 a 15 caracteres ASCII imprimibles sin espacio, con mayúscula, minúscula,
 // número y símbolo. Los 32 símbolos aceptados se listan en el README.
 export const PASSWORD = {

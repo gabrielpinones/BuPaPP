@@ -15,7 +15,15 @@ export async function socketAuth(socket, next) {
     if (payload.role === 'GUEST') {
       const guest = await GuestSession.findByPk(payload.sub);
       if (!guest || guest.expiresAt <= now) return next(new Error('unauthorized'));
-      socket.auth = { kind: 'guest', guestSessionId: guest.id, role: 'GUEST' };
+      // La ventana de la BD se desliza con la actividad REST; el JWT vence a las 24 h
+      // de crearse. El socket vive hasta el que llegue primero (realtime/index.js).
+      socket.auth = {
+        kind: 'guest',
+        guestSessionId: guest.id,
+        role: 'GUEST',
+        jwtExpiresAt: payload.exp * 1000,
+        expiresAt: Math.min(guest.expiresAt.getTime(), payload.exp * 1000),
+      };
       return next();
     }
 
@@ -38,4 +46,20 @@ export async function socketAuth(socket, next) {
   } catch {
     return next(new Error('unauthorized'));
   }
+}
+
+// ¿Sigue vigente la sesión de un socket de usuario? La autenticación se hace
+// antes de que el socket entre a las salas de su sesión; una revocación que se
+// confirma entre ambos pasos no lo alcanzaría. Se vuelve a comprobar después de
+// unirse: o ve la revocación, o ocurre antes de que se cierren los sockets de la
+// sesión y ese cierre ya lo alcanza. Los invitados no tienen revocación.
+export async function isStillAuthorized(auth) {
+  if (auth.kind !== 'user') return true;
+  const session = await Session.findOne({
+    where: { jti: auth.jti },
+    attributes: ['userId', 'revokedAt', 'expiresAt'],
+  });
+  if (!session || session.revokedAt !== null || session.expiresAt <= new Date()) return false;
+  const user = await User.findByPk(session.userId, { attributes: ['status'] });
+  return user?.status === 'ACTIVE';
 }

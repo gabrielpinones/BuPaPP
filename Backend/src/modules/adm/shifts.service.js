@@ -8,6 +8,7 @@ import { notifyUsers } from '../ntf/service.js';
 import { formatBusinessDateTime, notifyTripEnded } from '../ntf/events.js';
 import { serializeShift, serializeTripBrief } from '../veh/service.js';
 import { publishRequestEvents } from './shared.service.js';
+import { leaveTripRoom } from '../../realtime/index.js';
 
 // Turnos y viajes desde administración (ADM-01, ADM-03; C55, C75, C76). Los
 // ciclos de vida son los de la sección «Ciclos de vida» del README: aquí solo
@@ -348,6 +349,10 @@ export async function updateShift(shiftId, body, _adminUser) {
     scheduledStart: nextStart,
     scheduledEnd: nextEnd,
   });
+  if (nextDriverId !== previousDriverId) {
+    // El conductor anterior pudo suscribirse a los viajes del turno: ya no le corresponden.
+    for (const trip of shift.Trips) leaveTripRoom({ userId: previousDriverId }, trip.id);
+  }
   if (changes.length > 0) {
     const labels = { driver: 'conductor', vehicle: 'vehículo', schedule: 'horario' };
     const detail = changes
