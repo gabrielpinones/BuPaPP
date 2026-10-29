@@ -11,7 +11,7 @@ import {
 } from '../../config/constants.js';
 import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
-import { User, Session, Preference, VerificationToken } from '../../db/models/index.js';
+import { User, Session, Preference, PushToken, VerificationToken } from '../../db/models/index.js';
 import { AppError, ConflictError, UnauthorizedError } from '../../shared/errors.js';
 import { signTwoFactorPendingToken, signUserToken, verifyToken } from '../../shared/jwt.js';
 import {
@@ -244,8 +244,12 @@ async function createSession(user) {
   return { token, expiresAt };
 }
 
+// Los tokens de push mueren con la sesión que los registró: si no, un dispositivo
+// que perdió el acceso seguiría recibiendo los avisos de la cuenta. El dispositivo
+// legítimo vuelve a registrar el suyo al iniciar sesión.
 export async function revokeAllSessions(userId) {
   await Session.update({ revokedAt: new Date() }, { where: { userId, revokedAt: null } });
+  await PushToken.destroy({ where: { userId } });
   disconnectUser(userId);
 }
 
@@ -525,6 +529,7 @@ export async function loginWithTwoFactor({ pendingToken, code }) {
 export async function logout(session) {
   session.revokedAt = new Date();
   await session.save();
+  await PushToken.destroy({ where: { sessionId: session.id } });
   disconnectSession(session.jti);
   return { closed: true };
 }

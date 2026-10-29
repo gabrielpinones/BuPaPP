@@ -25,13 +25,14 @@ import {
   User,
   Vehicle,
 } from '../src/db/models/index.js';
-import { BCRYPT_ROUNDS } from '../src/config/constants.js';
+import { BCRYPT_ROUNDS, MAX_PUSH_TOKENS_PER_OWNER } from '../src/config/constants.js';
 import { flushDeliveries, notifyGuests, notifyUsers } from '../src/modules/ntf/service.js';
 import { setPushProvider } from '../src/modules/ntf/push.js';
 import {
   detectLostLocation,
   detectShiftsNotStarted,
   purgeOldNotifications,
+  purgeStalePushTokens,
   sendShiftReminders,
 } from '../src/modules/ntf/jobs.service.js';
 
@@ -428,6 +429,126 @@ describe('tokens de push (C02, C16)', () => {
     );
     expect(response.status).toBe(200);
     expect(await PushToken.findOne({ where: { token } })).toBeNull();
+  });
+});
+
+describe('tokens de push: tope por dueño y fin con la sesión (auditoría)', () => {
+  const tokenOf = (n) => `ExponentPushToken[tope-${String(n).padStart(3, '0')}]`;
+  const register = (token, value, platform = 'ANDROID') =>
+    post('/api/v1/push-tokens', token, { token: value, platform });
+  const countOf = (userId) => PushToken.count({ where: { userId } });
+
+  async function newPassenger(email) {
+    const user = await createUser({ email, name: email });
+    return { user, token: await login(email, PASSWORD) };
+  }
+
+  it('el token número 11 reemplaza al más antiguo y un aviso envía a lo más 10 mensajes', async () => {
+    const { user, token } = await newPassenger('push.tope@voybus.cl');
+    for (let n = 0; n < MAX_PUSH_TOKENS_PER_OWNER + 2; n += 1) {
+      await register(token, tokenOf(n)).expect(201);
+    }
+    expect(await countOf(user.id)).toBe(MAX_PUSH_TOKENS_PER_OWNER);
+    // Se fueron los dos más antiguos, quedan los más recientes.
+    expect(await PushToken.findOne({ where: { token: tokenOf(0) } })).toBeNull();
+    expect(await PushToken.findOne({ where: { token: tokenOf(1) } })).toBeNull();
+    expect(await PushToken.findOne({ where: { token: tokenOf(11) } })).not.toBeNull();
+
+    await notifyUsers({
+      userIds: [user.id],
+      type: 'ROUTE_INCIDENT',
+      message: 'Aviso con muchos tokens',
+      payload: {},
+      relatedType: 'line',
+      relatedId: lineId,
+      dedupKey: 'push-tope',
+    });
+    await flushDeliveries();
+    expect(pushSend).toHaveBeenCalledTimes(1);
+    expect(pushSend.mock.calls[0][0]).toHaveLength(MAX_PUSH_TOKENS_PER_OWNER);
+  });
+
+  it('los registros simultáneos tampoco pasan del tope', async () => {
+    const { user, token } = await newPassenger('push.paralelo@voybus.cl');
+    const responses = await Promise.all(
+      Array.from({ length: 25 }, (_, n) => register(token, tokenOf(100 + n))),
+    );
+    expect(responses.every((response) => response.status === 201)).toBe(true);
+    expect(await countOf(user.id)).toBeLessThanOrEqual(MAX_PUSH_TOKENS_PER_OWNER);
+  });
+
+  it('limita los registros por IP', async () => {
+    const { token } = await newPassenger('push.limite@voybus.cl');
+    for (let n = 0; n < 100; n += 1) await register(token, tokenOf(200)).expect(201);
+    await register(token, tokenOf(200)).expect(429);
+  });
+
+  it('cerrar sesión borra los tokens de esa sesión y deja los de otra', async () => {
+    const { user, token: first } = await newPassenger('push.logout@voybus.cl');
+    const second = await login('push.logout@voybus.cl', PASSWORD);
+    await register(first, tokenOf(300)).expect(201);
+    await register(second, tokenOf(301)).expect(201);
+
+    await post('/api/v1/auth/logout', first).expect(200);
+    expect(await PushToken.findOne({ where: { token: tokenOf(300) } })).toBeNull();
+    expect(await PushToken.findOne({ where: { token: tokenOf(301) } })).not.toBeNull();
+    expect(await countOf(user.id)).toBe(1);
+  });
+
+  it('cambiar la contraseña y deshabilitar la cuenta borran todos los tokens', async () => {
+    const changed = await newPassenger('push.cambio@voybus.cl');
+    await register(changed.token, tokenOf(310)).expect(201);
+    await post('/api/v1/auth/password/change', changed.token, {
+      currentPassword: PASSWORD,
+      password: 'Nueva#Clave123',
+      confirmPassword: 'Nueva#Clave123',
+    }).expect(200);
+    expect(await countOf(changed.user.id)).toBe(0);
+
+    const disabled = await newPassenger('push.baja@voybus.cl');
+    await register(disabled.token, tokenOf(311)).expect(201);
+    await post(`/api/v1/admin/users/${disabled.user.id}/disable`, admin).expect(200);
+    expect(await countOf(disabled.user.id)).toBe(0);
+  });
+
+  it('una cuenta deshabilitada no recibe push aunque conserve un token', async () => {
+    const user = await createUser({ email: 'push.deshabilitada@voybus.cl', name: 'Deshabilitada' });
+    await PushToken.create({
+      userId: user.id,
+      token: tokenOf(320),
+      platform: 'IOS',
+      lastSeenAt: new Date(),
+    });
+    await User.update({ status: 'DISABLED' }, { where: { id: user.id } });
+    await notifyUsers({
+      userIds: [user.id],
+      type: 'ROUTE_INCIDENT',
+      message: 'No debe salir',
+      payload: {},
+      relatedType: 'line',
+      relatedId: lineId,
+      dedupKey: 'push-deshabilitada',
+    });
+    await flushDeliveries();
+    expect(pushSend).not.toHaveBeenCalled();
+  });
+
+  it('la purga borra los tokens que no se ven hace más de 90 días', async () => {
+    const user = await createUser({ email: 'push.purga@voybus.cl', name: 'Purga' });
+    await PushToken.create({
+      userId: user.id,
+      token: tokenOf(330),
+      platform: 'IOS',
+      lastSeenAt: new Date(Date.now() - 91 * DAY),
+    });
+    await PushToken.create({
+      userId: user.id,
+      token: tokenOf(331),
+      platform: 'IOS',
+      lastSeenAt: new Date(Date.now() - 10 * DAY),
+    });
+    expect(await purgeStalePushTokens()).toBe(1);
+    expect(await countOf(user.id)).toBe(1);
   });
 });
 

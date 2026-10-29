@@ -4,6 +4,7 @@ import {
   Line,
   Notification,
   OperationSettings,
+  PushToken,
   Route,
   Shift,
   Trip,
@@ -13,6 +14,7 @@ import {
 import {
   GPS_EPISODE_STABLE_SECONDS,
   NOTIFICATION_RETENTION_DAYS,
+  PUSH_TOKEN_RETENTION_DAYS,
   SHIFT_REMINDER_MINUTES,
 } from '../../config/constants.js';
 import { AppError } from '../../shared/errors.js';
@@ -172,6 +174,13 @@ export async function detectShiftsNotStarted(now = new Date()) {
     });
   }
   return created;
+}
+
+// Tokens que no se registran desde hace PUSH_TOKEN_RETENTION_DAYS: la app que sigue
+// instalada vuelve a registrar el suyo al abrirse (lastSeenAt).
+export async function purgeStalePushTokens(now = new Date()) {
+  const cutoff = new Date(now.getTime() - PUSH_TOKEN_RETENTION_DAYS * MS_PER_DAY);
+  return PushToken.destroy({ where: { lastSeenAt: { [Op.lt]: cutoff } } });
 }
 
 // C82: los avisos se conservan 90 días.

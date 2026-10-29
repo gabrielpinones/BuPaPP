@@ -1,5 +1,6 @@
 import { Notification, PushToken, Preference, User } from '../../db/models/index.js';
 import { logger } from '../../config/logger.js';
+import { MAX_PUSH_TOKENS_PER_OWNER } from '../../config/constants.js';
 import { publishToGuest, publishToUser } from '../../realtime/index.js';
 import { getPushProvider } from './push.js';
 import { allowsPush, LOCKED_TYPES } from './preferences.js';
@@ -60,8 +61,20 @@ async function deliverPush(notification) {
   const owner = isUserNotice(notification)
     ? { userId: notification.userId }
     : { guestSessionId: notification.guestSessionId };
-  const tokens = await PushToken.findAll({ where: owner });
+  const tokens = await PushToken.findAll({
+    where: owner,
+    order: [
+      ['lastSeenAt', 'DESC'],
+      ['id', 'DESC'],
+    ],
+    limit: MAX_PUSH_TOKENS_PER_OWNER,
+  });
   if (tokens.length === 0) return;
+  // Una cuenta deshabilitada no recibe push aunque conserve algún token.
+  if (isUserNotice(notification)) {
+    const user = await User.findByPk(notification.userId, { attributes: ['status'] });
+    if (user?.status !== 'ACTIVE') return;
+  }
   if (!(await pushAllowed(notification))) return;
 
   // C57: las alertas que no se desactivan salen con prioridad alta.

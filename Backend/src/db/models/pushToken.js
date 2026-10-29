@@ -10,6 +10,7 @@ export function definePushToken(sequelize) {
       id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
       userId: { type: DataTypes.INTEGER, allowNull: true },
       guestSessionId: { type: DataTypes.UUID, allowNull: true },
+      sessionId: { type: DataTypes.INTEGER, allowNull: true }, // sesión que lo registró
       token: { type: DataTypes.STRING, allowNull: false, unique: true },
       platform: { type: DataTypes.ENUM(...PLATFORM), allowNull: false },
       lastSeenAt: { type: DataTypes.DATE, allowNull: false },

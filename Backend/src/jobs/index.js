@@ -7,6 +7,7 @@ import {
   detectLostLocation,
   detectShiftsNotStarted,
   purgeOldNotifications,
+  purgeStalePushTokens,
   sendShiftReminders,
 } from '../modules/ntf/jobs.service.js';
 
@@ -19,6 +20,7 @@ import {
 // - NTF-03: aviso al admin del turno que no comenzó dentro de la tolerancia.
 // - C82: purga diaria de avisos de más de 90 días (03:00 hora de Chile).
 // - Purga diaria de las cuentas sin verificar a las 48 h (03:05).
+// - Purga diaria de los tokens de push sin verse en 90 días (03:10).
 // Cada minuto basta: ninguna es sensible al segundo.
 
 async function run(name, fn) {
@@ -44,6 +46,9 @@ export function startJobs() {
     cron.schedule('5 3 * * *', () => run('purgeUnverifiedAccounts', purgeUnverifiedAccounts), {
       timezone: BUSINESS_TIMEZONE,
     }),
+    cron.schedule('10 3 * * *', () => run('purgeStalePushTokens', purgeStalePushTokens), {
+      timezone: BUSINESS_TIMEZONE,
+    }),
   ];
   return () => tasks.forEach((task) => task.stop());
 }
@@ -54,6 +59,7 @@ export {
   detectShiftsNotStarted,
   markShiftsNotPerformed,
   purgeOldNotifications,
+  purgeStalePushTokens,
   purgeUnverifiedAccounts,
   sendShiftReminders,
 };

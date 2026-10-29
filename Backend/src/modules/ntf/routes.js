@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { validate } from '../../middlewares/validate.js';
 import { requireAuth } from '../../middlewares/auth.js';
+import { rateLimit } from '../../shared/rateLimit.js';
 import { schemas } from './schemas.js';
 import * as inbox from './inbox.service.js';
 
@@ -11,7 +12,7 @@ export const ntfRouter = Router();
 function authScope(req) {
   return req.auth.kind === 'guest'
     ? { kind: 'guest', guestSessionId: req.auth.guestSessionId }
-    : { kind: 'user', userId: req.auth.user.id };
+    : { kind: 'user', userId: req.auth.user.id, sessionId: req.auth.session.id };
 }
 
 ntfRouter.get(
@@ -56,6 +57,7 @@ ntfRouter.delete(
 ntfRouter.post(
   '/push-tokens',
   requireAuth,
+  rateLimit({ keyPrefix: 'push-tokens' }),
   validate({ body: schemas.registerToken }),
   async (req, res, next) => {
     try {

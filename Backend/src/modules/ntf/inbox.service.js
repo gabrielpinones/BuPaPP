@@ -1,3 +1,4 @@
+import { MAX_PUSH_TOKENS_PER_OWNER } from '../../config/constants.js';
 import { Notification, PushToken } from '../../db/models/index.js';
 import { AppError, NotFoundError } from '../../shared/errors.js';
 import { parsePagination, toPagedList } from '../../shared/pagination.js';
@@ -59,13 +60,40 @@ export async function registerPushToken(auth, { token, platform }) {
   const values = {
     userId: owner.userId ?? null,
     guestSessionId: owner.guestSessionId ?? null,
+    sessionId: auth.sessionId ?? null,
     platform,
     lastSeenAt: new Date(),
   };
   const existing = await PushToken.findOne({ where: { token } });
-  if (existing) await existing.update(values);
-  else await PushToken.create({ token, ...values });
+  if (existing) {
+    await existing.update(values);
+  } else {
+    try {
+      await PushToken.create({ token, ...values });
+    } catch (err) {
+      // Otra solicitud registró el mismo token entre la consulta y el alta.
+      if (err.name !== 'SequelizeUniqueConstraintError') throw err;
+      await PushToken.update(values, { where: { token } });
+    }
+  }
+  await trimOwnerTokens(owner);
   return { registered: true };
+}
+
+// Un dueño conserva sus MAX_PUSH_TOKENS_PER_OWNER tokens más recientes y el resto se
+// borra. Recortar después de insertar (en vez de contar antes) deja el tope firme
+// aunque lleguen varios registros a la vez: cada uno ve la tabla completa.
+async function trimOwnerTokens(owner) {
+  const tokens = await PushToken.findAll({
+    where: owner,
+    attributes: ['id'],
+    order: [
+      ['lastSeenAt', 'DESC'],
+      ['id', 'DESC'],
+    ],
+  });
+  const surplus = tokens.slice(MAX_PUSH_TOKENS_PER_OWNER).map((record) => record.id);
+  if (surplus.length > 0) await PushToken.destroy({ where: { id: surplus } });
 }
 
 // La app lo llama al cerrar sesión (C16): solo borra un token propio.

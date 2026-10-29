@@ -113,6 +113,12 @@ export const JUSTIFICATION_WINDOW_HOURS = 24; // C63
 
 export const GPS_EPISODE_STABLE_SECONDS = 60; // C84
 
+// Tokens de push: cuántos puede tener un mismo usuario o invitado (el más antiguo
+// cede su lugar al nuevo) y cuántos días sin verse antes de purgarlos (propuesta
+// equipo, hallazgo de la auditoría sobre POST /push-tokens).
+export const MAX_PUSH_TOKENS_PER_OWNER = 10;
+export const PUSH_TOKEN_RETENTION_DAYS = 90;
+
 export const NOTIFICATION_RETENTION_DAYS = 90; // C82
 
 export const DEFAULT_PAGE_SIZE = 20; // C32
