@@ -192,8 +192,9 @@ describe('vinculación (VIA-01, C46)', () => {
       capacity: 30,
     });
     const noTrip = await post('/api/v1/links', guests.b, { linkCode: 'VB-900', method: 'CODE' });
-    expect(noTrip.status).toBe(409);
-    expect(noTrip.body.error.code).toBe('NO_TRIP_IN_PROGRESS');
+    // Igual que un código desconocido: no delata qué códigos existen (auditoría).
+    expect(noTrip.status).toBe(404);
+    expect(noTrip.body.error).toEqual(badCode.body.error);
   });
 
   it('permite una sola vinculación activa por pasajero', async () => {
@@ -602,7 +603,7 @@ describe('límite de intentos fallidos del código de vínculo (C45)', () => {
     expect(spoofed.status).toBe(429);
   });
 
-  it('con TRUST_PROXY=1 cada cliente detrás del proxy tiene su propio cupo', async () => {
+  it('con TRUST_PROXY=1 cada cliente detrás del proxy tiene su propio cupo, y cada sesión el suyo', async () => {
     const original = env.TRUST_PROXY;
     env.TRUST_PROXY = 1;
     try {
@@ -624,13 +625,22 @@ describe('límite de intentos fallidos del código de vínculo (C45)', () => {
         proxied,
       );
       expect(sameClient.status).toBe(429);
+      // Otro cliente con su propia sesión tiene su propio cupo.
       const otherClient = await link(
-        token,
+        await newGuest(),
         wrongCode(99),
         { 'X-Forwarded-For': '203.0.113.10' },
         proxied,
       );
       expect(otherClient.status).toBe(404);
+      // La misma sesión desde otra dirección no gana intentos nuevos (auditoría).
+      const sameSessionElsewhere = await link(
+        token,
+        wrongCode(97),
+        { 'X-Forwarded-For': '203.0.113.10' },
+        proxied,
+      );
+      expect(sameSessionElsewhere.status).toBe(429);
     } finally {
       env.TRUST_PROXY = original;
     }
@@ -796,5 +806,69 @@ describe('historial de solicitudes acotado por vinculación (auditoría)', () =>
     // Otra sesión desde la misma IP no se ve afectada.
     const unaffected = await requestStop(other.linkageId, other.guest, 999999, 'clave-otra-ses-01');
     expect(unaffected.status).toBe(404);
+  });
+});
+
+describe('viaje al que se vincula el pasajero (auditoría)', () => {
+  // Un segundo turno en curso sobre el mismo vehículo, con su viaje: el del conductor
+  // que está operando ahora. El viaje de la semilla queda como el que quedó abierto antes.
+  async function startAnotherShift({ shiftStatus = 'IN_PROGRESS', actualStart }) {
+    const seedShift = await Shift.findByPk(trip.shiftId);
+    const created = await Shift.create({
+      driverId: seedShift.driverId,
+      vehicleId: seedShift.vehicleId,
+      createdBy: seedShift.createdBy,
+      scheduledStart: new Date(),
+      scheduledEnd: new Date(Date.now() + 60 * 60 * 1000),
+      actualStart,
+      status: shiftStatus,
+    });
+    const newTrip = await Trip.create({
+      shiftId: created.id,
+      routeId: trip.routeId,
+      sequence: 1,
+      scheduledStart: new Date(),
+      actualStart,
+      status: 'IN_PROGRESS',
+    });
+    return { shift: created, trip: newTrip };
+  }
+  const finish = async ({ shift, trip: openTrip }) => {
+    await openTrip.update({ status: 'FINISHED', actualEnd: new Date() });
+    await shift.update({ status: 'FINISHED', actualEnd: new Date() });
+  };
+
+  it('el pasajero queda en el viaje más reciente, no en uno que quedó abierto antes', async () => {
+    const current = await startAnotherShift({ actualStart: new Date(Date.now() + 60 * 1000) });
+    const guest = await newGuest();
+    const response = await post('/api/v1/links', guest, { linkCode: 'VB-001', method: 'CODE' });
+    expect(response.status).toBe(201);
+    expect(response.body.linkage.tripId).toBe(current.trip.id);
+    expect(response.body.linkage.tripId).not.toBe(trip.id);
+    await post(`/api/v1/links/${response.body.linkage.id}/unlink`, guest, {});
+    await finish(current);
+  });
+
+  it('un viaje en curso bajo un turno ya terminado no capta pasajeros', async () => {
+    // El viaje de la semilla se aparta un momento: quedan el huérfano (de id menor, bajo un
+    // turno terminado) y el viaje del turno que sí opera el vehículo.
+    await trip.update({ status: 'SCHEDULED' });
+    const orphan = await startAnotherShift({
+      shiftStatus: 'FINISHED',
+      actualStart: new Date(Date.now() - 120 * 1000),
+    });
+    const current = await startAnotherShift({ actualStart: new Date(Date.now() - 60 * 1000) });
+    try {
+      const guest = await newGuest();
+      const response = await post('/api/v1/links', guest, { linkCode: 'VB-001', method: 'CODE' });
+      expect(response.status).toBe(201);
+      expect(response.body.linkage.tripId).toBe(current.trip.id);
+      expect(response.body.linkage.tripId).not.toBe(orphan.trip.id);
+      await post(`/api/v1/links/${response.body.linkage.id}/unlink`, guest, {});
+    } finally {
+      await orphan.trip.update({ status: 'FINISHED', actualEnd: new Date() });
+      await finish(current);
+      await trip.update({ status: 'IN_PROGRESS' });
+    }
   });
 });

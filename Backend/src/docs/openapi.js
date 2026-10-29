@@ -1153,10 +1153,11 @@ export const openapiDocument = {
           },
           400: { $ref: '#/components/responses/BadRequest' },
           401: { $ref: '#/components/responses/Unauthorized' },
-          404: { description: 'Código sin vehículo (LINK_CODE_NOT_FOUND)' },
-          409: {
-            description: 'Sin viaje en curso (NO_TRIP_IN_PROGRESS) o ya vinculado (ALREADY_LINKED)',
+          404: {
+            description:
+              'Código desconocido o de un vehículo sin viaje en curso (LINK_CODE_NOT_FOUND, misma respuesta en ambos casos)',
           },
+          409: { description: 'Ya vinculado (ALREADY_LINKED)' },
           429: { $ref: '#/components/responses/RateLimited' },
         },
       },

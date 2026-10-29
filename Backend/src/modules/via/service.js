@@ -111,22 +111,33 @@ async function pendingStops(tripId) {
 // VIA-01: vincularse por QR o código. C46: solo se comprueba que el código
 // sea de un vehículo con un viaje en curso. Devuelve los paraderos aún no
 // superados (doc 2.2).
+// Un código desconocido y el de un vehículo sin viaje en curso responden igual (mismo
+// estado, código y mensaje): si no, el 409 distinto delataba qué códigos existen.
+const linkCodeNotFound = () =>
+  new AppError(404, 'LINK_CODE_NOT_FOUND', 'El código no corresponde a un vehículo en servicio');
+
 export async function createLinkage({ auth, linkCode, method }) {
   const vehicle = await Vehicle.findOne({ where: { linkCode } });
-  if (!vehicle) {
-    throw new AppError(404, 'LINK_CODE_NOT_FOUND', 'El código no corresponde a ningún vehículo');
-  }
+  if (!vehicle) throw linkCodeNotFound();
+  // El viaje en curso más reciente de un turno en curso: un viaje que quedó abierto de un
+  // turno anterior (o bajo un turno ya terminado) no debe captar a los pasajeros, porque
+  // sus solicitudes nunca llegarían al conductor que está operando el vehículo.
   const trip = await Trip.findOne({
     where: { status: 'IN_PROGRESS' },
     include: [
-      { model: Shift, required: true, where: { vehicleId: vehicle.id } },
+      {
+        model: Shift,
+        required: true,
+        where: { vehicleId: vehicle.id, status: 'IN_PROGRESS' },
+      },
       { model: Route, required: true, include: [{ model: Line, required: true }] },
     ],
-    order: [['id', 'ASC']],
+    order: [
+      ['actualStart', 'DESC NULLS LAST'],
+      ['id', 'DESC'],
+    ],
   });
-  if (!trip) {
-    throw new AppError(409, 'NO_TRIP_IN_PROGRESS', 'El vehículo no tiene un viaje en curso');
-  }
+  if (!trip) throw linkCodeNotFound();
 
   const active = await Linkage.findOne({ where: { unlinkedAt: null, ...ownerScope(auth) } });
   if (active) {
@@ -281,6 +292,9 @@ export async function createStopRequest({ auth, linkageId, stopId, idempotencyKe
   }
 
   const trip = await Trip.findByPk(linkage.tripId);
+  if (!trip || trip.status !== 'IN_PROGRESS') {
+    throw new AppError(409, 'TRIP_NOT_IN_PROGRESS', 'El viaje ya no está en curso');
+  }
   const tripStops = await TripStop.findAll({
     where: { tripId: linkage.tripId },
     order: [['stopOrder', 'ASC']],

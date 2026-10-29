@@ -13,6 +13,12 @@ import { parseId } from '../../shared/params.js';
 // pasajero y sesiones de invitado (C06).
 export const viaRouter = Router();
 
+function principalKey(req) {
+  return req.auth.kind === 'guest'
+    ? `guest:${req.auth.guestSessionId}`
+    : `user:${req.auth.user.id}`;
+}
+
 function authScope(req) {
   return req.auth.kind === 'guest'
     ? { kind: 'guest', guestSessionId: req.auth.guestSessionId }
@@ -26,14 +32,21 @@ const linkAttemptLimiter = rateLimit({
   maxRequests: LINK_RATE_LIMIT.MAX_FAILURES,
   countFailuresOnly: true,
 });
+// Además de la IP, los fallos cuentan por sesión (cuenta o invitado): una misma sesión
+// usada desde muchas direcciones no recorre el espacio de códigos repartiendo los intentos.
+const linkSessionLimiter = rateLimit({
+  keyPrefix: 'links-session',
+  maxRequests: LINK_RATE_LIMIT.MAX_FAILURES,
+  countFailuresOnly: true,
+  keyBy: principalKey,
+});
 
 // Crear y cancelar solicitudes: tope por sesión (cuenta o invitado), no por IP,
 // porque varios pasajeros de un mismo bus comparten la de la red móvil.
 const stopRequestLimiter = rateLimit({
   keyPrefix: 'stop-requests',
   maxRequests: STOP_REQUEST_RATE_LIMIT.MAX_REQUESTS,
-  keyBy: (req) =>
-    req.auth.kind === 'guest' ? `guest:${req.auth.guestSessionId}` : `user:${req.auth.user.id}`,
+  keyBy: principalKey,
 });
 
 viaRouter.post(
@@ -41,6 +54,7 @@ viaRouter.post(
   requireAuth,
   validate({ body: schemas.createLinkage }),
   linkAttemptLimiter,
+  linkSessionLimiter,
   async (req, res, next) => {
     try {
       const result = await viaService.createLinkage({
