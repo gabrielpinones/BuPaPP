@@ -22,6 +22,10 @@ export const RECOVERY_SMS_CODE = { LENGTH: 6, TTL_MINUTES: 10, MAX_ATTEMPTS: 5 }
 
 export const ACTIVATION_LINK_HOURS = 72; // C07
 
+// Una cuenta de pasajero sin verificar se purga a las 48 h: mientras existe reserva
+// el correo o el teléfono de su dueño real (propuesta equipo, hallazgo de la auditoría).
+export const UNVERIFIED_ACCOUNT_HOURS = 48;
+
 export const TOTP = { DIGITS: 6, STEP_SECONDS: 30, WINDOW: 1 }; // C13
 
 export const TWOFA_PENDING_MINUTES = 5; // vigencia del paso intermedio de 2FA (propuesta equipo)

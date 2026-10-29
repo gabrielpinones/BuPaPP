@@ -32,8 +32,8 @@ import { toPublicUser } from './serializers.js';
 
 // Servicio de autenticación y cuentas (ACC-01 a ACC-04, C07 a C24).
 
-const sha256 = (value) => createHash('sha256').update(value).digest('hex');
-const safeEqual = (a, b) => {
+export const sha256 = (value) => createHash('sha256').update(value).digest('hex');
+export const safeEqual = (a, b) => {
   const ba = Buffer.from(String(a));
   const bb = Buffer.from(String(b));
   return ba.length === bb.length && timingSafeEqual(ba, bb);
@@ -118,7 +118,7 @@ async function reserveCodeAttempt(recordId, maxAttempts) {
 
 // Valida el código de un token: vigencia, intentos y un solo uso (C10, C12, C20).
 // Si es correcto lo marca usado y devuelve el token; si no, lanza UnauthorizedError.
-async function assertCodeValid(record, code, { maxAttempts }) {
+export async function assertCodeValid(record, code, { maxAttempts }) {
   const generic = new UnauthorizedError('El código no es válido');
   const exhausted = new UnauthorizedError('Agotaste los intentos; pide un código nuevo');
   if (!record || record.usedAt !== null) throw generic;
@@ -155,7 +155,7 @@ const lockedError = (minutes) =>
 
 const lockUntil = () => new Date(Date.now() + LOGIN_LOCK.MINUTES * 60 * 1000);
 
-function assertNotLocked(user) {
+export function assertNotLocked(user) {
   const remaining = lockedRemainingMinutes(user);
   if (remaining > 0) throw lockedError(remaining);
 }
@@ -174,7 +174,7 @@ const RESERVE_MAX_RETRIES = LOGIN_LOCK.MAX_ATTEMPTS * 4;
 // que se evalúe su credencial. No usa transacciones: en SQLite, Sequelize no
 // serializa las simultáneas (la base en memoria comparte una sola conexión),
 // mientras que un UPDATE condicional es atómico en SQLite y en PostgreSQL.
-async function reserveAttempt(userId) {
+export async function reserveAttempt(userId) {
   for (let retry = 0; retry < RESERVE_MAX_RETRIES; retry += 1) {
     const user = await User.findByPk(userId, {
       attributes: ['id', 'failedLoginAttempts', 'lockedUntil'],
@@ -205,7 +205,7 @@ async function reserveAttempt(userId) {
 
 // Credencial incorrecta: el último cupo bloquea la cuenta (la espera sustituye
 // al contador); los anteriores solo se quedan contados y el llamador responde 401.
-async function failAttempt(userId, attempt) {
+export async function failAttempt(userId, attempt) {
   if (attempt < LOGIN_LOCK.MAX_ATTEMPTS) return;
   await User.update(
     { lockedUntil: lockUntil(), failedLoginAttempts: 0 },
@@ -224,7 +224,7 @@ async function releaseAttempt(userId) {
 }
 
 // El ingreso terminó bien: el contador y el bloqueo vuelven a cero.
-async function clearFailedAttempts(userId) {
+export async function clearFailedAttempts(userId) {
   await User.update(
     { failedLoginAttempts: 0, lockedUntil: null },
     {
@@ -274,18 +274,61 @@ async function createUserBase({
 
 // ---------- registro (ACC-01, C10, C11) ----------
 
+// Una cuenta sin verificar no demuestra que su registrante sea el dueño del
+// correo o del teléfono: quien lo registró primero lo reservaba y dejaba fuera a su
+// dueño. Mientras no se verifique, un registro nuevo sobre el mismo identificador
+// reemplaza nombre y contraseña y anula los códigos anteriores; si el mismo
+// identificador se vuelve a registrar de inmediato responde 429, para que no sirva
+// de ametralladora de correos. Al verificar quedan fijos.
+function isReclaimable(existing, authProvider) {
+  return (
+    existing.verifiedAt === null &&
+    existing.role === 'PASSENGER' &&
+    existing.authProvider === authProvider &&
+    existing.status === 'ACTIVE'
+  );
+}
+
+async function reclaimUnverifiedAccount(existing, { name, password, type }) {
+  const previous = await findActiveToken(existing.id, type);
+  if (previous) {
+    const elapsed = (Date.now() - previous.createdAt.getTime()) / 1000;
+    if (elapsed < VERIFICATION_CODE.RESEND_SECONDS) {
+      const wait = Math.ceil(VERIFICATION_CODE.RESEND_SECONDS - elapsed);
+      throw new AppError(429, 'RESEND_TOO_SOON', `Espera ${wait} s antes de registrarte de nuevo`);
+    }
+  }
+  const [claimed] = await User.update(
+    {
+      name,
+      passwordHash: await bcrypt.hash(password, BCRYPT_ROUNDS),
+      termsAcceptedAt: new Date(),
+      failedLoginAttempts: 0,
+      lockedUntil: null,
+    },
+    // Si otra solicitud la verificó mientras tanto, ya no es reemplazable.
+    { where: { id: existing.id, verifiedAt: null } },
+  );
+  if (claimed === 0) throw new ConflictError('Ya existe una cuenta con ese identificador');
+  return User.findByPk(existing.id);
+}
+
 export async function registerWithEmail({ name, email, password }) {
   const normalized = normalizeEmail(email);
   const existing = await User.findOne({ where: { email: normalized } });
-  if (existing) throw new ConflictError('Ya existe una cuenta con ese correo');
+  if (existing && !isReclaimable(existing, 'EMAIL')) {
+    throw new ConflictError('Ya existe una cuenta con ese correo');
+  }
 
-  const user = await createUserBase({
-    role: 'PASSENGER',
-    name,
-    email: normalized,
-    authProvider: 'EMAIL',
-    password,
-  });
+  const user = existing
+    ? await reclaimUnverifiedAccount(existing, { name, password, type: 'EMAIL_VERIFICATION' })
+    : await createUserBase({
+        role: 'PASSENGER',
+        name,
+        email: normalized,
+        authProvider: 'EMAIL',
+        password,
+      });
   const { code } = await createCodeToken({
     user,
     type: 'EMAIL_VERIFICATION',
@@ -299,15 +342,19 @@ export async function registerWithEmail({ name, email, password }) {
 export async function registerWithPhone({ name, phone, password }) {
   assertSmsAvailable();
   const existing = await User.findOne({ where: { phone } });
-  if (existing) throw new ConflictError('Ya existe una cuenta con ese teléfono');
+  if (existing && !isReclaimable(existing, 'PHONE')) {
+    throw new ConflictError('Ya existe una cuenta con ese teléfono');
+  }
 
-  const user = await createUserBase({
-    role: 'PASSENGER',
-    name,
-    phone,
-    authProvider: 'PHONE',
-    password,
-  });
+  const user = existing
+    ? await reclaimUnverifiedAccount(existing, { name, password, type: 'PHONE_VERIFICATION' })
+    : await createUserBase({
+        role: 'PASSENGER',
+        name,
+        phone,
+        authProvider: 'PHONE',
+        password,
+      });
   const { code } = await createCodeToken({
     user,
     type: 'PHONE_VERIFICATION',

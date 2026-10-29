@@ -2,6 +2,7 @@ import cron from 'node-cron';
 import { BUSINESS_TIMEZONE } from '../config/constants.js';
 import { logger } from '../config/logger.js';
 import { autoCloseTrips, markShiftsNotPerformed } from '../modules/veh/service.js';
+import { purgeUnverifiedAccounts } from '../modules/acc/jobs.service.js';
 import {
   detectLostLocation,
   detectShiftsNotStarted,
@@ -17,6 +18,7 @@ import {
 // - C84/C85: aviso de ubicación perdida a los 120 s sin datos.
 // - NTF-03: aviso al admin del turno que no comenzó dentro de la tolerancia.
 // - C82: purga diaria de avisos de más de 90 días (03:00 hora de Chile).
+// - Purga diaria de las cuentas sin verificar a las 48 h (03:05).
 // Cada minuto basta: ninguna es sensible al segundo.
 
 async function run(name, fn) {
@@ -39,6 +41,9 @@ export function startJobs() {
     cron.schedule('0 3 * * *', () => run('purgeOldNotifications', purgeOldNotifications), {
       timezone: BUSINESS_TIMEZONE,
     }),
+    cron.schedule('5 3 * * *', () => run('purgeUnverifiedAccounts', purgeUnverifiedAccounts), {
+      timezone: BUSINESS_TIMEZONE,
+    }),
   ];
   return () => tasks.forEach((task) => task.stop());
 }
@@ -49,5 +54,6 @@ export {
   detectShiftsNotStarted,
   markShiftsNotPerformed,
   purgeOldNotifications,
+  purgeUnverifiedAccounts,
   sendShiftReminders,
 };

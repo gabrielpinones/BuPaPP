@@ -443,7 +443,7 @@ describe('flujos que no delatan si la cuenta existe', () => {
   });
 
   it('reenviar el código responde igual exista, esté verificada o no la cuenta', async () => {
-    await registerVerified('verificada@correo.cl');
+    await registerVerified('cuenta.final@correo.cl');
     await agent()
       .post('/api/v1/auth/register')
       .send({
@@ -460,7 +460,7 @@ describe('flujos que no delatan si la cuenta existe', () => {
     });
 
     const bodies = [];
-    for (const email of [NOBODY, 'verificada@correo.cl', 'pendiente@correo.cl']) {
+    for (const email of [NOBODY, 'cuenta.final@correo.cl', 'pendiente@correo.cl']) {
       const response = await agent().post('/api/v1/auth/resend-code').send({ email });
       expect(response.status, email).toBe(200);
       bodies.push(response.body);
@@ -1467,5 +1467,86 @@ describe('límite de solicitudes por IP (convención de seguridad)', () => {
     }
     expect(last.status).toBe(429);
     expect(last.body.error.code).toBe('RATE_LIMITED');
+  });
+});
+
+describe('correo reservado por una cuenta sin verificar (auditoría)', () => {
+  const register = (email, password) =>
+    agent()
+      .post('/api/v1/auth/register')
+      .send({ name: 'Registro', email, password, confirmPassword: password, termsAccepted: true });
+
+  // Los códigos de reenvío esperan 60 s: se envejece el último código del usuario.
+  async function ageCodes(email) {
+    const user = await User.findOne({ where: { email } });
+    await VerificationToken.update(
+      { createdAt: new Date(Date.now() - 2 * 60 * 1000) },
+      { where: { userId: user.id } },
+    );
+  }
+
+  it('el dueño del correo se registra sobre la cuenta sin verificar y se queda con ella', async () => {
+    const attackerPassword = 'Atacante#Clave1';
+    await register('reservado@correo.cl', attackerPassword).expect(201);
+    const attackerCode = lastVerificationCode();
+    await ageCodes('reservado@correo.cl');
+
+    await register('reservado@correo.cl', PASSWORD).expect(201);
+    const ownerCode = lastVerificationCode();
+    expect(ownerCode).not.toBe(attackerCode);
+
+    // El código anterior ya no sirve; el nuevo verifica la cuenta.
+    await agent()
+      .post('/api/v1/auth/verify')
+      .send({ email: 'reservado@correo.cl', code: attackerCode })
+      .expect(401);
+    await agent()
+      .post('/api/v1/auth/verify')
+      .send({ email: 'reservado@correo.cl', code: ownerCode })
+      .expect(200);
+
+    // La contraseña es la del dueño, no la del primer registrante.
+    await login('reservado@correo.cl', attackerPassword).then((r) => expect(r.status).toBe(401));
+    await login('reservado@correo.cl', PASSWORD).then((r) => expect(r.status).toBe(200));
+    expect(await User.count({ where: { email: 'reservado@correo.cl' } })).toBe(1);
+  });
+
+  it('un segundo registro inmediato responde 429 y no envía otro código', async () => {
+    await register('rapido@correo.cl', PASSWORD).expect(201);
+    const sent = sentEmails.length;
+    const again = await register('rapido@correo.cl', 'Otra#Clave123').expect(429);
+    expect(again.body.error.code).toBe('RESEND_TOO_SOON');
+    expect(sentEmails).toHaveLength(sent);
+    // La contraseña original sigue siendo la vigente tras verificar.
+    await agent()
+      .post('/api/v1/auth/verify')
+      .send({ email: 'rapido@correo.cl', code: lastVerificationCode() })
+      .expect(200);
+    await login('rapido@correo.cl', PASSWORD).then((r) => expect(r.status).toBe(200));
+  });
+
+  it('una cuenta verificada sigue respondiendo 409', async () => {
+    await registerVerified('ya.verificada@correo.cl');
+    await register('ya.verificada@correo.cl', 'Otra#Clave123').expect(409);
+    await login('ya.verificada@correo.cl', PASSWORD).then((r) => expect(r.status).toBe(200));
+  });
+
+  it('la purga borra las cuentas sin verificar de más de 48 h y respeta el resto', async () => {
+    const { purgeUnverifiedAccounts } = await import('../src/modules/acc/jobs.service.js');
+    await register('vieja@correo.cl', PASSWORD).expect(201);
+    await register('reciente@correo.cl', PASSWORD).expect(201);
+    await registerVerified('antigua-verificada@correo.cl');
+    const longAgo = new Date(Date.now() - 49 * 60 * 60 * 1000);
+    await User.update(
+      { createdAt: longAgo },
+      { where: { email: ['vieja@correo.cl', 'antigua-verificada@correo.cl'] }, silent: true },
+    );
+
+    expect(await purgeUnverifiedAccounts()).toBe(1);
+    expect(await User.findOne({ where: { email: 'vieja@correo.cl' } })).toBeNull();
+    expect(await User.findOne({ where: { email: 'reciente@correo.cl' } })).not.toBeNull();
+    expect(await User.findOne({ where: { email: 'antigua-verificada@correo.cl' } })).not.toBeNull();
+    // Tras la purga el correo vuelve a estar libre para su dueño.
+    await register('vieja@correo.cl', PASSWORD).expect(201);
   });
 });
