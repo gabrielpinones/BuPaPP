@@ -21,7 +21,15 @@ export function defineRoute(sequelize) {
       },
       isActive: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
     },
-    { tableName: 'routes', underscored: true, timestamps: false },
+    {
+      tableName: 'routes',
+      underscored: true,
+      timestamps: false,
+      // La geometría pesa miles de puntos y casi ninguna lectura la serializa:
+      // por omisión no se trae. Quien la necesita pide Route.scope('withGeometry').
+      defaultScope: { attributes: { exclude: ['geometry'] } },
+      scopes: { withGeometry: {} },
+    },
   );
 }
 

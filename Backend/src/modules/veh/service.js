@@ -439,7 +439,7 @@ export async function startTrip(driverId, tripId) {
 
   const actualStart = now;
   const startDelayMin = delayMinutes(actualStart, trip.scheduledStart);
-  const route = await Route.findByPk(trip.routeId);
+  const route = await Route.scope('withGeometry').findByPk(trip.routeId);
   await sequelize.transaction(async (transaction) => {
     await copyTripStops(trip, transaction);
     await trip.update(

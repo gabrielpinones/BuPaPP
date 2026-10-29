@@ -78,11 +78,17 @@ function endpointsOf(routes) {
   return { start: pick(stops[0]), end: pick(stops[stops.length - 1]) };
 }
 
-function lineInclude() {
+// Horarios y paraderos van en consultas aparte (separate): unidos en una sola,
+// cada fila repetía la geometría del recorrido por horario x paradero. Solo el
+// detalle de la línea la serializa; el listado no la trae.
+function lineInclude({ withGeometry = false } = {}) {
   return [
     {
-      model: Route,
-      include: [{ model: RouteSchedule }, { model: RouteStop, include: [{ model: Stop }] }],
+      model: withGeometry ? Route.scope('withGeometry') : Route,
+      include: [
+        { model: RouteSchedule, separate: true },
+        { model: RouteStop, separate: true, include: [{ model: Stop }] },
+      ],
     },
   ];
 }
@@ -109,7 +115,7 @@ export async function listLines() {
 export async function getLine(id) {
   const line = await Line.findOne({
     where: { id, status: ['ACTIVE', 'SUSPENDED'] },
-    include: lineInclude(),
+    include: lineInclude({ withGeometry: true }),
   });
   if (!line) throw new NotFoundError('La línea no existe');
   return {

@@ -396,7 +396,7 @@ describe('inicio de viaje (VEH-01, C53, C65)', () => {
     const routeStopCount = await RouteStop.count({ where: { routeId: routeA.id } });
     expect(response.body.stops).toHaveLength(routeStopCount);
     expect(response.body.stops[0]).toMatchObject({ stopOrder: 1, passStatus: 'PENDING' });
-    const fresh = await Trip.findByPk(tripA1.id);
+    const fresh = await Trip.scope('withGeometry').findByPk(tripA1.id);
     expect(fresh.routeGeometry).toEqual(routeA.geometry);
   });
 

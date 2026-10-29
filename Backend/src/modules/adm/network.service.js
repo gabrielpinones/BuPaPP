@@ -65,7 +65,7 @@ async function loadLine(lineId) {
 }
 
 async function loadRouteWithDetails(routeId) {
-  const route = await Route.findByPk(routeId, {
+  const route = await Route.scope('withGeometry').findByPk(routeId, {
     include: [{ model: RouteStop }, { model: RouteSchedule }],
   });
   if (!route) throw new NotFoundError('El recorrido no existe');

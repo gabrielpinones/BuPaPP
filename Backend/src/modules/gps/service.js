@@ -122,9 +122,14 @@ async function trackDeviation({ trip, newest, transaction }) {
 }
 
 export async function submitLocations({ user, tripId, locations }) {
-  const trip = await Trip.findByPk(tripId, {
+  // Este lote sí usa la geometría (seguimiento de desvíos), a diferencia de las lecturas de posición.
+  const trip = await Trip.scope('withGeometry').findByPk(tripId, {
     include: [
-      { model: Route, required: true, include: [{ model: Line, required: true }] },
+      {
+        model: Route.scope('withGeometry'),
+        required: true,
+        include: [{ model: Line, required: true }],
+      },
       { model: Shift, required: true, include: [{ model: Vehicle, required: true }] },
     ],
   });
@@ -303,15 +308,21 @@ export function serializeLiveTrip(trip, settings, nowMs) {
   };
 }
 
-// Viajes en curso cuya última posición no supera maxAgeSeconds (los que el
-// público aún puede ver, C43).
-async function tripsWithPosition(maxAgeSeconds) {
+// Viajes en curso de una línea cuya última posición no supera maxAgeSeconds
+// (los que el público aún puede ver, C43). La línea se filtra en SQL: así una
+// lectura pública no carga los viajes de toda la red.
+async function tripsWithPosition(maxAgeSeconds, lineId) {
   const settings = await loadSettings();
   const cutoff = new Date(Date.now() - maxAgeSeconds * 1000);
   const trips = await Trip.findAll({
     where: { status: 'IN_PROGRESS', lastLocationAt: { [Op.gte]: cutoff } },
     include: [
-      { model: Route, required: true, include: [{ model: Line, required: true }] },
+      {
+        model: Route,
+        required: true,
+        where: { lineId },
+        include: [{ model: Line, required: true }],
+      },
       { model: Shift, required: true, include: [{ model: Vehicle, required: true }] },
     ],
     order: [['id', 'ASC']],
@@ -326,10 +337,8 @@ async function tripsWithPosition(maxAgeSeconds) {
 export async function lineLive(lineId) {
   const line = await Line.findByPk(lineId);
   if (!line) throw new AppError(404, 'LINE_NOT_FOUND', 'La línea no existe');
-  const { settings, trips } = await tripsWithPosition(HIDE_VEHICLE_AFTER_SECONDS);
-  const vehicles = trips
-    .filter((trip) => trip.Route.lineId === line.id)
-    .map((trip) => serializeLiveTrip(trip, settings, Date.now()));
+  const { settings, trips } = await tripsWithPosition(HIDE_VEHICLE_AFTER_SECONDS, line.id);
+  const vehicles = trips.map((trip) => serializeLiveTrip(trip, settings, Date.now()));
   return {
     line: { id: line.id, code: line.code, name: line.name, color: line.color },
     vehicles,

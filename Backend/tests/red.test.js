@@ -1,4 +1,4 @@
-import { beforeAll, afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { DateTime } from 'luxon';
 import { sequelize, applySqlitePragmas } from '../src/db/connection.js';
@@ -348,5 +348,60 @@ describe('trazado del recorrido (C35)', () => {
       .post(`/api/v1/admin/routes/${route.id}/recalculate`)
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(409);
+  });
+});
+
+describe('lecturas públicas de la red sin geometría (auditoría: GET /lines)', () => {
+  // Trazado de 3000 puntos: unos 100 kB serializados, mucho más que cualquier otro campo.
+  const bigGeometry = {
+    type: 'LineString',
+    coordinates: Array.from({ length: 3000 }, (_, i) => [-70.4 + i * 1e-5, -23.65 + i * 1e-5]),
+  };
+  let original;
+
+  beforeAll(async () => {
+    original = await Route.scope('withGeometry').findAll({ attributes: ['id', 'geometry'] });
+    await Route.update({ geometry: bigGeometry }, { where: {} });
+  });
+
+  afterAll(async () => {
+    for (const route of original) {
+      await Route.update({ geometry: route.geometry }, { where: { id: route.id } });
+    }
+  });
+
+  // Mayor texto JSON que se parseó mientras corría la lectura.
+  async function largestParsedJson(read) {
+    const spy = vi.spyOn(JSON, 'parse');
+    try {
+      await read();
+      return Math.max(
+        0,
+        ...spy.mock.calls.map(([text]) => (typeof text === 'string' ? text.length : 0)),
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  it('el listado de líneas y el detalle de un paradero no traen la geometría de los recorridos', async () => {
+    const stop = await Stop.findOne({ where: { code: 'P05' } });
+    const list = await largestParsedJson(() => agent().get('/api/v1/lines').expect(200));
+    const detail = await largestParsedJson(() =>
+      agent().get(`/api/v1/stops/${stop.id}`).expect(200),
+    );
+    expect(list).toBeLessThan(10_000);
+    expect(detail).toBeLessThan(10_000);
+  });
+
+  it('el detalle de una línea sigue entregando la geometría de cada recorrido', async () => {
+    const line = await Line.findOne({ where: { code: '101' } });
+    const response = await agent().get(`/api/v1/lines/${line.id}`).expect(200);
+    expect(response.body.routes.length).toBeGreaterThan(0);
+    for (const route of response.body.routes) {
+      expect(route.geometry.coordinates).toHaveLength(3000);
+      expect(route.stops.length).toBeGreaterThan(1);
+      expect(route.schedules.length).toBeGreaterThan(0);
+    }
   });
 });

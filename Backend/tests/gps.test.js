@@ -1,4 +1,4 @@
-import { beforeAll, afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import http from 'node:http';
 import { Op } from 'sequelize';
@@ -13,6 +13,7 @@ import {
   Line,
   Notification,
   OperationSettings,
+  Route,
   RouteStop,
   Shift,
   Stop,
@@ -472,6 +473,49 @@ describe('estado actual por REST (RED-03*, ADM-04)', () => {
     expect(response.body.total).toBeGreaterThanOrEqual(3); // los 3 viajes del seed
     const trip = response.body.items.find((item) => item.tripId === driverTrip.id);
     expect(trip.line).toMatchObject({ code: '101' });
+  });
+});
+
+describe('lecturas en vivo sin geometría (auditoría: GET /lines)', () => {
+  it('la posición en vivo de una línea y el monitoreo no parsean la geometría del recorrido', async () => {
+    const bigGeometry = {
+      type: 'LineString',
+      coordinates: Array.from({ length: 3000 }, (_, i) => [-70.4 + i * 1e-5, -23.65 + i * 1e-5]),
+    };
+    const original = await Route.scope('withGeometry').findByPk(driverTrip.routeId);
+    const originalGeometry = original.geometry;
+    await Route.update({ geometry: bigGeometry }, { where: { id: driverTrip.routeId } });
+    await Trip.update(
+      {
+        routeGeometry: bigGeometry,
+        lastLatitude: AWAY.latitude,
+        lastLongitude: AWAY.longitude,
+        lastLocationAt: new Date(),
+      },
+      { where: { id: driverTrip.id } },
+    );
+
+    const spy = vi.spyOn(JSON, 'parse');
+    try {
+      const live = await agent()
+        .get(`/api/v1/lines/${lineId}/live`)
+        .set('Authorization', `Bearer ${guestToken}`)
+        .expect(200);
+      await agent()
+        .get('/api/v1/admin/live')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200);
+      const largest = Math.max(
+        0,
+        ...spy.mock.calls.map(([text]) => (typeof text === 'string' ? text.length : 0)),
+      );
+      expect(largest).toBeLessThan(10_000);
+      expect(live.body.vehicles.some((item) => item.tripId === driverTrip.id)).toBe(true);
+    } finally {
+      spy.mockRestore();
+      await Route.update({ geometry: originalGeometry }, { where: { id: driverTrip.routeId } });
+      await Trip.update({ routeGeometry: null }, { where: { id: driverTrip.id } });
+    }
   });
 });
 

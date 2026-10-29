@@ -1081,7 +1081,7 @@ describe('red (ADM-01; C36, C40, C65–C69)', () => {
     });
     expect(response.status).toBe(200);
     expect(response.body.stops).toHaveLength(4);
-    const fresh = await Route.findByPk(route.id);
+    const fresh = await Route.scope('withGeometry').findByPk(route.id);
     expect(fresh.geometryStatus).toBe('PENDING');
     expect(fresh.geometry).toBeNull();
   });
@@ -1663,7 +1663,7 @@ describe('desvíos de ruta en el lote de GPS (C78)', () => {
 
   it('sin geometría no hay detección de desvío', async () => {
     const anaShift = await Shift.findOne({ where: { driverId: drivers.ana.id } });
-    const anaTrip = await Trip.findOne({ where: { shiftId: anaShift.id } });
+    const anaTrip = await Trip.scope('withGeometry').findOne({ where: { shiftId: anaShift.id } });
     expect(anaTrip.routeGeometry).toBeNull();
     const response = await post(`/api/v1/driver/trips/${anaTrip.id}/locations`, tokens.ana, {
       locations: [

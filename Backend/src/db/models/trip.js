@@ -29,7 +29,15 @@ export function defineTrip(sequelize) {
       lastLongitude: { type: DataTypes.DOUBLE, allowNull: true },
       lastLocationAt: { type: DataTypes.DATE, allowNull: true },
     },
-    { tableName: 'trips', underscored: true, timestamps: false },
+    {
+      tableName: 'trips',
+      underscored: true,
+      timestamps: false,
+      // Igual que Route: la copia de la geometría solo la lee el seguimiento de
+      // desvíos, que pide Trip.scope('withGeometry').
+      defaultScope: { attributes: { exclude: ['routeGeometry'] } },
+      scopes: { withGeometry: {} },
+    },
   );
 }
 
