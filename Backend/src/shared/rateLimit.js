@@ -25,15 +25,17 @@ export function clearRateLimits() {
 // que terminan bien (código menor que 400) devuelven su cupo al responder: así
 // el tope limita los intentos fallidos (adivinar un código) sin frenar el uso
 // normal. El cupo se toma antes de ejecutar la ruta, de modo que una ráfaga de
-// intentos simultáneos no lo esquiva.
+// intentos simultáneos no lo esquiva. Con keyBy(req) el tope es por la clave que
+// devuelva (p. ej. la sesión) en vez de por IP: va después de autenticar.
 export function rateLimit({
   keyPrefix = 'rl',
   maxRequests = RATE_LIMIT.MAX_REQUESTS,
   countFailuresOnly = false,
+  keyBy = null,
 } = {}) {
   return (req, res, next) => {
-    const ip = req.ip || req.socket.remoteAddress || 'desconocida';
-    const key = `${keyPrefix}:${ip}`;
+    const subject = keyBy ? keyBy(req) : req.ip || req.socket.remoteAddress || 'desconocida';
+    const key = `${keyPrefix}:${subject}`;
     const now = Date.now();
     let entry = hits.get(key);
     if (!entry || now - entry.windowStart >= WINDOW_MS) {

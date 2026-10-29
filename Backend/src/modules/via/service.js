@@ -11,6 +11,7 @@ import {
   TripStop,
   Vehicle,
 } from '../../db/models/index.js';
+import { MAX_STOP_REQUESTS_PER_LINKAGE } from '../../config/constants.js';
 import { sequelize } from '../../db/connection.js';
 import { AppError } from '../../shared/errors.js';
 import { haversineM } from '../../shared/geo.js';
@@ -213,7 +214,11 @@ export async function getLinkageState({ auth, linkageId }) {
   });
   const requests = await StopRequest.findAll({
     where: { linkageId: linkage.id },
-    order: [['requestedAt', 'DESC']],
+    order: [
+      ['requestedAt', 'DESC'],
+      ['id', 'DESC'],
+    ],
+    limit: MAX_STOP_REQUESTS_PER_LINKAGE, // las más recientes, aunque haya filas de antes del tope
     include: [{ model: Stop }],
   });
   return {
@@ -261,6 +266,17 @@ export async function createStopRequest({ auth, linkageId, stopId, idempotencyKe
       409,
       'OPEN_REQUEST_EXISTS',
       'Ya tienes una solicitud abierta; para cambiar de destino, cancela y crea otra (C48)',
+    );
+  }
+
+  // Tope de filas por vinculación: abiertas y cerradas, para que cancelar y volver
+  // a pedir no acumule historial sin fin.
+  const requested = await StopRequest.count({ where: { linkageId: linkage.id } });
+  if (requested >= MAX_STOP_REQUESTS_PER_LINKAGE) {
+    throw new AppError(
+      429,
+      'STOP_REQUEST_LIMIT',
+      'Alcanzaste el máximo de solicitudes de este viaje; desvincúlate y vincúlate de nuevo',
     );
   }
 

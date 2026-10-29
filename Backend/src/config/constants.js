@@ -42,6 +42,14 @@ export const RATE_LIMIT = { WINDOW_MINUTES: 15, MAX_REQUESTS: 100 }; // límite 
 // pasajero que se equivoca de vez en cuando queda muy por debajo (propuesta equipo).
 export const LINK_RATE_LIMIT = { MAX_FAILURES: 20 };
 
+// Solicitudes de parada de una vinculación (VIA-02): sin tope, una sola sesión
+// podía acumular filas sin fin y cada lectura las devolvía todas. Una vinculación
+// dura un viaje, así que una solicitud por paradero del recorrido es lo más que
+// tiene sentido (C68); el límite por sesión frena crear y cancelar en bucle
+// (propuesta equipo, hallazgo de la auditoría).
+export const MAX_STOP_REQUESTS_PER_LINKAGE = 50;
+export const STOP_REQUEST_RATE_LIMIT = { MAX_REQUESTS: 60 };
+
 // Lecturas públicas de la red (líneas y paraderos) por IP en la ventana de
 // RATE_LIMIT: sin sesión, así que van acotadas, pero con holgura porque la app
 // las consulta a cada toque y varios pasajeros pueden salir por la misma IP

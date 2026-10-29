@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { validate } from '../../middlewares/validate.js';
 import { requireAuth } from '../../middlewares/auth.js';
-import { LINK_RATE_LIMIT } from '../../config/constants.js';
+import { LINK_RATE_LIMIT, STOP_REQUEST_RATE_LIMIT } from '../../config/constants.js';
 import { AppError } from '../../shared/errors.js';
 import { rateLimit } from '../../shared/rateLimit.js';
 import { schemas } from './schemas.js';
@@ -25,6 +25,15 @@ const linkAttemptLimiter = rateLimit({
   keyPrefix: 'links',
   maxRequests: LINK_RATE_LIMIT.MAX_FAILURES,
   countFailuresOnly: true,
+});
+
+// Crear y cancelar solicitudes: tope por sesión (cuenta o invitado), no por IP,
+// porque varios pasajeros de un mismo bus comparten la de la red móvil.
+const stopRequestLimiter = rateLimit({
+  keyPrefix: 'stop-requests',
+  maxRequests: STOP_REQUEST_RATE_LIMIT.MAX_REQUESTS,
+  keyBy: (req) =>
+    req.auth.kind === 'guest' ? `guest:${req.auth.guestSessionId}` : `user:${req.auth.user.id}`,
 });
 
 viaRouter.post(
@@ -75,6 +84,7 @@ viaRouter.post('/links/:id/unlink', requireAuth, async (req, res, next) => {
 viaRouter.post(
   '/links/:id/stop-requests',
   requireAuth,
+  stopRequestLimiter,
   validate({ body: schemas.createStopRequest }),
   async (req, res, next) => {
     try {
@@ -111,6 +121,7 @@ viaRouter.post(
 viaRouter.post(
   '/links/:id/stop-requests/:requestId/cancel',
   requireAuth,
+  stopRequestLimiter,
   async (req, res, next) => {
     try {
       res.json(

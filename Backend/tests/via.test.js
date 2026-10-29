@@ -14,12 +14,18 @@ import {
   Session,
   Shift,
   Stop,
+  StopRequest,
   Trip,
   TripStop,
   User,
   Vehicle,
 } from '../src/db/models/index.js';
-import { BCRYPT_ROUNDS, LINK_RATE_LIMIT } from '../src/config/constants.js';
+import {
+  BCRYPT_ROUNDS,
+  LINK_RATE_LIMIT,
+  MAX_STOP_REQUESTS_PER_LINKAGE,
+  STOP_REQUEST_RATE_LIMIT,
+} from '../src/config/constants.js';
 import { env } from '../src/config/env.js';
 
 // Suite del módulo VIA (VIA-01 a VIA-03, C45 a C52): vínculo por QR o
@@ -716,5 +722,79 @@ describe('sockets de sesiones revocadas o vencidas', () => {
     const gone = disconnected(socket);
     await ready;
     expect(await gone).toBe('io server disconnect');
+  });
+});
+
+describe('historial de solicitudes acotado por vinculación (auditoría)', () => {
+  // Filas CERRADAS de relleno, como las que deja crear y cancelar en bucle.
+  async function fillHistory(linkageId, count) {
+    const stopId = stops[0].id;
+    const rows = Array.from({ length: count }, (_, n) => ({
+      linkageId,
+      stopId,
+      status: 'CLOSED',
+      closeReason: 'UNLINKED',
+      idempotencyKey: `relleno-${linkageId}-${n}`,
+      requestedAt: new Date(Date.now() - (count - n) * 1000),
+      closedAt: new Date(Date.now() - (count - n) * 1000 + 500),
+    }));
+    await StopRequest.bulkCreate(rows);
+  }
+
+  async function newLinkage() {
+    const guest = await newGuest();
+    const created = await post('/api/v1/links', guest, { linkCode: 'VB-001', method: 'CODE' });
+    expect(created.status).toBe(201);
+    return { guest, linkageId: created.body.linkage.id };
+  }
+
+  const requestStop = (linkageId, guest, stopId, key) =>
+    post(`/api/v1/links/${linkageId}/stop-requests`, guest, { stopId }, { 'Idempotency-Key': key });
+
+  it('la solicitud siguiente al tope se rechaza con 429', async () => {
+    const { guest, linkageId } = await newLinkage();
+    await fillHistory(linkageId, MAX_STOP_REQUESTS_PER_LINKAGE);
+    const response = await requestStop(linkageId, guest, stops[0].id, 'clave-sobre-el-tope-01');
+    expect(response.status).toBe(429);
+    expect(response.body.error.code).toBe('STOP_REQUEST_LIMIT');
+    expect(await StopRequest.count({ where: { linkageId } })).toBe(MAX_STOP_REQUESTS_PER_LINKAGE);
+  });
+
+  it('con una fila menos que el tope todavía se puede pedir', async () => {
+    const { guest, linkageId } = await newLinkage();
+    await fillHistory(linkageId, MAX_STOP_REQUESTS_PER_LINKAGE - 1);
+    // Las pruebas anteriores ya superaron los paraderos del viaje: basta con que el
+    // tope no sea lo que rechaza la solicitud.
+    const response = await requestStop(linkageId, guest, stops[0].id, 'clave-bajo-el-tope-01');
+    expect(response.status).not.toBe(429);
+    expect(response.body.error?.code).not.toBe('STOP_REQUEST_LIMIT');
+  });
+
+  it('GET /links/:id devuelve a lo más las últimas N solicitudes', async () => {
+    const { guest, linkageId } = await newLinkage();
+    await fillHistory(linkageId, MAX_STOP_REQUESTS_PER_LINKAGE + 25);
+    const response = await agent()
+      .get(`/api/v1/links/${linkageId}`)
+      .set('Authorization', `Bearer ${guest}`)
+      .expect(200);
+    expect(response.body.requests).toHaveLength(MAX_STOP_REQUESTS_PER_LINKAGE);
+    // Son las más recientes: la lista viene de la más nueva a la más antigua.
+    const times = response.body.requests.map((item) => new Date(item.requestedAt).getTime());
+    expect(times).toEqual([...times].sort((a, b) => b - a));
+  });
+
+  it('crear y cancelar tiene un tope por sesión, no por IP', async () => {
+    const { guest, linkageId } = await newLinkage();
+    const other = await newLinkage();
+    // Las solicitudes fallidas (destino que no es del recorrido) también gastan cupo.
+    for (let n = 0; n < STOP_REQUEST_RATE_LIMIT.MAX_REQUESTS; n += 1) {
+      await requestStop(linkageId, guest, 999999, `clave-limite-${String(n).padStart(4, '0')}`);
+    }
+    const blocked = await requestStop(linkageId, guest, 999999, 'clave-limite-final-00');
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.error.code).toBe('RATE_LIMITED');
+    // Otra sesión desde la misma IP no se ve afectada.
+    const unaffected = await requestStop(other.linkageId, other.guest, 999999, 'clave-otra-ses-01');
+    expect(unaffected.status).toBe(404);
   });
 });
