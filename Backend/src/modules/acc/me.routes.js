@@ -3,6 +3,7 @@ import multer from 'multer';
 import { PROFILE_PHOTO } from '../../config/constants.js';
 import { validate } from '../../middlewares/validate.js';
 import { requireAuth } from '../../middlewares/auth.js';
+import { rateLimit } from '../../shared/rateLimit.js';
 import { ForbiddenError, ValidationError } from '../../shared/errors.js';
 import { schemas } from './schemas.js';
 import * as profileService from './profile.service.js';
@@ -64,17 +65,25 @@ meRouter.delete('/photo', async (req, res, next) => {
 });
 
 // Cambio de correo (C24): el nuevo se verifica antes de reemplazar al anterior.
-meRouter.put('/email', validate({ body: schemas.emailChangeRequest }), async (req, res, next) => {
-  try {
-    const result = await profileService.requestEmailChange(req.auth.user, req.validated.body);
-    res.json(result);
-  } catch (err) {
-    next(err);
-  }
-});
+// Un solo cupo por IP para pedir y confirmar; el resto del control es por cuenta.
+const emailLimiter = rateLimit({ keyPrefix: 'me-email' });
+meRouter.put(
+  '/email',
+  emailLimiter,
+  validate({ body: schemas.emailChangeRequest }),
+  async (req, res, next) => {
+    try {
+      const result = await profileService.requestEmailChange(req.auth.user, req.validated.body);
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 meRouter.post(
   '/email/verify',
+  emailLimiter,
   validate({ body: schemas.emailChangeVerify }),
   async (req, res, next) => {
     try {

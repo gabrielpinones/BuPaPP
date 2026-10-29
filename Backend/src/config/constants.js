@@ -18,6 +18,11 @@ export const VERIFICATION_CODE = {
 
 export const PASSWORD_RESET_LINK_MINUTES = 30; // C19
 
+// Cambio de correo (C24): cuántos códigos puede recibir una misma dirección en 24 h,
+// sumando todas las cuentas que la usen de destino (propuesta equipo, hallazgo de
+// la auditoría sobre PUT /me/email).
+export const EMAIL_CHANGE_MAX_PER_ADDRESS_PER_DAY = 3;
+
 export const RECOVERY_SMS_CODE = { LENGTH: 6, TTL_MINUTES: 10, MAX_ATTEMPTS: 5 }; // C20
 
 export const ACTIVATION_LINK_HOURS = 72; // C07

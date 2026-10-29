@@ -30,6 +30,7 @@ export function defineUser(sequelize) {
       failedLoginAttempts: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
       lockedUntil: { type: DataTypes.DATE, allowNull: true },
       termsAcceptedAt: { type: DataTypes.DATE, allowNull: false },
+      emailChangeRequestedAt: { type: DataTypes.DATE, allowNull: true }, // espera de PUT /me/email
     },
     { tableName: 'users', underscored: true },
   );

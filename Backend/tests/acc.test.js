@@ -1550,3 +1550,90 @@ describe('correo reservado por una cuenta sin verificar (auditoría)', () => {
     await register('vieja@correo.cl', PASSWORD).expect(201);
   });
 });
+
+describe('cambio de correo: contraseña, espera y código con tope (auditoría)', () => {
+  async function sessionOf(email) {
+    await registerVerified(email);
+    return (await login(email)).body.token;
+  }
+  const requestChange = (token, newEmail, password = PASSWORD) =>
+    agent()
+      .put('/api/v1/me/email')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ newEmail, password });
+  const changeMails = () => sentEmails.filter((m) => m.kind === 'verification');
+
+  it('las contraseñas erróneas cuentan en el bloqueo del ingreso', async () => {
+    const token = await sessionOf('cambio.bloqueo@correo.cl');
+    for (let i = 0; i < LOGIN_LOCK.MAX_ATTEMPTS - 1; i += 1) {
+      await requestChange(token, 'destino.uno@correo.cl', 'Mala#Clave123').expect(401);
+    }
+    const locking = await requestChange(token, 'destino.uno@correo.cl', 'Mala#Clave123');
+    expect(locking.status).toBe(429);
+    expect(locking.body.error.code).toBe('ACCOUNT_LOCKED');
+    // Con la cuenta bloqueada ni la contraseña correcta pasa, ni por esta ruta ni por el ingreso.
+    const sent = changeMails().length;
+    const blocked = await requestChange(token, 'destino.uno@correo.cl');
+    expect(blocked.status).toBe(429);
+    expect(changeMails()).toHaveLength(sent);
+    await login('cambio.bloqueo@correo.cl').then((r) => expect(r.status).toBe(429));
+  });
+
+  it('dos solicitudes seguidas envían un solo correo; la segunda espera 60 s', async () => {
+    const token = await sessionOf('cambio.espera@correo.cl');
+    const before = changeMails().length;
+    await requestChange(token, 'destino.dos@correo.cl').expect(200);
+    const second = await requestChange(token, 'destino.dos@correo.cl');
+    expect(second.status).toBe(429);
+    expect(second.body.error.code).toBe('RESEND_TOO_SOON');
+    expect(changeMails()).toHaveLength(before + 1);
+  });
+
+  it('las solicitudes simultáneas no esquivan la espera', async () => {
+    const token = await sessionOf('cambio.paralelo@correo.cl');
+    const before = changeMails().length;
+    const responses = await Promise.all(
+      Array.from({ length: 5 }, () => requestChange(token, 'destino.tres@correo.cl')),
+    );
+    expect(responses.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(responses.filter((r) => r.status === 429)).toHaveLength(4);
+    expect(changeMails()).toHaveLength(before + 1);
+  });
+
+  it('una misma dirección recibe a lo más 3 códigos al día, aunque lo pidan cuentas distintas', async () => {
+    const target = 'victima.sin.cuenta@correo.cl';
+    const before = changeMails().length;
+    for (let i = 0; i < 3; i += 1) {
+      const token = await sessionOf(`atacante${i}@correo.cl`);
+      await requestChange(token, target).expect(200);
+    }
+    const lastToken = await sessionOf('atacante3@correo.cl');
+    const blocked = await requestChange(lastToken, target);
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.error.code).toBe('RATE_LIMITED');
+    // Los 4 registros enviaron su código de verificación; al destino solo llegaron 3.
+    expect(changeMails().filter((m) => m.to === target)).toHaveLength(3);
+    expect(changeMails().length - before).toBeGreaterThanOrEqual(3);
+  });
+
+  it('el código se agota a los 5 intentos aunque el último sea el correcto', async () => {
+    const token = await sessionOf('cambio.codigo@correo.cl');
+    await requestChange(token, 'destino.cuatro@correo.cl').expect(200);
+    const { code } = sentEmails.at(-1);
+    const wrong = code === '000000' ? '111111' : '000000';
+    for (let i = 0; i < VERIFICATION_CODE.MAX_ATTEMPTS; i += 1) {
+      await agent()
+        .post('/api/v1/me/email/verify')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ code: wrong })
+        .expect(401);
+    }
+    await agent()
+      .post('/api/v1/me/email/verify')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ code })
+      .expect(401);
+    const me = await agent().get('/api/v1/me').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(me.body.email).toBe('cambio.codigo@correo.cl');
+  });
+});

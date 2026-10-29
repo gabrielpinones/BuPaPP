@@ -1,8 +1,13 @@
 import bcrypt from 'bcrypt';
 import sharp from 'sharp';
-import { PROFILE_PHOTO, VERIFICATION_CODE } from '../../config/constants.js';
+import {
+  EMAIL_CHANGE_MAX_PER_ADDRESS_PER_DAY,
+  PROFILE_PHOTO,
+  VERIFICATION_CODE,
+} from '../../config/constants.js';
 import { Line, Preference, Stop, User, VerificationToken } from '../../db/models/index.js';
 import {
+  AppError,
   ConflictError,
   NotFoundError,
   UnauthorizedError,
@@ -12,16 +17,18 @@ import { sendVerificationCodeEmail } from '../../shared/mailer.js';
 import { removePhoto, writePhoto } from '../../shared/uploads.js';
 import { configurableTypes, LOCKED_TYPES } from '../ntf/preferences.js';
 import { toPublicUser } from './serializers.js';
-import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
+import { randomInt } from 'node:crypto';
+import { Op } from 'sequelize';
+import {
+  assertCodeValid,
+  assertNotLocked,
+  clearFailedAttempts,
+  failAttempt,
+  reserveAttempt,
+  sha256,
+} from './auth.service.js';
 
 // Perfil, foto, correo y preferencias (ACC-05, ACC-06, C22, C23, C24).
-
-const sha256 = (value) => createHash('sha256').update(value).digest('hex');
-const safeEqual = (a, b) => {
-  const ba = Buffer.from(String(a));
-  const bb = Buffer.from(String(b));
-  return ba.length === bb.length && timingSafeEqual(ba, bb);
-};
 
 export function profileOf(user) {
   return toPublicUser(user);
@@ -95,9 +102,15 @@ export async function removeProfilePhoto(user) {
 // ---------- cambio de correo (C24) ----------
 
 export async function requestEmailChange(user, { newEmail, password }) {
+  // La contraseña actual cuenta en el mismo contador y bloqueo que el ingreso (C14, C18).
+  assertNotLocked(user);
+  const attempt = await reserveAttempt(user.id);
   if (!user.passwordHash || !(await bcrypt.compare(password, user.passwordHash))) {
+    await failAttempt(user.id, attempt);
     throw new UnauthorizedError('La contraseña no es correcta');
   }
+  await clearFailedAttempts(user.id);
+
   const normalized = newEmail.trim().toLowerCase();
   if (normalized === user.email) {
     throw new ValidationError('El correo nuevo es igual al actual');
@@ -106,6 +119,45 @@ export async function requestEmailChange(user, { newEmail, password }) {
   if (taken && taken.id !== user.id) {
     throw new ConflictError('Ya existe una cuenta con ese correo');
   }
+
+  // El código sale a una dirección que aún no es de la cuenta: tope por dirección
+  // en 24 h (suma todas las cuentas) y una espera por cuenta, reclamada con una
+  // actualización condicional para que las solicitudes simultáneas no la esquiven.
+  const sentToday = await VerificationToken.count({
+    where: {
+      type: 'EMAIL_CHANGE',
+      pendingValue: normalized,
+      createdAt: { [Op.gt]: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+    },
+  });
+  if (sentToday >= EMAIL_CHANGE_MAX_PER_ADDRESS_PER_DAY) {
+    throw new AppError(
+      429,
+      'RATE_LIMITED',
+      'Ya se enviaron demasiados códigos a ese correo; inténtalo mañana',
+    );
+  }
+  const resendAfter = new Date(Date.now() - VERIFICATION_CODE.RESEND_SECONDS * 1000);
+  const [claimed] = await User.update(
+    { emailChangeRequestedAt: new Date() },
+    {
+      where: {
+        id: user.id,
+        [Op.or]: [
+          { emailChangeRequestedAt: null },
+          { emailChangeRequestedAt: { [Op.lte]: resendAfter } },
+        ],
+      },
+    },
+  );
+  if (claimed === 0) {
+    throw new AppError(
+      429,
+      'RESEND_TOO_SOON',
+      `Espera ${VERIFICATION_CODE.RESEND_SECONDS} s antes de pedir otro código`,
+    );
+  }
+
   await VerificationToken.update(
     { usedAt: new Date() },
     { where: { userId: user.id, type: 'EMAIL_CHANGE', usedAt: null } },
@@ -131,14 +183,8 @@ export async function confirmEmailChange(user, { code }) {
     where: { userId: user.id, type: 'EMAIL_CHANGE', usedAt: null },
     order: [['id', 'DESC']],
   });
-  if (!record || record.expiresAt <= new Date()) {
-    throw new UnauthorizedError('El código venció; solicita el cambio de nuevo');
-  }
-  if (!safeEqual(record.tokenHash, sha256(code))) {
-    throw new UnauthorizedError('El código no es válido');
-  }
-  record.usedAt = new Date();
-  await record.save();
+  // Mismo control que la verificación de la cuenta: vigencia, tope de intentos y un solo uso.
+  await assertCodeValid(record, code, { maxAttempts: VERIFICATION_CODE.MAX_ATTEMPTS });
   user.email = record.pendingValue; // el nuevo correo ya quedó verificado
   await user.save();
   return profileOf(user);
