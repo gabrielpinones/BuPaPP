@@ -15,7 +15,8 @@
     "migrate": "node scripts/migrate.js",
     "migrate:undo": "node scripts/migrate.js --undo",
     "seed": "node scripts/seed.js",
-    "simulate": "node scripts/simulate.js"
+    "simulate": "node scripts/simulate.js",
+    "docs:export": "node scripts/export-openapi.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",
