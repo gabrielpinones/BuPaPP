@@ -96,6 +96,35 @@ async function findActiveToken(userId, type) {
   });
 }
 
+// Reclama un token de un solo uso con una actualización condicional: si dos
+// solicitudes presentan el mismo enlace a la vez, solo una lo consume y la otra
+// recibe `invalid`. Hay que reclamarlo antes de actuar con él (guardar la
+// contraseña, activar la cuenta), no después de leerlo.
+async function claimToken(record, invalid) {
+  const [claimed] = await VerificationToken.update(
+    { usedAt: new Date() },
+    { where: { id: record.id, usedAt: null } },
+  );
+  if (claimed === 0) throw invalid;
+}
+
+// Reloj de la espera de VERIFICATION_CODE.RESEND_SECONDS entre correos y SMS de
+// códigos o enlaces de una cuenta. Se reclama con una actualización condicional,
+// así que de N solicitudes simultáneas solo una pasa. Devuelve si la reclamó.
+async function claimCodeRequest(userId) {
+  const resendAfter = new Date(Date.now() - VERIFICATION_CODE.RESEND_SECONDS * 1000);
+  const [claimed] = await User.update(
+    { codeRequestedAt: new Date() },
+    {
+      where: {
+        id: userId,
+        [Op.or]: [{ codeRequestedAt: null }, { codeRequestedAt: { [Op.lte]: resendAfter } }],
+      },
+    },
+  );
+  return claimed === 1;
+}
+
 // Reserva un intento del código antes de compararlo, con una actualización
 // condicional atómica (compara y cambia el contador que leyó, y reintenta si
 // otra solicitud se adelantó). Leer el contador, comparar y escribirlo después
@@ -240,15 +269,34 @@ export async function clearFailedAttempts(userId) {
 
 async function createSession(user) {
   const { token, jti, expiresAt } = signUserToken(user);
-  await Session.create({ userId: user.id, jti, expiresAt });
+  // La versión de la contraseña con la que se autenticó: si cambia mientras el ingreso
+  // termina, la sesión nace vieja y se rechaza (middlewares/auth.js).
+  await Session.create({ userId: user.id, jti, expiresAt, passwordVersion: user.passwordVersion });
   return { token, expiresAt };
 }
 
 // Los tokens de push mueren con la sesión que los registró: si no, un dispositivo
 // que perdió el acceso seguiría recibiendo los avisos de la cuenta. El dispositivo
 // legítimo vuelve a registrar el suyo al iniciar sesión.
+// Los enlaces y códigos de recuperación pendientes no sobreviven a un cambio de las
+// credenciales: quien conserva un enlace viejo no puede cambiar la contraseña de una
+// cuenta que su dueño acaba de asegurar.
+export async function invalidateResetLinks(userId) {
+  await VerificationToken.update(
+    { usedAt: new Date() },
+    { where: { userId, type: 'PASSWORD_RESET', usedAt: null } },
+  );
+}
+
+async function setNewPassword(user, password) {
+  user.passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+  user.passwordVersion += 1;
+  await user.save();
+}
+
 export async function revokeAllSessions(userId) {
   await Session.update({ revokedAt: new Date() }, { where: { userId, revokedAt: null } });
+  await invalidateResetLinks(userId);
   await PushToken.destroy({ where: { userId } });
   disconnectUser(userId);
 }
@@ -392,6 +440,11 @@ export async function registerOrLoginWithGoogle({ idToken, verifyGoogleIdToken }
     if (existing.providerUserId && existing.providerUserId !== profile.providerUserId) {
       throw new UnauthorizedError('Esta cuenta de Google no es la registrada para ese correo');
     }
+    // La verificación en dos pasos vale también aquí: el ingreso termina en
+    // loginWithTwoFactor, como el de contraseña, y no se crea sesión antes del código.
+    if (existing.twoFactorEnabled) {
+      return { twoFactorRequired: true, pendingToken: signTwoFactorPendingToken(existing) };
+    }
     await clearFailedAttempts(existing.id);
     const session = await createSession(existing);
     return { user: toPublicUser(existing), ...session, isNew: false };
@@ -444,6 +497,14 @@ export async function resendCode({ email, phone }) {
       const wait = Math.ceil(VERIFICATION_CODE.RESEND_SECONDS - elapsed);
       throw new AppError(429, 'RESEND_TOO_SOON', `Espera ${wait} s antes de pedir otro código`);
     }
+  }
+  // Solicitudes simultáneas: solo una reclama la espera y envía.
+  if (!(await claimCodeRequest(user.id))) {
+    throw new AppError(
+      429,
+      'RESEND_TOO_SOON',
+      `Espera ${VERIFICATION_CODE.RESEND_SECONDS} s antes de pedir otro código`,
+    );
   }
   const channel = email ? 'EMAIL' : 'SMS';
   const { code } = await createCodeToken({
@@ -514,14 +575,7 @@ export async function loginWithTwoFactor({ pendingToken, code }) {
   if (!user || user.status !== 'ACTIVE') {
     throw new UnauthorizedError('La cuenta no está disponible');
   }
-  assertNotLocked(user);
-  // Cada código cuenta para el bloqueo, igual que la contraseña (C13, C14).
-  const attempt = await reserveAttempt(user.id);
-  if (!user.twoFactorSecret || !verifyTotp(decryptSecret(user.twoFactorSecret), code)) {
-    await failAttempt(user.id, attempt);
-    throw new UnauthorizedError('El código de verificación no es válido');
-  }
-  await clearFailedAttempts(user.id);
+  await assertTotpCode(user, code, 'El código de verificación no es válido');
   const session = await createSession(user);
   return { user: toPublicUser(user), ...session };
 }
@@ -542,6 +596,10 @@ export async function requestPasswordReset({ email }) {
   if (!user || user.authProvider !== 'EMAIL' || !user.verifiedAt) {
     return { sent: false };
   }
+  // Dentro de la espera no se manda otro correo ni se invalida el enlace anterior: si
+  // no, cualquiera podría inundar el buzón del dueño y renovar su enlace. La respuesta
+  // es la misma de siempre.
+  if (!(await claimCodeRequest(user.id))) return { sent: false };
   const rawToken = randomBytes(32).toString('hex');
   await deactivatePreviousTokens(user.id, 'PASSWORD_RESET');
   await VerificationToken.create({
@@ -568,10 +626,8 @@ export async function resetPasswordWithToken({ token, password }) {
   if (record.expiresAt <= new Date()) throw invalid;
   const user = await User.findByPk(record.userId);
   if (!user) throw invalid;
-  record.usedAt = new Date(); // un solo uso (C19)
-  await record.save();
-  user.passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
-  await user.save();
+  await claimToken(record, invalid); // un solo uso (C19), también entre solicitudes simultáneas
+  await setNewPassword(user, password);
   await revokeAllSessions(user.id); // al usarlo se revocan las sesiones (C19)
   return { reset: true };
 }
@@ -582,6 +638,7 @@ export async function requestPhoneRecovery({ phone }) {
   if (!user || user.authProvider !== 'PHONE' || !user.verifiedAt) {
     return { sent: false };
   }
+  if (!(await claimCodeRequest(user.id))) return { sent: false };
   const { code } = await createCodeToken({
     user,
     type: 'PASSWORD_RESET',
@@ -601,8 +658,7 @@ export async function confirmPhoneRecovery({ phone, code, password }) {
   if (!user) throw generic;
   const record = await findActiveToken(user.id, 'PASSWORD_RESET');
   await assertCodeValid(record, code, { maxAttempts: RECOVERY_SMS_CODE.MAX_ATTEMPTS });
-  user.passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
-  await user.save();
+  await setNewPassword(user, password);
   await revokeAllSessions(user.id);
   return { reset: true };
 }
@@ -615,8 +671,7 @@ export async function changePassword(user, { currentPassword, password }) {
     throw new UnauthorizedError('La contraseña actual no es correcta');
   }
   await clearFailedAttempts(user.id);
-  user.passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
-  await user.save();
+  await setNewPassword(user, password);
   await revokeAllSessions(user.id); // C16: la sesión se revoca al cambiar la contraseña
   return { changed: true };
 }
@@ -632,8 +687,7 @@ export async function activateDriver({ token, password }) {
   if (record.expiresAt <= new Date()) throw invalid;
   const user = await User.findByPk(record.userId);
   if (!user || user.role !== 'DRIVER') throw invalid;
-  record.usedAt = new Date(); // un solo uso
-  await record.save();
+  await claimToken(record, invalid); // un solo uso, también entre solicitudes simultáneas
   user.passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
   if (!user.verifiedAt) user.verifiedAt = new Date(); // el enlace llegó a su correo
   await user.save();
@@ -658,9 +712,46 @@ export async function createDriverActivation({ user }) {
 
 // ---------- verificación en dos pasos (C13) ----------
 
-export async function enableTwoFactor(user) {
+// El código de un TOTP cuenta en el mismo contador y bloqueo que la contraseña del
+// ingreso (C13, C14): sin eso, quien tiene una sesión prestada probaba códigos sin fin
+// en confirmar o desactivar el factor.
+async function assertTotpCode(user, code, message) {
+  assertNotLocked(user);
+  const attempt = await reserveAttempt(user.id);
+  if (!user.twoFactorSecret || !verifyTotp(decryptSecret(user.twoFactorSecret), code)) {
+    await failAttempt(user.id, attempt);
+    throw new UnauthorizedError(message);
+  }
+  await clearFailedAttempts(user.id);
+}
+
+// Activar el factor exige autenticarse de nuevo: la contraseña (con el conteo de
+// intentos del ingreso) o, en una cuenta de Google que no tiene contraseña, un ID token
+// reciente de la misma cuenta. Con una sesión sola, quien la tuviera prestada podría
+// dejar al dueño fuera de su cuenta.
+async function assertFreshCredentials(user, { password, idToken, verifyGoogleIdToken }) {
+  if (user.passwordHash) {
+    if (!password) throw new UnauthorizedError('Confirma tu contraseña para continuar');
+    assertNotLocked(user);
+    const attempt = await reserveAttempt(user.id);
+    if (!(await bcrypt.compare(password, user.passwordHash))) {
+      await failAttempt(user.id, attempt);
+      throw new UnauthorizedError('La contraseña no es correcta');
+    }
+    await clearFailedAttempts(user.id);
+    return;
+  }
+  if (!idToken) throw new UnauthorizedError('Confirma tu cuenta de Google para continuar');
+  const profile = await verifyGoogleIdToken(idToken);
+  if (profile.providerUserId !== user.providerUserId) {
+    throw new UnauthorizedError('Esta cuenta de Google no es la de tu sesión');
+  }
+}
+
+export async function enableTwoFactor(user, credentials) {
   if (user.twoFactorEnabled)
     throw new ConflictError('La verificación en dos pasos ya está activada');
+  await assertFreshCredentials(user, credentials);
   const secret = generateTotpSecret();
   user.twoFactorSecret = encryptSecret(secret);
   await user.save();
@@ -673,9 +764,7 @@ export async function confirmTwoFactor(user, { code }) {
   if (!user.twoFactorSecret) {
     throw new ConflictError('Primero solicita habilitar la verificación en dos pasos');
   }
-  if (!verifyTotp(decryptSecret(user.twoFactorSecret), code)) {
-    throw new UnauthorizedError('El código del autenticador no es válido');
-  }
+  await assertTotpCode(user, code, 'El código del autenticador no es válido');
   user.twoFactorEnabled = true;
   await user.save();
   return { enabled: true };
@@ -685,9 +774,7 @@ export async function disableTwoFactor(user, { code }) {
   if (!user.twoFactorEnabled) {
     throw new ConflictError('La verificación en dos pasos no está activada');
   }
-  if (!user.twoFactorSecret || !verifyTotp(decryptSecret(user.twoFactorSecret), code)) {
-    throw new UnauthorizedError('El código del autenticador no es válido');
-  }
+  await assertTotpCode(user, code, 'El código del autenticador no es válido');
   user.twoFactorEnabled = false;
   user.twoFactorSecret = null;
   await user.save();

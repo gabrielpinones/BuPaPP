@@ -628,6 +628,7 @@ describe('verificación en dos pasos (C13)', () => {
     const enable = await agent()
       .post('/api/v1/auth/2fa/enable')
       .set('Authorization', `Bearer ${token2fa}`)
+      .send({ password: PASSWORD })
       .expect(200);
     secret = enable.body.secret;
     expect(secret).toBeTruthy();
@@ -775,6 +776,7 @@ describe('bloqueo por intentos con solicitudes simultáneas y 2FA (C13, C14, C18
       const enable = await agent()
         .post('/api/v1/auth/2fa/enable')
         .set('Authorization', `Bearer ${token}`)
+        .send({ password: PASSWORD })
         .expect(200);
       secret = enable.body.secret;
       await agent()
@@ -1201,7 +1203,7 @@ describe('favoritos e historial (ACC-05, ACC-07, C25, C31, C32)', () => {
       passwordHash: 'x',
       termsAcceptedAt: now(),
     });
-    await Driver.create({ userId: driverUser.id, rut: '22222222-2' });
+    await Driver.create({ userId: driverUser.id, rut: '33333333-3' });
     const shift = await Shift.create({
       driverId: driverUser.id,
       vehicleId: vehicle.id,
@@ -1635,5 +1637,362 @@ describe('cambio de correo: contraseña, espera y código con tope (auditoría)'
       .expect(401);
     const me = await agent().get('/api/v1/me').set('Authorization', `Bearer ${token}`).expect(200);
     expect(me.body.email).toBe('cambio.codigo@correo.cl');
+  });
+});
+
+// ---------- auditoría, fase 4: controles de intentos, enlaces y sesiones ----------
+
+describe('Google con verificación en dos pasos (auditoría)', () => {
+  const GOOGLE_TOKEN = 'id-token-de-google-de-esta-cuenta';
+  const googleLogin = (idToken = GOOGLE_TOKEN) =>
+    agent().post('/api/v1/auth/google').send({ idToken });
+
+  it('el ingreso con Google pide el código cuando la cuenta tiene el factor activado', async () => {
+    const first = await googleLogin();
+    expect([200, 201]).toContain(first.status);
+    const token = first.body.token;
+
+    // Una cuenta de Google no tiene contraseña: activar el factor pide un ID token reciente
+    // de la misma cuenta.
+    const enableUrl = '/api/v1/auth/2fa/enable';
+    const asSession = (req) => req.set('Authorization', `Bearer ${token}`);
+    await asSession(agent().post(enableUrl)).send({}).expect(400);
+    await asSession(agent().post(enableUrl)).send({ idToken: 'otra-cuenta-de-google-xxxxxxx' });
+    await asSession(agent().post(enableUrl))
+      .send({ idToken: 'id-token-de-google-otra-cuenta' })
+      .expect(401);
+    const enable = await asSession(agent().post(enableUrl))
+      .send({ idToken: GOOGLE_TOKEN })
+      .expect(200);
+    const secret = enable.body.secret;
+    await agent()
+      .post('/api/v1/auth/2fa/confirm')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ code: generateSync({ secret, digits: 6, period: 30 }) })
+      .expect(200);
+
+    // Ahora Google ya no entrega sesión: entrega el paso intermedio.
+    const second = await googleLogin().expect(200);
+    expect(second.body.twoFactorRequired).toBe(true);
+    expect(second.body.pendingToken).toBeTruthy();
+    expect(second.body.token).toBeUndefined();
+
+    await agent()
+      .post('/api/v1/auth/2fa')
+      .send({ pendingToken: second.body.pendingToken, code: '000000' })
+      .expect(401);
+    const done = await agent()
+      .post('/api/v1/auth/2fa')
+      .send({
+        pendingToken: second.body.pendingToken,
+        code: generateSync({ secret, digits: 6, period: 30 }),
+      })
+      .expect(200);
+    expect(done.body.token).toBeTruthy();
+
+    // Se deja la cuenta como estaba para las demás pruebas.
+    await agent()
+      .post('/api/v1/auth/2fa/disable')
+      .set('Authorization', `Bearer ${done.body.token}`)
+      .send({ code: generateSync({ secret, digits: 6, period: 30 }) })
+      .expect(200);
+    await googleLogin().expect(200);
+  });
+});
+
+describe('verificación en dos pasos: autenticación fresca y conteo de intentos (auditoría)', () => {
+  const as = (token, req) => req.set('Authorization', `Bearer ${token}`);
+  const enable = (token, body) => as(token, agent().post('/api/v1/auth/2fa/enable')).send(body);
+  const confirm = (token, code) =>
+    as(token, agent().post('/api/v1/auth/2fa/confirm')).send({ code });
+  const disable = (token, code) =>
+    as(token, agent().post('/api/v1/auth/2fa/disable')).send({ code });
+
+  async function sessionOf(email) {
+    await registerVerified(email);
+    return (await login(email)).body.token;
+  }
+  const totp = (secret) => generateSync({ secret, digits: 6, period: 30 });
+
+  it('activar el factor exige la contraseña; sin ella o con una mala no se entrega el secreto', async () => {
+    const token = await sessionOf('tfa.fresca@correo.cl');
+    await enable(token, {}).expect(400);
+    const wrong = await enable(token, { password: 'Mala#Clave123' }).expect(401);
+    expect(wrong.body.secret).toBeUndefined();
+    expect((await User.findOne({ where: { email: 'tfa.fresca@correo.cl' } })).twoFactorSecret).toBe(
+      null,
+    );
+    await enable(token, { password: PASSWORD }).expect(200);
+  });
+
+  it('las contraseñas malas al activar cuentan en el bloqueo del ingreso', async () => {
+    const token = await sessionOf('tfa.bloqueo@correo.cl');
+    for (let i = 0; i < LOGIN_LOCK.MAX_ATTEMPTS - 1; i += 1) {
+      await enable(token, { password: 'Mala#Clave123' }).expect(401);
+    }
+    const locking = await enable(token, { password: 'Mala#Clave123' });
+    expect(locking.status).toBe(429);
+    expect(locking.body.error.code).toBe('ACCOUNT_LOCKED');
+    await login('tfa.bloqueo@correo.cl').then((r) => expect(r.status).toBe(429));
+  });
+
+  it('un invitado no puede tocar el factor: 403', async () => {
+    const guest = (await agent().post('/api/v1/guest/sessions').expect(201)).body.token;
+    await enable(guest, { password: PASSWORD }).expect(403);
+    await confirm(guest, '123456').expect(403);
+    await disable(guest, '123456').expect(403);
+  });
+
+  it('los códigos malos al desactivar bloquean la cuenta', async () => {
+    const token = await sessionOf('tfa.desactivar@correo.cl');
+    const { body } = await enable(token, { password: PASSWORD }).expect(200);
+    await confirm(token, totp(body.secret)).expect(200);
+    const wrong = totp(body.secret) === '000000' ? '111111' : '000000';
+
+    for (let i = 0; i < LOGIN_LOCK.MAX_ATTEMPTS - 1; i += 1) {
+      await disable(token, wrong).expect(401);
+    }
+    const locking = await disable(token, wrong);
+    expect(locking.status).toBe(429);
+    expect(locking.body.error.code).toBe('ACCOUNT_LOCKED');
+    // Bloqueada, ni el código correcto desactiva el factor.
+    await disable(token, totp(body.secret)).expect(429);
+    expect(
+      (await User.findOne({ where: { email: 'tfa.desactivar@correo.cl' } })).twoFactorEnabled,
+    ).toBe(true);
+  });
+
+  it('los códigos malos al confirmar también cuentan', async () => {
+    const token = await sessionOf('tfa.confirmar@correo.cl');
+    const { body } = await enable(token, { password: PASSWORD }).expect(200);
+    const wrong = totp(body.secret) === '000000' ? '111111' : '000000';
+    for (let i = 0; i < LOGIN_LOCK.MAX_ATTEMPTS - 1; i += 1) {
+      await confirm(token, wrong).expect(401);
+    }
+    await confirm(token, wrong).expect(429);
+    await confirm(token, totp(body.secret)).expect(429);
+  });
+});
+
+describe('enlaces de un solo uso y enlaces de recuperación vigentes (auditoría)', () => {
+  const resetToken = () =>
+    new URL(sentEmails.filter((m) => m.kind === 'passwordReset').at(-1).url).searchParams.get(
+      'token',
+    );
+  const resetMails = () => sentEmails.filter((m) => m.kind === 'passwordReset');
+  const forgot = (email) => agent().post('/api/v1/auth/password/forgot').send({ email });
+  const reset = (token, password) =>
+    agent()
+      .post('/api/v1/auth/password/reset')
+      .send({ token, password, confirmPassword: password });
+  async function ageResetClock(email) {
+    await User.update(
+      { codeRequestedAt: new Date(Date.now() - 2 * 60 * 1000) },
+      { where: { email } },
+    );
+  }
+
+  it('el enlace de recuperación lo consume una sola solicitud aunque lleguen juntas', async () => {
+    await registerVerified('uso.unico@correo.cl');
+    await forgot('uso.unico@correo.cl').expect(200);
+    const token = resetToken();
+    const responses = await Promise.all(
+      ['Nueva#Clave01', 'Nueva#Clave02', 'Nueva#Clave03', 'Nueva#Clave04'].map((p) =>
+        reset(token, p),
+      ),
+    );
+    expect(responses.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(responses.filter((r) => r.status === 401)).toHaveLength(3);
+  });
+
+  it('el enlace de activación de un conductor lo consume una sola solicitud aunque lleguen juntas', async () => {
+    const driverUser = await User.create({
+      role: 'DRIVER',
+      name: 'Conductor Paralelo',
+      email: 'paralelo@voybus.cl',
+      authProvider: 'EMAIL',
+      passwordHash: null,
+      termsAcceptedAt: now(),
+    });
+    await Driver.create({ userId: driverUser.id, rut: '22222222-2' });
+    await createDriverActivation({ user: driverUser });
+    const token = new URL(sentEmails.at(-1).url).searchParams.get('token');
+    const activate = (password) =>
+      agent().post('/api/v1/auth/activate').send({ token, password, confirmPassword: password });
+    const responses = await Promise.all(
+      ['Conductor#101', 'Conductor#102', 'Conductor#103'].map(activate),
+    );
+    expect(responses.filter((r) => r.status === 200)).toHaveLength(1);
+  });
+
+  it('un enlace de recuperación pendiente no sobrevive a un cambio de contraseña', async () => {
+    await registerVerified('enlace.viejo@correo.cl');
+    const session = (await login('enlace.viejo@correo.cl')).body.token;
+    await forgot('enlace.viejo@correo.cl').expect(200);
+    const stale = resetToken();
+
+    await agent()
+      .post('/api/v1/auth/password/change')
+      .set('Authorization', `Bearer ${session}`)
+      .send({
+        currentPassword: PASSWORD,
+        password: 'Cambio#Clave77',
+        confirmPassword: 'Cambio#Clave77',
+      })
+      .expect(200);
+    await reset(stale, 'Intruso#Clave99').expect(401);
+    await login('enlace.viejo@correo.cl', 'Intruso#Clave99').then((r) =>
+      expect(r.status).toBe(401),
+    );
+    await login('enlace.viejo@correo.cl', 'Cambio#Clave77').then((r) => expect(r.status).toBe(200));
+  });
+
+  it('ni un cambio de correo confirmado ni un reset de 2FA dejan vivo el enlace', async () => {
+    await registerVerified('enlace.correo@correo.cl');
+    const session = (await login('enlace.correo@correo.cl')).body.token;
+    await forgot('enlace.correo@correo.cl').expect(200);
+    const stale = resetToken();
+    await agent()
+      .put('/api/v1/me/email')
+      .set('Authorization', `Bearer ${session}`)
+      .send({ newEmail: 'enlace.nuevo@correo.cl', password: PASSWORD })
+      .expect(200);
+    await agent()
+      .post('/api/v1/me/email/verify')
+      .set('Authorization', `Bearer ${session}`)
+      .send({ code: sentEmails.at(-1).code })
+      .expect(200);
+    await reset(stale, 'Intruso#Clave99').expect(401);
+  });
+
+  it('dos solicitudes de recuperación dentro de la espera envían un solo correo y no invalidan el enlace', async () => {
+    await registerVerified('olvido.espera@correo.cl');
+    const before = resetMails().length;
+    await forgot('olvido.espera@correo.cl').expect(200);
+    const first = resetToken();
+    const second = await forgot('olvido.espera@correo.cl').expect(200);
+    expect(second.body.message).toBeTruthy();
+    expect(resetMails()).toHaveLength(before + 1);
+    // El primer enlace sigue valiendo.
+    await reset(first, 'Nueva#Clave55').expect(200);
+  });
+
+  it('las solicitudes de recuperación simultáneas envían un solo correo', async () => {
+    await registerVerified('olvido.paralelo@correo.cl');
+    const before = resetMails().length;
+    const responses = await Promise.all(
+      Array.from({ length: 6 }, () => forgot('olvido.paralelo@correo.cl')),
+    );
+    expect(responses.every((r) => r.status === 200)).toBe(true);
+    expect(resetMails()).toHaveLength(before + 1);
+    // Pasada la espera vuelve a enviar.
+    await ageResetClock('olvido.paralelo@correo.cl');
+    await forgot('olvido.paralelo@correo.cl').expect(200);
+    expect(resetMails()).toHaveLength(before + 2);
+  });
+
+  it('los reenvíos de código simultáneos tras la espera producen un solo correo y un código activo', async () => {
+    const email = 'reenvio.paralelo@correo.cl';
+    await agent()
+      .post('/api/v1/auth/register')
+      .send({
+        name: 'Reenvío',
+        email,
+        password: PASSWORD,
+        confirmPassword: PASSWORD,
+        termsAccepted: true,
+      })
+      .expect(201);
+    const user = await User.findOne({ where: { email } });
+    await VerificationToken.update(
+      { createdAt: new Date(Date.now() - 2 * 60 * 1000) },
+      { where: { userId: user.id } },
+    );
+    const before = sentEmails.filter((m) => m.kind === 'verification').length;
+
+    const responses = await Promise.all(
+      Array.from({ length: 6 }, () => agent().post('/api/v1/auth/resend-code').send({ email })),
+    );
+    expect(responses.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(responses.filter((r) => r.status === 429)).toHaveLength(5);
+    expect(sentEmails.filter((m) => m.kind === 'verification')).toHaveLength(before + 1);
+    expect(
+      await VerificationToken.count({
+        where: { userId: user.id, type: 'EMAIL_VERIFICATION', usedAt: null },
+      }),
+    ).toBe(1);
+  });
+});
+
+describe('sesión creada por un ingreso que coincide con un cambio de contraseña (auditoría)', () => {
+  it('cada cambio de contraseña sube la versión del usuario', async () => {
+    await registerVerified('version.sube@correo.cl');
+    const token = (await login('version.sube@correo.cl')).body.token;
+    const before = (await User.findOne({ where: { email: 'version.sube@correo.cl' } }))
+      .passwordVersion;
+    await agent()
+      .post('/api/v1/auth/password/change')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        currentPassword: PASSWORD,
+        password: 'Cambio#Clave88',
+        confirmPassword: 'Cambio#Clave88',
+      })
+      .expect(200);
+    const after = (await User.findOne({ where: { email: 'version.sube@correo.cl' } }))
+      .passwordVersion;
+    expect(after).toBe(before + 1);
+  });
+
+  it('un ingreso que ya comprobó la contraseña no obtiene una sesión válida tras el cambio', async () => {
+    await registerVerified('version.carrera@correo.cl');
+    const owner = (await login('version.carrera@correo.cl')).body.token;
+
+    // El ingreso del intruso se detiene justo después de leer al usuario, dentro de la
+    // comparación de la contraseña; mientras tanto el dueño cambia la contraseña.
+    const realCompare = bcrypt.compare.bind(bcrypt);
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    let blocked;
+    const reached = new Promise((resolve) => {
+      blocked = resolve;
+    });
+    let first = true;
+    const compare = vi.spyOn(bcrypt, 'compare').mockImplementation(async (...args) => {
+      if (first) {
+        first = false;
+        const result = await realCompare(...args);
+        blocked();
+        await gate;
+        return result;
+      }
+      return realCompare(...args);
+    });
+
+    try {
+      const intruder = login('version.carrera@correo.cl');
+      await reached;
+      await agent()
+        .post('/api/v1/auth/password/change')
+        .set('Authorization', `Bearer ${owner}`)
+        .send({
+          currentPassword: PASSWORD,
+          password: 'Rotada#Clave11',
+          confirmPassword: 'Rotada#Clave11',
+        })
+        .expect(200);
+      release();
+      const response = await intruder;
+      expect(response.status).toBe(200);
+      // La sesión nació con la versión vieja: no sirve.
+      await agent()
+        .get('/api/v1/me')
+        .set('Authorization', `Bearer ${response.body.token}`)
+        .expect(401);
+    } finally {
+      compare.mockRestore();
+    }
   });
 });

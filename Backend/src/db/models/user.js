@@ -31,6 +31,8 @@ export function defineUser(sequelize) {
       lockedUntil: { type: DataTypes.DATE, allowNull: true },
       termsAcceptedAt: { type: DataTypes.DATE, allowNull: false },
       emailChangeRequestedAt: { type: DataTypes.DATE, allowNull: true }, // espera de PUT /me/email
+      codeRequestedAt: { type: DataTypes.DATE, allowNull: true }, // espera entre códigos y enlaces
+      passwordVersion: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
     },
     { tableName: 'users', underscored: true },
   );

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { validate } from '../../middlewares/validate.js';
-import { requireAuth } from '../../middlewares/auth.js';
+import { requireAuth, requireUserAccount } from '../../middlewares/auth.js';
 import { rateLimit } from '../../shared/rateLimit.js';
 import { UnauthorizedError } from '../../shared/errors.js';
 import { verifyGoogleIdToken } from './google.js';
@@ -15,6 +15,9 @@ import * as authService from './auth.service.js';
 export const authRouter = Router();
 
 const limiter = rateLimit({ keyPrefix: 'auth' });
+// Activar, confirmar y desactivar el factor: solo cuentan los intentos fallidos, para que
+// una sesión prestada no pruebe códigos sin fin y el uso normal no gaste cupo.
+const twoFactorLimiter = rateLimit({ keyPrefix: '2fa-manage', countFailuresOnly: true });
 
 authRouter.post(
   '/register',
@@ -240,18 +243,30 @@ authRouter.post(
 );
 
 // Verificación en dos pasos (C13).
-authRouter.post('/2fa/enable', requireAuth, async (req, res, next) => {
-  try {
-    const result = await authService.enableTwoFactor(req.auth.user);
-    res.json(result);
-  } catch (err) {
-    next(err);
-  }
-});
+authRouter.post(
+  '/2fa/enable',
+  requireAuth,
+  requireUserAccount,
+  twoFactorLimiter,
+  validate({ body: schemas.twoFactorEnable }),
+  async (req, res, next) => {
+    try {
+      const result = await authService.enableTwoFactor(req.auth.user, {
+        ...req.validated.body,
+        verifyGoogleIdToken,
+      });
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 authRouter.post(
   '/2fa/confirm',
   requireAuth,
+  requireUserAccount,
+  twoFactorLimiter,
   validate({ body: schemas.twoFactorConfirm }),
   async (req, res, next) => {
     try {
@@ -266,6 +281,8 @@ authRouter.post(
 authRouter.post(
   '/2fa/disable',
   requireAuth,
+  requireUserAccount,
+  twoFactorLimiter,
   validate({ body: schemas.twoFactorConfirm }),
   async (req, res, next) => {
     try {

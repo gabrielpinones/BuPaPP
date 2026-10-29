@@ -77,6 +77,14 @@ export const schemas = {
     (data) => data.password !== data.currentPassword,
     { message: 'La nueva contraseña debe ser distinta de la actual', path: ['password'] },
   ),
+  // Activar el factor pide volver a autenticarse: la contraseña o, en una cuenta de
+  // Google (sin contraseña), un ID token reciente.
+  twoFactorEnable: z
+    .object({ password: z.string().min(1).optional(), idToken: z.string().min(20).optional() })
+    .refine((data) => Boolean(data.password) || Boolean(data.idToken), {
+      message: 'Envía la contraseña o el idToken de Google',
+      path: ['password'],
+    }),
   twoFactorConfirm: z.object({ code: code6 }),
   profileUpdate: z.object({ name: name.optional(), alias: alias.nullable().optional() }),
   emailChangeRequest: z.object({ newEmail: email, password: z.string().min(1) }),

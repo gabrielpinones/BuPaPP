@@ -24,6 +24,7 @@ import {
   assertNotLocked,
   clearFailedAttempts,
   failAttempt,
+  invalidateResetLinks,
   reserveAttempt,
   sha256,
 } from './auth.service.js';
@@ -187,6 +188,7 @@ export async function confirmEmailChange(user, { code }) {
   await assertCodeValid(record, code, { maxAttempts: VERIFICATION_CODE.MAX_ATTEMPTS });
   user.email = record.pendingValue; // el nuevo correo ya quedó verificado
   await user.save();
+  await invalidateResetLinks(user.id); // un enlace de recuperación viejo no vale con el correo nuevo
   return profileOf(user);
 }
 

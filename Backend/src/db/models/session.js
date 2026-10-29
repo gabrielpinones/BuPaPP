@@ -11,6 +11,7 @@ export function defineSession(sequelize) {
       jti: { type: DataTypes.STRING, allowNull: false, unique: true },
       expiresAt: { type: DataTypes.DATE, allowNull: false },
       revokedAt: { type: DataTypes.DATE, allowNull: true },
+      passwordVersion: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
     },
     { tableName: 'sessions', underscored: true, timestamps: false },
   );

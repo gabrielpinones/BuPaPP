@@ -37,6 +37,10 @@ async function authenticateUser(payload, req) {
   if (!user || user.status !== 'ACTIVE') {
     throw new UnauthorizedError('La cuenta no está disponible');
   }
+  // La sesión nació con otra versión de la contraseña (se cambió mientras ingresaba).
+  if (session.passwordVersion !== user.passwordVersion) {
+    throw new UnauthorizedError('La sesión está cerrada o vencida; inicia sesión de nuevo');
+  }
   req.auth = { kind: 'user', user, session, role: user.role, userId: user.id };
 }
 
@@ -55,6 +59,14 @@ export async function requireAuth(req, _res, next) {
   } catch (err) {
     next(err);
   }
+}
+
+// Rutas que operan sobre la cuenta propia: un invitado no tiene cuenta.
+export function requireUserAccount(req, _res, next) {
+  if (!req.auth || req.auth.kind !== 'user') {
+    return next(new ForbiddenError('Esta sección requiere una cuenta'));
+  }
+  return next();
 }
 
 export function requireRole(...roles) {

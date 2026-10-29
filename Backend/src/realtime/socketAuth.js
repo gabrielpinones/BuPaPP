@@ -33,6 +33,7 @@ export async function socketAuth(socket, next) {
     }
     const user = await User.findByPk(session.userId);
     if (!user || user.status !== 'ACTIVE') return next(new Error('unauthorized'));
+    if (session.passwordVersion !== user.passwordVersion) return next(new Error('unauthorized'));
     // jti y vencimiento: la conexión se cierra al revocar o vencer esa sesión
     // (realtime/index.js); socketAuth solo valida el token al conectar.
     socket.auth = {
@@ -57,9 +58,9 @@ export async function isStillAuthorized(auth) {
   if (auth.kind !== 'user') return true;
   const session = await Session.findOne({
     where: { jti: auth.jti },
-    attributes: ['userId', 'revokedAt', 'expiresAt'],
+    attributes: ['userId', 'revokedAt', 'expiresAt', 'passwordVersion'],
   });
   if (!session || session.revokedAt !== null || session.expiresAt <= new Date()) return false;
-  const user = await User.findByPk(session.userId, { attributes: ['status'] });
-  return user?.status === 'ACTIVE';
+  const user = await User.findByPk(session.userId, { attributes: ['status', 'passwordVersion'] });
+  return user?.status === 'ACTIVE' && user.passwordVersion === session.passwordVersion;
 }
