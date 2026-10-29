@@ -47,7 +47,13 @@ export const envSchema = z
     SMTP_HOST: z.string().default('localhost'),
     SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
     MAIL_FROM: z.string().default('VoyBus <no-reply@voybus.cl>'),
-    PUBLIC_BASE_URL: z.string().url().default('http://localhost:3000'),
+    // Sin barras finales: con una, los enlaces de correo salían como //api/v1/... y no
+    // enrutaban.
+    PUBLIC_BASE_URL: z
+      .string()
+      .url()
+      .default('http://localhost:3000')
+      .transform((value) => value.replace(/\/+$/, '')),
   })
   .superRefine((env, ctx) => {
     if (env.DB_DIALECT === 'postgres' && !env.DATABASE_URL) {

@@ -65,3 +65,17 @@ describe('.env.example', () => {
     }
   });
 });
+
+describe('PUBLIC_BASE_URL', () => {
+  const base = { ...production, NODE_ENV: 'test' };
+
+  it('quita las barras finales: los enlaces de correo no salen con //api/v1', () => {
+    for (const given of ['https://voybus.cl/', 'https://voybus.cl///']) {
+      const result = envSchema.safeParse({ ...base, PUBLIC_BASE_URL: given });
+      expect(result.success).toBe(true);
+      expect(result.data.PUBLIC_BASE_URL).toBe('https://voybus.cl');
+    }
+    const kept = envSchema.parse({ ...base, PUBLIC_BASE_URL: 'https://voybus.cl/app' });
+    expect(kept.PUBLIC_BASE_URL).toBe('https://voybus.cl/app');
+  });
+});
