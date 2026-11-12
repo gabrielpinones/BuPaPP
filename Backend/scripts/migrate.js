@@ -1,6 +1,7 @@
 import { sequelize, connectDatabase } from '../src/db/connection.js';
 import { createMigrator } from '../src/db/migrator.js';
 
+
 // Uso: npm run migrate | npm run migrate:undo
 const undo = process.argv.includes('--undo');
 
