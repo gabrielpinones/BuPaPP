@@ -7,11 +7,12 @@ import { SequelizeStorage, Umzug } from 'umzug';
 // programático para scripts y pruebas.
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const toGlob = (dir) => dir.split(path.sep).join('/'); // agregado 
 
+// Patrón relativo y carpeta en cwd: una ruta absoluta de Windows trae barras
+// invertidas, que el glob lee como escapes, y no encuentra ningún archivo.
 export function createMigrator(sequelize) {
   return new Umzug({
-    migrations: { glob: toGlob(path.join(here, 'migrations/*.js')) }, // modificado
+    migrations: { glob: ['migrations/*.js', { cwd: here }] },
     context: sequelize.getQueryInterface(),
     storage: new SequelizeStorage({ sequelize, tableName: 'sequelize_migrations' }),
     logger: console,
@@ -20,7 +21,7 @@ export function createMigrator(sequelize) {
 
 export function createSeeder(sequelize) {
   return new Umzug({
-    migrations: { glob: toGlob(path.join(here, 'seeders/*.js')) }, // modificado
+    migrations: { glob: ['seeders/*.js', { cwd: here }] },
     context: sequelize.getQueryInterface(),
     // modelName distinto: SequelizeStorage reutiliza el modelo ya definido en
     // la instancia (isDefined) y sin esto los seeders se registrarían en la
