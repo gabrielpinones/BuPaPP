@@ -1,18 +1,8 @@
 import { Op } from 'sequelize';
 import {
-  Driver,
-  Incident,
-  Line,
-  Linkage,
-  Route,
-  Shift,
-  Stop,
-  StopRequest,
-  Trip,
-  TripStop,
-  User,
-  Vehicle,
-  VehicleStatusChange,
+  Driver, Incident, Line, Linkage,
+  Route, Shift, Stop, StopRequest,
+  Trip, TripStop, User, Vehicle, VehicleStatusChange,
 } from '../../db/models/index.js';
 import { AppError, NotFoundError } from '../../shared/errors.js';
 import { loadSettings, serializeLiveTrip } from '../gps/service.js';

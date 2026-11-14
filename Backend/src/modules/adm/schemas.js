@@ -1,13 +1,7 @@
 import { z } from 'zod';
 import { ROUTE_SCHEDULES_MAX, SETTINGS_LIMITS } from '../../config/constants.js';
-import {
-  ACCOUNT_STATUS,
-  INCIDENT_STATUS,
-  INCIDENT_TYPE,
-  SEVERITY,
-  SHIFT_STATUS,
-  VEHICLE_STATUS,
-} from '../../db/enums.js';
+import { ACCOUNT_STATUS, INCIDENT_STATUS, INCIDENT_TYPE,
+  SEVERITY, SHIFT_STATUS, VEHICLE_STATUS, } from '../../db/enums.js';
 
 // Validaciones del módulo ADM (C07, C13, C26, C36, C40, C45, C55, C59,
 // C65–C76). Los conflictos con efectos en cascada usan force=true.
