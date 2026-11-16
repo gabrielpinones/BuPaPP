@@ -1,7 +1,7 @@
 import { Redirect, useRouter } from 'expo-router';
-import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { useSignOut } from '@/hooks/use-sign-out';
 import { useSession } from '@/services/session';
 
 const ROLE_LABEL = {
@@ -20,8 +20,8 @@ const ACCOUNT_ITEMS = [
 
 export default function ProfileScreen() {
   const router = useRouter();
-  const { status, user, signOut } = useSession();
-  const [confirming, setConfirming] = useState(false);
+  const { status, user } = useSession();
+  const confirmSignOut = useSignOut();
 
   if (status === 'restoring') return null;
   if (status === 'none') return <Redirect href="/login" />;
@@ -31,11 +31,6 @@ export default function ProfileScreen() {
   const handleBack = () => {
     if (router.canGoBack()) router.back();
     else router.replace('/');
-  };
-
-  const handleSignOut = async () => {
-    await signOut();
-    router.replace('/login');
   };
 
   return (
@@ -90,23 +85,9 @@ export default function ProfileScreen() {
             </View>
           )}
 
-          {confirming ? (
-            <View style={styles.confirm}>
-              <Text style={styles.confirmText}>¿Seguro que quieres cerrar sesión?</Text>
-              <View style={styles.confirmRow}>
-                <Pressable style={styles.secondaryButton} onPress={() => setConfirming(false)}>
-                  <Text style={styles.secondaryText}>Cancelar</Text>
-                </Pressable>
-                <Pressable style={styles.primaryButton} onPress={handleSignOut}>
-                  <Text style={styles.primaryText}>Cerrar sesión</Text>
-                </Pressable>
-              </View>
-            </View>
-          ) : (
-            <Pressable style={styles.logoutButton} onPress={() => setConfirming(true)}>
-              <Text style={styles.primaryText}>Cerrar sesión</Text>
-            </Pressable>
-          )}
+          <Pressable style={styles.logoutButton} onPress={confirmSignOut}>
+            <Text style={styles.primaryText}>{isGuest ? 'Salir del modo invitado' : 'Cerrar sesión'}</Text>
+          </Pressable>
         </View>
       </ScrollView>
     </View>
@@ -185,9 +166,6 @@ const styles = StyleSheet.create({
   registerCard: { backgroundColor: '#DCE9EC', padding: 20, borderRadius: 16, gap: 8 },
   registerTitle: { fontSize: 17, fontWeight: 'bold', color: '#26343B' },
   registerDescription: { color: '#526C76', fontSize: 13, lineHeight: 20 },
-  confirm: { backgroundColor: '#DCE9EC', padding: 16, borderRadius: 14, gap: 12 },
-  confirmText: { color: '#26343B', fontSize: 14, fontWeight: '600' },
-  confirmRow: { flexDirection: 'row', gap: 10 },
   primaryButton: {
     flex: 1,
     height: 46,
@@ -198,18 +176,6 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   primaryText: { color: '#F5F7F8', fontWeight: 'bold', fontSize: 14 },
-  secondaryButton: {
-    flex: 1,
-    height: 46,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#C6D8DE',
-    backgroundColor: '#F5F7F8',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 4,
-  },
-  secondaryText: { color: '#26343B', fontWeight: '600', fontSize: 14 },
   logoutButton: {
     height: 48,
     borderRadius: 10,

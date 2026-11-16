@@ -5,7 +5,7 @@ export default function MapView() {
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.brand}>BuPaPP</Text>
+        <Text style={styles.brand}>BuPPaP</Text>
         <Text style={styles.title}>Mapa de transporte</Text>
       </View>
 

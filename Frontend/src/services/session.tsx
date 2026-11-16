@@ -1,14 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { setSessionExpiredHandler } from './api';
-import { isAdmin, isDriver, loginUser, logoutUser,
-  migrateGuestProgress, registerUser, restoreSession,
-  type MigrationResult, type User,
+import {
+  clearLocalSession, isAdmin, isDriver, loginUser, logoutUser, restoreSession,
+  type User,
 } from './authService';
 import {
-    endGuestSession, getGuestInfo, getStoredGuestToken,
-    restoreGuestSession, startGuestSession,
-    type GuestInfo,
+  endGuestSession, restoreGuestSession, startGuestSession,
+  type GuestInfo,
 } from './guestService';
 
 export type SessionStatus = | 'restoring' | 'none' | 'guest' | 'user' | 'driver' | 'admin';
@@ -18,11 +17,8 @@ interface SessionValue {
   user: User | null;
   guest: GuestInfo | null;
   notice: string | null;
-  signIn: (email: string, password: string) => Promise<MigrationResult | null>;
-  signUp: (data: { userName: string; email: string; password: string; phone?: string }) => Promise<MigrationResult | null>;
+  signIn: (email: string, password: string) => Promise<void>;
   continueAsGuest: () => Promise<void>;
-  updateGuest: (info: GuestInfo) => void;
-  refreshGuest: () => Promise<void>;
   signOut: () => Promise<void>;
   clearNotice: () => void;
 }
@@ -78,8 +74,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Cierre voluntario: revoca la sesion de cuenta en el backend.
   const signOut = useCallback(async () => {
-    await logoutUser();
+    if (status === 'user' || status === 'driver' || status === 'admin') await logoutUser();
+    await endGuestSession();
+    applyNone();
+  }, [status]);
+
+  // Cierre solo local, para sesion expirada: no llama al backend y evita el bucle de 401.
+  const expireSession = useCallback(async () => {
+    await clearLocalSession();
     await endGuestSession();
     applyNone();
   }, []);
@@ -93,36 +97,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           ? 'Tu sesión de invitado expiró. Comienza una nueva para seguir.'
           : 'Tu sesión expiró. Inicia sesión nuevamente.'
       );
-      void signOut();
+      void expireSession();
     });
     return () => setSessionExpiredHandler(null);
-  }, [status, signOut]);
+  }, [status, expireSession]);
 
-  const signIn = useCallback(
-    async (email: string, password: string) => {
-      const { user: loggedUser } = await loginUser(email, password);
-      // Si habia una sesion de invitado, su progreso se transfiere a la cuenta (el backend fusiona colecciones y logros).
-      const migration = status === 'guest' ? await migrateGuestProgress() : null;
-      await endGuestSession();
-      setNotice(null);
-      applyUser(loggedUser);
-      return migration;
-    },
-    [status]
-  );
-
-  const signUp = useCallback(
-    async (data: { userName: string; email: string; password: string; phone?: string }) => {
-      const guestToken = status === 'guest' ? (await getStoredGuestToken()) ?? undefined : undefined;
-      const registered = await registerUser({ ...data, guestToken });
-      const { user: newUser } = await loginUser(data.email, data.password);
-      await endGuestSession();
-      setNotice(null);
-      applyUser(newUser);
-      return registered.migration;
-    },
-    [status]
-  );
+  const signIn = useCallback(async (email: string, password: string) => {
+    const { user: loggedUser } = await loginUser(email, password);
+    await endGuestSession();
+    setNotice(null);
+    applyUser(loggedUser);
+  }, []);
 
   const continueAsGuest = useCallback(async () => {
     const info = await startGuestSession();
@@ -130,15 +115,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     applyGuest(info);
   }, []);
 
-  const updateGuest = useCallback((info: GuestInfo) => setGuest(info), []);
-  const refreshGuest = useCallback(async () => {
-    setGuest(await getGuestInfo());
-  }, []);
   const clearNotice = useCallback(() => setNotice(null), []);
 
   const value = useMemo(
-    () => ({ status, user, guest, notice, signIn, signUp, continueAsGuest, updateGuest, refreshGuest, signOut, clearNotice }),
-    [status, user, guest, notice, signIn, signUp, continueAsGuest, updateGuest, refreshGuest, signOut, clearNotice]
+    () => ({ status, user, guest, notice, signIn, continueAsGuest, signOut, clearNotice }),
+    [status, user, guest, notice, signIn, continueAsGuest, signOut, clearNotice]
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

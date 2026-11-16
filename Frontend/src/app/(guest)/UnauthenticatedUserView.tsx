@@ -1,19 +1,19 @@
 import { useRouter } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { useSession } from '@/services/session';
+import { useSignOut } from '@/hooks/use-sign-out';
 
 export default function UnauthenticatedUserView() {
   const router = useRouter();
-  const { guest, signOut } = useSession();
+  const confirmSignOut = useSignOut();
 
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>TerraJut</Text>
+      <Text style={styles.title}>BuPPaP</Text>
       <Text style={styles.subtitle}>Modo invitado</Text>
 
       <Text style={styles.description}>
-        Explora y reconoce rocas sin necesidad de crear una cuenta.
+        Consulta líneas, paraderos y buses sin crear una cuenta.
       </Text>
 
       <Text style={styles.info}>
@@ -29,9 +29,9 @@ export default function UnauthenticatedUserView() {
 
       <Pressable
         style={styles.secondaryButton}
-        onPress={() => signOut()}
+        onPress={confirmSignOut}
       >
-        <Text style={styles.secondaryText}>Salir de la sesión</Text>
+        <Text style={styles.secondaryText}>Salir del modo invitado</Text>
       </Pressable>
     </View>
   );

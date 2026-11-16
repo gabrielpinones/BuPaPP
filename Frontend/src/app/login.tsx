@@ -87,12 +87,12 @@ export default function LoginScreen() {
             <Text style={styles.brandName}>BuPPaP</Text>
 
             <Text style={styles.tagline}>
-              Descubre el mundo bajo tus pies.
+              Tu transporte público en Antofagasta.
             </Text>
 
             <Text style={styles.description}>
-              Identifica, aprende y construye tu colección
-              de rocas y minerales.
+              Consulta líneas, paraderos y la ubicación
+              de los buses en tiempo real.
             </Text>
           </View>
 
@@ -189,7 +189,7 @@ export default function LoginScreen() {
           </View>
 
           <Text style={styles.footer}>
-            TerraJut · Exploración geológica
+            BuPPaP · Transporte público de Antofagasta
           </Text>
 
         </View>

@@ -1,23 +1,25 @@
+import { useSignOut } from '@/hooks/use-sign-out';
 import { useSession } from '@/services/session';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 export default function UserView() {
-  const { user, signOut } = useSession();
+  const { user } = useSession();
+  const confirmSignOut = useSignOut();
 
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>TerraJut</Text>
+      <Text style={styles.title}>BuPPaP</Text>
       <Text style={styles.subtitle}>Usuario autenticado</Text>
 
       <Text style={styles.description}>
-        Bienvenido, {user?.userName ?? 'explorador'}.
+        Bienvenido, {user?.name ?? 'pasajero'}.
       </Text>
 
       <Text style={styles.info}>
-        Aquí podrás consultar tu colección, reconocimientos y logros.
+        Aquí podrás ver tus líneas favoritas, paraderos y avisos.
       </Text>
 
-      <Pressable style={styles.button} onPress={() => signOut()}>
+      <Pressable style={styles.button} onPress={confirmSignOut}>
         <Text style={styles.buttonText}>Cerrar sesión</Text>
       </Pressable>
     </View>

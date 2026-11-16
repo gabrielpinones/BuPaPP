@@ -67,7 +67,7 @@ async function request<T>(endpoint: string, method: Method, body?: unknown): Pro
 
   if (!response.ok) {
     // 401 con sesion activa = token vencido o sesion de invitado invalida. El login tambien responde 401 (credenciales incorrectas).
-    if (response.status === 401 && (authToken || guestToken) && endpoint !== '/auth/login') onSessionExpired?.();
+    if (response.status === 401 && (authToken || guestToken) && endpoint !== '/auth/login' && endpoint !== '/auth/logout') onSessionExpired?.();
     throw new ApiError( data?.error?.message || data?.message || `Error ${response.status}`,
       response.status,
       data?.error?.code || data?.code,

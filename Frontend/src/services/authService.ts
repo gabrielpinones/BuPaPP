@@ -1,7 +1,7 @@
 import { ApiError, api, setApiAuthToken } from './api';
 import { readItem, removeItem, saveItem } from './storage';
 
-const TOKEN_KEY = 'terrajut_token';
+const TOKEN_KEY = 'voybus_token';
 
 export type UserRole = 'PASSENGER' | 'DRIVER' | 'ADMIN';
 
@@ -23,19 +23,6 @@ interface LoginResponse {
   message: string;
   token: string;
   user: User;
-}
-
-export interface MigrationResult {
-  migrated: boolean;
-  message?: string;
-  collectionRows?: number;
-  achievements?: number;
-}
-
-interface RegisterResponse {
-  message: string;
-  user: User;
-  migration: MigrationResult | null;
 }
 
 export const isAdmin = (user: User | null) => user?.role === 'ADMIN';
@@ -65,16 +52,6 @@ export async function loginUser(email: string, password: string) {
   }
 }
 
-export function registerUser(data: {
-  userName: string;
-  email: string;
-  password: string;
-  phone?: string;
-  guestToken?: string;
-}) {
-  return api.post<RegisterResponse>('/user/registro', data);
-}
-
 export async function restoreSession() {
   const token = await readItem(TOKEN_KEY);
   if (!token) return null;
@@ -86,23 +63,33 @@ export async function restoreSession() {
   } catch (error) {
 
     if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
-      await logoutUser();
+      await clearLocalSession();
     }
     return null;
   }
 }
 
-export async function logoutUser() {
+// Cierre solo local: sin red, para cuando el token ya no sirve.
+export async function clearLocalSession() {
   setApiAuthToken(null);
   await removeItem(TOKEN_KEY);
 }
 
-export async function migrateGuestProgress(): Promise<MigrationResult> {
+// Revoca la sesion en el backend (ACC-03) con tope de 5 s; sale igual si falla la red.
+export async function logoutUser() {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const result = await api.post<{ message: string; collectionRows: number; achievements: number }>('/guest/migrate');
-    return { migrated: true, collectionRows: result.collectionRows, achievements: result.achievements };
-  } catch (error) {
-    return { migrated: false, message: error instanceof ApiError ? error.message : 'No se pudo transferir el progreso.' };
+    await Promise.race([
+      api.post('/auth/logout'),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('timeout')), 5000);
+      }),
+    ]);
+  } catch {
+    // Se ignora: la sesion local se borra de todos modos.
+  } finally {
+    clearTimeout(timer);
+    await clearLocalSession();
   }
 }
 

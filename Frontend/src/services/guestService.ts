@@ -1,14 +1,12 @@
-import { ApiError, api, setApiGuestToken } from './api';
+import { api, setApiGuestToken } from './api';
 import { readItem, removeItem, saveItem } from './storage';
 
-const GUEST_KEY = 'terrajut_guest_token';
+const GUEST_KEY = 'voybus_guest_token';
+const GUEST_INFO_KEY = 'voybus_guest_info';
 
-// Estado de la sesion temporal, tal como lo entrega GET /guest/session.
+// Datos de la sesion de invitado que entrega POST /guest/sessions (sin el token).
 export interface GuestInfo {
-  status: string;
-  recognitionCount: number;
-  limit: number;
-  remaining: number;
+  guestSessionId: string;
   expiresAt: string;
 }
 
@@ -16,32 +14,35 @@ type CreateGuestResponse = GuestInfo & { token: string };
 
 export const getStoredGuestToken = () => readItem(GUEST_KEY);
 
-export function getGuestInfo() {
-  return api.get<GuestInfo>('/guest/session');
-}
-
 export async function startGuestSession() {
-  const { token, ...info } = await api.post<CreateGuestResponse>('/guest/sessions');
+  const { token, guestSessionId, expiresAt } = await api.post<CreateGuestResponse>('/guest/sessions');
+  const info: GuestInfo = { guestSessionId, expiresAt };
   setApiGuestToken(token);
   await saveItem(GUEST_KEY, token);
-  return info as GuestInfo;
+  await saveItem(GUEST_INFO_KEY, JSON.stringify(info));
+  return info;
 }
 
-// Restaura la sesion de invitado guardada; devuelve null si ya no es valida.
+// Restaura la sesion de invitado guardada, sin red; devuelve null si falta algo.
 export async function restoreGuestSession() {
   const token = await getStoredGuestToken();
-  if (!token) return null;
-
-  setApiGuestToken(token);
+  const raw = await readItem(GUEST_INFO_KEY);
+  let info: GuestInfo | null = null;
   try {
-    return await getGuestInfo();
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 401) await endGuestSession();
+    info = raw ? (JSON.parse(raw) as GuestInfo) : null;
+  } catch {
+    info = null;
+  }
+  if (!token || !info?.guestSessionId || !info.expiresAt) {
+    await endGuestSession();
     return null;
   }
+  setApiGuestToken(token);
+  return info;
 }
 
 export async function endGuestSession() {
   setApiGuestToken(null);
   await removeItem(GUEST_KEY);
+  await removeItem(GUEST_INFO_KEY);
 }

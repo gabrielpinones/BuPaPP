@@ -14,30 +14,29 @@ export default function AppTabs() {
   const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
 
   return (
-    <Tabs>
-      <View style={styles.container}>
-        <TabList
-          style={[
-            styles.sidebar,
-            { backgroundColor: colors.backgroundElement },
-          ]}
-        >
-          <Text style={styles.brand}>VoyBus</Text>
+    // Tabs solo registra los TabTrigger de un TabList que sea hijo directo.
+    <Tabs style={styles.container}>
+      <TabList
+        style={[
+          styles.sidebar,
+          { backgroundColor: colors.backgroundElement },
+        ]}
+      >
+        <Text style={styles.brand}>BuPPaP</Text>
 
-          <TabTrigger name="home" href="/home" style={styles.tab}>
-            <Map color="#F5F7F8" size={21} />
-            <Text style={styles.tabText}>Mapa</Text>
-          </TabTrigger>
+        <TabTrigger name="home" href="/home" style={styles.tab}>
+          <Map color="#F5F7F8" size={21} />
+          <Text style={styles.tabText}>Mapa</Text>
+        </TabTrigger>
 
-          <TabTrigger name="explore" href="/explore" style={styles.tab}>
-            <Route color="#F5F7F8" size={21} />
-            <Text style={styles.tabText}>Recorridos</Text>
-          </TabTrigger>
-        </TabList>
+        <TabTrigger name="explore" href="/explore" style={styles.tab}>
+          <Route color="#F5F7F8" size={21} />
+          <Text style={styles.tabText}>Líneas</Text>
+        </TabTrigger>
+      </TabList>
 
-        <View style={styles.content}>
-          <TabSlot />
-        </View>
+      <View style={styles.content}>
+        <TabSlot />
       </View>
     </Tabs>
   );
@@ -50,6 +49,8 @@ const styles = StyleSheet.create({
   },
   sidebar: {
     width: 190,
+    flexDirection: 'column',
+    justifyContent: 'flex-start',
     paddingTop: 25,
     paddingHorizontal: 12,
     gap: 12,

@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "WorkClassFrontend",
-    "slug": "WorkClassFrontend",
+    "name": "BuPPaP",
+    "slug": "buppap",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "workclassfrontend",
+    "scheme": "buppap",
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon"

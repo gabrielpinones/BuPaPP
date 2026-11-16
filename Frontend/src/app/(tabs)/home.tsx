@@ -16,7 +16,7 @@ export default function HomeScreen() {
 
       <View style={styles.header}>
         <View>
-          <Text style={styles.brand}>BuPaP</Text>
+          <Text style={styles.brand}>BuPPaP</Text>
           <Text style={styles.subtitle}>Transporte en Antofagasta</Text>
         </View>
 

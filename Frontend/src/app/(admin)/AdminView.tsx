@@ -1,9 +1,9 @@
-import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { getAdminSummary } from '@/services/adminOpsServices';
 import { ApiError } from '@/services/api';
+import { useSignOut } from '@/hooks/use-sign-out';
 import { useSession } from '@/services/session';
 
 type Summary = { drivers: number; vehicles: number; activeShifts: number };
@@ -25,12 +25,11 @@ const SECTIONS: {
 ];
 
 export default function AdminView() {
-  const router = useRouter();
-  const { user, signOut } = useSession();
+  const { user } = useSession();
+  const confirmSignOut = useSignOut();
 
   const [summary, setSummary] = useState<Summary | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState(false);
 
   useEffect(() => {
     getAdminSummary()
@@ -40,16 +39,11 @@ export default function AdminView() {
       );
   }, []);
 
-  const handleLogout = async () => {
-    await signOut();
-    router.replace('/login');
-  };
-
   return (
     <View style={styles.screen}>
       <View style={styles.topBar}>
         <Pressable
-          onPress={() => setConfirming(true)}
+          onPress={confirmSignOut}
           style={styles.backButton}
           accessibilityLabel="Cerrar sesión"
         >
@@ -63,20 +57,6 @@ export default function AdminView() {
           <Text style={styles.welcome}>Bienvenido, {user?.name}</Text>
 
           {error && <Text style={styles.message}>{error}</Text>}
-
-          {confirming && (
-            <View style={styles.confirm}>
-              <Text style={styles.confirmText}>¿Cerrar sesión y volver al inicio de sesión?</Text>
-              <View style={styles.confirmRow}>
-                <Pressable style={styles.secondaryButton} onPress={() => setConfirming(false)}>
-                  <Text style={styles.secondaryText}>Cancelar</Text>
-                </Pressable>
-                <Pressable style={styles.primaryButton} onPress={handleLogout}>
-                  <Text style={styles.primaryText}>Cerrar sesión</Text>
-                </Pressable>
-              </View>
-            </View>
-          )}
 
           <Text style={styles.sectionTitle}>Gestión de la operación</Text>
 
@@ -98,7 +78,7 @@ export default function AdminView() {
             ))}
           </View>
 
-          <Pressable style={styles.logoutButton} onPress={() => setConfirming(true)}>
+          <Pressable style={styles.logoutButton} onPress={confirmSignOut}>
             <Text style={styles.logoutText}>Cerrar sesión</Text>
           </Pressable>
         </View>
@@ -138,14 +118,6 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     fontSize: 14,
   },
-  confirm: {
-    backgroundColor: '#DCE9EC',
-    padding: 16,
-    borderRadius: 14,
-    gap: 12,
-  },
-  confirmText: { color: '#26343B', fontSize: 14, fontWeight: '600' },
-  confirmRow: { flexDirection: 'row', gap: 10 },
   sectionTitle: { fontSize: 17, fontWeight: 'bold', color: '#26343B' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 14 },
   card: {

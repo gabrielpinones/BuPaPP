@@ -1,449 +1,206 @@
-import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
+  ActivityIndicator,
+  FlatList,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { useSession } from '@/services/session';
+import { ApiError } from '@/services/api';
+import { getLines, type LineSummary } from '@/services/networkService';
 
-const categories = [
-  {
-    id: 'igneas',
-    title: 'Rocas ígneas',
-    description: 'Formadas por el enfriamiento y solidificación del magma.',
-    icon: '🌋',
-  },
-  {
-    id: 'sedimentarias',
-    title: 'Rocas sedimentarias',
-    description: 'Originadas por la acumulación y compactación de sedimentos.',
-    icon: '🏔️',
-  },
-  {
-    id: 'metamorficas',
-    title: 'Rocas metamórficas',
-    description: 'Transformadas por presión y temperatura.',
-    icon: '💎',
-  },
-];
+const normalize = (value: string) =>
+  value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
-export default function ExploreScreen() {
-  const router = useRouter();
-  const { status } = useSession();
+// Texto oscuro sobre colores de línea claros (p. ej. amarillo), blanco sobre los oscuros.
+const textOn = (hex: string) => {
+  const n = parseInt(hex.replace('#', ''), 16);
+  if (Number.isNaN(n)) return '#FFFFFF';
+  const luminance = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return luminance > 0.6 ? '#26343B' : '#FFFFFF';
+};
 
-  const [search, setSearch] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('todas');
-
-  const isGuest = status === 'guest';
-
-  const filteredCategories = useMemo(() => {
-    return categories.filter((category) => {
-      const matchesSearch =
-        category.title.toLowerCase().includes(search.toLowerCase());
-
-      const matchesCategory =
-        selectedCategory === 'todas' ||
-        category.id === selectedCategory;
-
-      return matchesSearch && matchesCategory;
-    });
-  }, [search, selectedCategory]);
+function LineCard({ line }: { line: LineSummary }) {
+  const { start, end } = line.endpoints;
+  const suspended = line.status === 'SUSPENDED';
 
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={styles.container}
-      keyboardShouldPersistTaps="handled"
-    >
-      {/* Encabezado */}
-      <View style={styles.header}>
-        <View>
-          <Text style={styles.brand}>TerraJut</Text>
-          <Text style={styles.subtitle}>Exploración geológica</Text>
-        </View>
+    <View style={styles.card}>
+      <View style={[styles.codePill, { backgroundColor: line.color }]}>
+        <Text style={[styles.codeText, { color: textOn(line.color) }]}>{line.code}</Text>
+      </View>
 
-        <View style={styles.headerActions}>
-          <View style={styles.badge}>
+      <View style={styles.cardBody}>
+        <Text style={styles.lineName}>{line.name}</Text>
+        {start && end ? (
+          <Text style={styles.route}>
+            {start.name} → {end.name}
+          </Text>
+        ) : null}
+
+        <View style={styles.badges}>
+          <View style={[styles.badge, line.inServiceNow ? styles.badgeOn : styles.badgeOff]}>
             <Text style={styles.badgeText}>
-              {isGuest ? 'Invitado' : 'Usuario'}
+              {line.inServiceNow ? 'En horario' : 'Fuera de horario'}
             </Text>
           </View>
-
-          <Pressable
-            style={styles.profileButton}
-            onPress={() => router.push('/profile')}
-          >
-            <Text style={styles.profileIcon}>👤</Text>
-          </Pressable>
+          {suspended ? (
+            <View style={[styles.badge, styles.badgeSuspended]}>
+              <Text style={[styles.badgeText, styles.badgeSuspendedText]}>Suspendida</Text>
+            </View>
+          ) : null}
         </View>
+
+        {suspended && line.statusReason ? (
+          <Text style={styles.reason}>{line.statusReason}</Text>
+        ) : null}
       </View>
+    </View>
+  );
+}
 
-      {/* Presentación */}
-      <View style={styles.intro}>
-        <Text style={styles.heading}>Catálogo de rocas</Text>
-
-        <Text style={styles.description}>
-          Explora el mundo geológico y descubre las
-          características de diferentes rocas y minerales.
-        </Text>
-      </View>
-
-      {/* Buscador */}
-      <View style={styles.searchContainer}>
-        <Text style={styles.searchIcon}>⌕</Text>
-
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Buscar una roca o categoría..."
-          placeholderTextColor="#929A91"
-          value={search}
-          onChangeText={setSearch}
-        />
-      </View>
-
-      {/* Filtros */}
-      <Text style={styles.sectionTitle}>Categorías</Text>
-
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.filters}
-      >
-        <Pressable
-          style={[
-            styles.filter,
-            selectedCategory === 'todas' && styles.activeFilter,
-          ]}
-          onPress={() => setSelectedCategory('todas')}
-        >
-          <Text
-            style={[
-              styles.filterText,
-              selectedCategory === 'todas' && styles.activeFilterText,
-            ]}
-          >
-            Todas
-          </Text>
+function Message({ text, action, onAction }: { text: string; action?: string; onAction?: () => void }) {
+  return (
+    <View style={styles.center}>
+      <Text style={styles.messageText}>{text}</Text>
+      {action ? (
+        <Pressable style={styles.retryButton} onPress={onAction} accessibilityRole="button">
+          <Text style={styles.retryText}>{action}</Text>
         </Pressable>
+      ) : null}
+    </View>
+  );
+}
 
-        {categories.map((category) => (
-          <Pressable
-            key={category.id}
-            style={[
-              styles.filter,
-              selectedCategory === category.id && styles.activeFilter,
-            ]}
-            onPress={() => setSelectedCategory(category.id)}
-          >
-            <Text
-              style={[
-                styles.filterText,
-                selectedCategory === category.id && styles.activeFilterText,
-              ]}
-            >
-              {category.title.replace('Rocas ', '')}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
+export default function LinesScreen() {
+  const [lines, setLines] = useState<LineSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
 
-      {/* Categorías disponibles */}
-      <View style={styles.listHeader}>
-        <Text style={styles.sectionTitle}>
-          Explora por tipo
-        </Text>
+  const [attempt, setAttempt] = useState(0);
 
-        <Text style={styles.resultCount}>
-          {filteredCategories.length} categorías
-        </Text>
-      </View>
+  useEffect(() => {
+    let active = true;
+    getLines()
+      .then((data) => {
+        if (!active) return;
+        setLines(data);
+        setError(null);
+      })
+      .catch((e) => {
+        if (active) setError(e instanceof ApiError ? e.message : 'No se pudieron cargar las líneas.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [attempt]);
 
-      {filteredCategories.length > 0 ? (
-        filteredCategories.map((category) => (
-          <Pressable
-            key={category.id}
-            style={styles.categoryCard}
-            onPress={() => {
-              // Aquí conectaremos los resultados reales del catálogo.
-            }}
-          >
-            <View style={styles.categoryIcon}>
-              <Text style={styles.categoryEmoji}>
-                {category.icon}
-              </Text>
-            </View>
+  const retry = () => {
+    setLoading(true);
+    setAttempt((n) => n + 1);
+  };
 
-            <View style={styles.categoryInfo}>
-              <Text style={styles.categoryTitle}>
-                {category.title}
-              </Text>
+  const filtered = useMemo(() => {
+    const term = normalize(query);
+    if (!term) return lines;
+    return lines.filter(
+      (line) => normalize(line.code).includes(term) || normalize(line.name).includes(term),
+    );
+  }, [lines, query]);
 
-              <Text style={styles.categoryDescription}>
-                {category.description}
-              </Text>
-            </View>
+  return (
+    <SafeAreaView style={styles.screen}>
+      <Text style={styles.title}>Líneas</Text>
+      <TextInput
+        style={styles.search}
+        value={query}
+        onChangeText={setQuery}
+        placeholder="Buscar por código o nombre"
+        placeholderTextColor="#718087"
+        autoCorrect={false}
+        accessibilityLabel="Buscar línea"
+      />
 
-            <Text style={styles.arrow}>›</Text>
-          </Pressable>
-        ))
-      ) : (
-        <View style={styles.emptyState}>
-          <Text style={styles.emptyIcon}>🔎</Text>
-
-          <Text style={styles.emptyTitle}>
-            No encontramos categorías
-          </Text>
-
-          <Text style={styles.emptyDescription}>
-            Prueba con otro término de búsqueda.
-          </Text>
+      {loading ? (
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color="#26343B" />
         </View>
+      ) : error ? (
+        <Message text={error} action="Reintentar" onAction={retry} />
+      ) : (
+        <FlatList
+          data={filtered}
+          keyExtractor={(line) => String(line.id)}
+          renderItem={({ item }) => <LineCard line={item} />}
+          contentContainerStyle={styles.list}
+          ListEmptyComponent={
+            <Message text={query ? 'Ninguna línea coincide con la búsqueda.' : 'No hay líneas disponibles.'} />
+          }
+        />
       )}
-
-      {/* Reconocimiento */}
-      <View style={styles.recognitionCard}>
-        <Text style={styles.recognitionIcon}>◇</Text>
-
-        <Text style={styles.recognitionTitle}>
-          ¿No sabes qué roca encontraste?
-        </Text>
-
-        <Text style={styles.recognitionDescription}>
-          Utiliza la herramienta de reconocimiento para
-          identificar tus descubrimientos.
-        </Text>
-      </View>
-
-      <Text style={styles.footer}>
-        TerraJut · Aprende explorando
-      </Text>
-    </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: '#F2F5F0',
-  },
-  container: {
-    padding: 22,
-    paddingTop: 50,
-    paddingBottom: 100,
-    width: '100%',
-    maxWidth: 850,
-    alignSelf: 'center',
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 32,
-  },
-  brand: {
-    fontSize: 23,
-    fontWeight: 'bold',
-    color: '#263D39',
-  },
-  subtitle: {
-    fontSize: 12,
-    color: '#788078',
-    marginTop: 3,
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-  },
-  badge: {
-    backgroundColor: '#DCE9D9',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 20,
-  },
-  badgeText: {
-    color: '#496F5B',
-    fontWeight: '600',
-    fontSize: 12,
-  },
-  profileButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#DCE9D9',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  profileIcon: {
-    fontSize: 22,
-  },
-  intro: {
-    marginBottom: 23,
-  },
-  heading: {
-    fontSize: 27,
-    fontWeight: 'bold',
-    color: '#263D39',
-  },
-  description: {
-    fontSize: 14,
-    color: '#68746B',
-    lineHeight: 22,
-    marginTop: 9,
-  },
-  searchContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  screen: { flex: 1, backgroundColor: '#F5F7F8', paddingHorizontal: 16 },
+  title: { color: '#26343B', fontSize: 21, fontWeight: 'bold', marginTop: 16 },
+  search: {
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E1E8DF',
-    borderRadius: 13,
-    paddingHorizontal: 15,
-    marginBottom: 28,
-  },
-  searchIcon: {
-    fontSize: 25,
-    color: '#496F5B',
-    marginRight: 10,
-  },
-  searchInput: {
-    flex: 1,
-    height: 50,
-    fontSize: 14,
-    color: '#263D39',
-  },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#263D39',
-    marginBottom: 15,
-  },
-  filters: {
-    gap: 9,
-    paddingBottom: 25,
-  },
-  filter: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E1E8DF',
-    borderRadius: 22,
-    paddingHorizontal: 16,
+    borderColor: '#C6D8DE',
+    borderRadius: 12,
+    paddingHorizontal: 14,
     paddingVertical: 10,
+    marginVertical: 12,
+    color: '#26343B',
+    fontSize: 14,
   },
-  activeFilter: {
-    backgroundColor: '#496F5B',
-    borderColor: '#496F5B',
+  list: { gap: 10, paddingBottom: 20 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12 },
+  messageText: { color: '#52636A', fontSize: 14, textAlign: 'center' },
+  retryButton: {
+    backgroundColor: '#26343B',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 12,
   },
-  filterText: {
-    fontSize: 12,
-    color: '#68746B',
-    fontWeight: '600',
-  },
-  activeFilterText: {
-    color: '#FFFFFF',
-  },
-  listHeader: {
+  retryText: { color: '#F5F7F8', fontWeight: '600' },
+  card: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  resultCount: {
-    fontSize: 12,
-    color: '#788078',
-  },
-  categoryCard: {
+    gap: 12,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E1E8DF',
-    borderRadius: 15,
-    padding: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 12,
+    borderColor: '#DCE9EC',
+    borderRadius: 16,
+    padding: 14,
   },
-  categoryIcon: {
-    width: 55,
-    height: 55,
-    borderRadius: 14,
-    backgroundColor: '#EAF1E8',
+  codePill: {
+    minWidth: 52,
+    height: 36,
+    paddingHorizontal: 10,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  categoryEmoji: {
-    fontSize: 29,
-  },
-  categoryInfo: {
-    flex: 1,
-    marginLeft: 13,
-  },
-  categoryTitle: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: '#263D39',
-  },
-  categoryDescription: {
-    fontSize: 12,
-    color: '#788078',
-    lineHeight: 18,
-    marginTop: 5,
-  },
-  arrow: {
-    fontSize: 25,
-    color: '#496F5B',
-    marginLeft: 8,
-  },
-  emptyState: {
-    backgroundColor: '#FFFFFF',
-    padding: 25,
-    borderRadius: 15,
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-  emptyIcon: {
-    fontSize: 32,
-  },
-  emptyTitle: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: '#263D39',
-    marginTop: 12,
-  },
-  emptyDescription: {
-    color: '#788078',
-    fontSize: 12,
-    marginTop: 7,
-  },
-  recognitionCard: {
-    backgroundColor: '#263D39',
-    padding: 22,
-    borderRadius: 18,
-    marginTop: 20,
-  },
-  recognitionIcon: {
-    color: '#DCE9D9',
-    fontSize: 35,
-    marginBottom: 10,
-  },
-  recognitionTitle: {
-    fontSize: 17,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
-  },
-  recognitionDescription: {
-    color: '#DCE9D9',
-    fontSize: 13,
-    lineHeight: 20,
-    marginTop: 8,
-  },
-  footer: {
-    textAlign: 'center',
-    color: '#929A91',
-    fontSize: 11,
-    marginTop: 30,
-  },
+  codeText: { fontWeight: 'bold', fontSize: 14 },
+  cardBody: { flex: 1, gap: 4 },
+  lineName: { color: '#26343B', fontSize: 15, fontWeight: '600' },
+  route: { color: '#52636A', fontSize: 12 },
+  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
+  badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
+  badgeOn: { backgroundColor: '#D5EBDD' },
+  badgeOff: { backgroundColor: '#DCE9EC' },
+  badgeSuspended: { backgroundColor: '#F8D7D5' },
+  badgeText: { color: '#26343B', fontSize: 11, fontWeight: '600' },
+  badgeSuspendedText: { color: '#8A1F1A' },
+  reason: { color: '#8A1F1A', fontSize: 12, marginTop: 2 },
 });

@@ -37,7 +37,7 @@ export default function AppTabs() {
       <Tabs.Screen
         name="explore"
         options={{
-          title: 'Recorridos',
+          title: 'Líneas',
           tabBarIcon: ({ color }) => (
             <Image
               source={require('@/assets/images/tabIcons/route.png')}

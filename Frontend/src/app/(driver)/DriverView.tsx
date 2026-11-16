@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { ApiError } from '@/services/api';
 import MapPanelLayout from '@/components/MapPanelLayout';
+import { useSignOut } from '@/hooks/use-sign-out';
 import { useSession } from '@/services/session';
 
 import { finishShift, finishTrip, getCurrentShift,
@@ -36,7 +37,8 @@ const errorText = (e: unknown) =>
 
 export default function DriverView() {
   const router = useRouter();
-  const { user, signOut } = useSession();
+  const { user } = useSession();
+  const confirmSignOut = useSignOut();
 
   const [shift, setShift] = useState<Shift | null>(null);
   const [loading, setLoading] = useState(true);
@@ -77,11 +79,6 @@ export default function DriverView() {
     } finally {
       setBusy(false);
     }
-  };
-
-  const handleBack = async () => {
-    await signOut();
-    router.replace('/');
   };
 
   const trips = shift?.trips ?? [];
@@ -333,7 +330,7 @@ export default function DriverView() {
               )}
             </>
           )}
-          <Pressable style={styles.secondaryButton} onPress={handleBack}>
+          <Pressable style={styles.secondaryButton} onPress={confirmSignOut}>
             <Text style={styles.secondaryText}>Cerrar sesión</Text>
           </Pressable>
         </View>
