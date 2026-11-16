@@ -1,0 +1,27 @@
+# Solo desarrollo: Mailpit para ver los correos que envía el backend (fases 2+).
+# Uso: docker compose up -d  →  interfaz web en http://localhost:8025, SMTP en localhost:1025
+#
+# PostgreSQL es opcional y va en su propio perfil, así que `docker compose up -d`
+# no lo levanta. Para probar la ruta de producción:
+#   docker compose --profile postgres up -d postgres
+#   DB_DIALECT=postgres  DATABASE_URL=postgres://voybus@localhost:5432/voybus
+# Sin contraseña a propósito: el puerto solo escucha en 127.0.0.1 y no hay
+# ninguna credencial en el repositorio. Ver README, «Base de datos».
+services:
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: voybus-mailpit
+    ports:
+      - '1025:1025' # SMTP
+      - '8025:8025' # interfaz web
+
+  postgres:
+    profiles: ['postgres']
+    image: postgres:17
+    container_name: voybus-postgres
+    environment:
+      POSTGRES_USER: voybus
+      POSTGRES_DB: voybus
+      POSTGRES_HOST_AUTH_METHOD: trust # solo desarrollo
+    ports:
+      - '127.0.0.1:5432:5432'
