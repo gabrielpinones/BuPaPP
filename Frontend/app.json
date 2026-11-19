@@ -33,7 +33,22 @@
           "imageWidth": 76
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "VoyBus usa tu ubicación para mostrar los paraderos cercanos y, si conduces, para informar la posición del bus durante el viaje."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "VoyBus accede a tus fotos para tu foto de perfil y para adjuntar imágenes a los reportes de incidentes.",
+          "cameraPermission": "VoyBus usa la cámara para tomar tu foto de perfil y fotos de incidentes.",
+          "microphonePermission": false
+        }
+      ],
+      "expo-notifications"
     ],
     "experiments": {
       "typedRoutes": true,
