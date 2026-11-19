@@ -1,5 +1,6 @@
 import { Tabs } from 'expo-router';
-import { Image, useColorScheme } from 'react-native';
+import { Map, Route } from 'lucide-react-native';
+import { useColorScheme } from 'react-native';
 
 import { Colors } from '@/constants/theme';
 
@@ -25,12 +26,7 @@ export default function AppTabs() {
         name="home"
         options={{
           title: 'Mapa',
-          tabBarIcon: ({ color }) => (
-            <Image
-              source={require('@/assets/images/tabIcons/map.png')}
-              style={{ width: 24, height: 24, tintColor: color }}
-            />
-          ),
+          tabBarIcon: ({ color }) => <Map color={color} size={24} />,
         }}
       />
 
@@ -38,12 +34,7 @@ export default function AppTabs() {
         name="explore"
         options={{
           title: 'Líneas',
-          tabBarIcon: ({ color }) => (
-            <Image
-              source={require('@/assets/images/tabIcons/route.png')}
-              style={{ width: 24, height: 24, tintColor: color }}
-            />
-          ),
+          tabBarIcon: ({ color }) => <Route color={color} size={24} />,
         }}
       />
     </Tabs>
