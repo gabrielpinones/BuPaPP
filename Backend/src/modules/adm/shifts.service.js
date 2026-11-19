@@ -4,6 +4,7 @@ import { sequelize } from '../../db/connection.js';
 import { AppError, ConflictError, NotFoundError } from '../../shared/errors.js';
 import { parsePagination, toPagedList } from '../../shared/pagination.js';
 import { closeTripContext } from '../via/service.js';
+import { announceTripEnded } from '../gps/service.js';
 import { notifyUsers } from '../ntf/service.js';
 import { formatBusinessDateTime, notifyTripEnded } from '../ntf/events.js';
 import { serializeShift, serializeTripBrief } from '../veh/service.js';
@@ -501,6 +502,7 @@ export async function cancelTrip(tripId, _adminUser) {
     }
   });
   publishRequestEvents(events);
+  if (wasInProgress) await announceTripEnded(trip.id);
   // C55: los pasajeros con solicitud reciben el aviso de cancelación.
   await notifyTripEnded(events, { kind: 'TRIP_CANCELLED' });
   await notifyDriverChange(trip.Shift, `viaje ${trip.sequence} cancelado por el administrador`);

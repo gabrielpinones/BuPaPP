@@ -1160,7 +1160,7 @@ export const openapiDocument = {
         tags: ['GPS'],
         summary: 'Vehículos en servicio de una línea ahora (RED-03*)',
         description:
-          'Estado actual al reconectar (doc 2.2): los mapas no hacen polling (C05). Entre 30 s y 10 min sin datos el vehículo se muestra «en gris» (stale) con la hora de su última señal; a los 10 min se oculta al público (C43, HIDE_VEHICLE_AFTER_SECONDS). Acepta sesión de invitado.',
+          'Estado actual al reconectar (doc 2.2): los mapas no hacen polling (C05); las actualizaciones llegan por Socket.IO en las salas line:{lineId}, trip:{tripId} y admin mediante vehicle:position y trip:ended ({ tripId, lineId, status, endReason, endedAt }), este último cuando un viaje en curso termina, se cierra automáticamente o se cancela. Entre 30 s y 10 min sin datos el vehículo se muestra «en gris» (stale) con la hora de su última señal; a los 10 min se oculta al público (C43, HIDE_VEHICLE_AFTER_SECONDS). Acepta sesión de invitado.',
         operationId: 'getLineLive',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
@@ -1538,11 +1538,7 @@ export const openapiDocument = {
         tags: ['VEH'],
         summary: 'Cambiar el estado del vehículo durante el turno (C58, C59, C60)',
         description:
-          'El conductor solo puede marcar «operativo con observaciones» o «fuera de servicio», ' +
-          'con descripción de al menos 10 caracteres (C58); volver a operativo es del admin (C59). ' +
-          'Fuera de servicio con un viaje en curso lo finaliza con VEHICLE_OUT_OF_SERVICE, cierra ' +
-          'vínculos y solicitudes (TRIP_FINISHED) y avisa al admin; los viajes pendientes quedan ' +
-          'bloqueados hasta que el admin reasigne o cancele (C60).',
+          'El conductor solo puede marcar «operativo con observaciones» o «fuera de servicio», con descripción de al menos 10 caracteres (C58); volver a operativo es del admin (C59). Fuera de servicio con un viaje en curso lo finaliza con VEHICLE_OUT_OF_SERVICE, cierra vínculos y solicitudes (TRIP_FINISHED), publica trip:ended ({ tripId, lineId, status, endReason, endedAt }) por Socket.IO en las salas line:{lineId}, trip:{tripId} y admin, y avisa al admin; los viajes pendientes quedan bloqueados hasta que el admin reasigne o cancele (C60).',
         operationId: 'setVehicleStatus',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
@@ -1641,9 +1637,7 @@ export const openapiDocument = {
         tags: ['VEH'],
         summary: 'Finalizar el viaje (VEH-01, C55)',
         description:
-          'Si el último paradero está superado queda TERMINAL_REACHED; si no, se exige motivo ' +
-          'y queda EARLY_FINISH. Cierra las vinculaciones y solicitudes abiertas con TRIP_FINISHED; ' +
-          'el aviso a pasajeros con solicitud llega en la Fase 8.',
+          'Si el último paradero está superado queda TERMINAL_REACHED; si no, se exige motivo y queda EARLY_FINISH. Cierra las vinculaciones y solicitudes abiertas con TRIP_FINISHED y publica trip:ended ({ tripId, lineId, status, endReason, endedAt }) por Socket.IO en las salas line:{lineId}, trip:{tripId} y admin.',
         operationId: 'finishTrip',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
@@ -2292,6 +2286,8 @@ export const openapiDocument = {
       post: {
         tags: ['ADM'],
         summary: 'Cancelar viaje por el administrador (C55)',
+        description:
+          'Si el viaje estaba en curso cierra sus vinculaciones y solicitudes con TRIP_CANCELLED, publica request:status en trip:{tripId} y publica trip:ended ({ tripId, lineId, status, endReason, endedAt }) por Socket.IO en las salas line:{lineId}, trip:{tripId} y admin. Si estaba programado no publica trip:ended.',
         operationId: 'cancelTripByAdmin',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],

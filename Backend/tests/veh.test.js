@@ -541,6 +541,16 @@ describe('estado del vehículo (C58, C59, C60)', () => {
       where: { shiftId: pedroShift.id, status: 'SCHEDULED' },
     });
 
+    const pedroLineId = (await Route.findByPk(pedroTrip.routeId)).lineId;
+    const guest = await newGuest();
+    const socket = connectSocket(guest);
+    await new Promise((resolve) => socket.on('connect', resolve));
+    const ack = await new Promise((resolve) =>
+      socket.emit('line:subscribe', { lineId: pedroLineId }, resolve),
+    );
+    expect(ack).toEqual({ ok: true });
+    const ended = waitForEvent(socket, 'trip:ended', (payload) => payload.tripId === pedroTrip.id);
+
     const response = await post(
       `/api/v1/driver/shifts/${pedroShift.id}/vehicle-status`,
       tokens.pedro,
@@ -549,6 +559,16 @@ describe('estado del vehículo (C58, C59, C60)', () => {
     expect(response.status).toBe(200);
     expect(response.body.finishedTripId).toBe(pedroTrip.id);
     expect(response.body.closedRequests).toBe(0);
+
+    const endedPayload = await ended;
+    expect(endedPayload).toMatchObject({
+      tripId: pedroTrip.id,
+      lineId: pedroLineId,
+      status: 'FINISHED',
+      endReason: 'VEHICLE_OUT_OF_SERVICE',
+    });
+    expect(endedPayload.endedAt).toBeTruthy();
+    socket.close();
 
     const finished = await Trip.findByPk(pedroTrip.id);
     expect(finished).toMatchObject({ status: 'FINISHED', endReason: 'VEHICLE_OUT_OF_SERVICE' });

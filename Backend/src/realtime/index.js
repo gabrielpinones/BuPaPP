@@ -215,6 +215,16 @@ export function publishVehiclePosition(position) {
     .emit('vehicle:position', position);
 }
 
+// Fin o cancelación de un viaje en curso: llega a las mismas salas que
+// vehicle:position para que los mapas quiten el vehículo de inmediato.
+export function publishTripEnded({ tripId, lineId, status, endReason, endedAt }) {
+  if (!io) return;
+  io.to(`line:${lineId}`)
+    .to(`trip:${tripId}`)
+    .to('admin')
+    .emit('trip:ended', { tripId, lineId, status, endReason, endedAt });
+}
+
 // Aviso nuevo al dueño de la notificación (usuario o invitado), sin pasar por
 // las salas del viaje: el contenido es personal.
 export function publishToUser(userId, event, payload) {

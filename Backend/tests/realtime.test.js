@@ -13,9 +13,11 @@ import {
   publishToTripRoom,
 } from '../src/realtime/index.js';
 import { clearRateLimits } from '../src/shared/rateLimit.js';
-import { GuestSession, Line, Session, Shift, Trip, User } from '../src/db/models/index.js';
+import { GuestSession, Line, Route, Session, Shift, Trip, User } from '../src/db/models/index.js';
 import { SOCKET_LIMITS } from '../src/config/constants.js';
 import { env } from '../src/config/env.js';
+import { autoCloseTrips } from '../src/jobs/index.js';
+import { flushDeliveries } from '../src/modules/ntf/service.js';
 
 // Suite de la capa Socket.IO (auditoría): payloads mal formados, tope de salas,
 // presupuesto de eventos, sala del viaje tras desvincularse, vencimiento de los
@@ -121,6 +123,7 @@ afterEach(() => {
 });
 
 afterAll(async () => {
+  await flushDeliveries();
   await new Promise((resolve) => httpServer.close(resolve));
   await sequelize.close();
 });
@@ -320,5 +323,127 @@ describe('handshake que coincide con una revocación', () => {
     const gone = new Promise((resolve) => socket.on('disconnect', () => resolve('cerrado')));
     const outcome = await Promise.race([gone, sleep(3000).then(() => 'abierto')]);
     expect(outcome).toBe('cerrado');
+  });
+});
+
+describe('evento trip:ended', () => {
+  let adminToken;
+  let lineId;
+  let nextSequence = 50;
+
+  function waitForPayload(socket, event, predicate, ms = 1500) {
+    return new Promise((resolve) => {
+      const onEvent = (payload) => {
+        if (!predicate || predicate(payload)) {
+          clearTimeout(timer);
+          socket.off(event, onEvent);
+          resolve(payload);
+        }
+      };
+      const timer = setTimeout(() => {
+        socket.off(event, onEvent);
+        resolve(null);
+      }, ms);
+      socket.on(event, onEvent);
+    });
+  }
+
+  async function subscribeToLine() {
+    const socket = await connect(await newGuest());
+    expect(await emitWithAck(socket, 'line:subscribe', { lineId })).toEqual({ ok: true });
+    return socket;
+  }
+
+  function createTrip(overrides = {}) {
+    nextSequence += 1;
+    return Trip.create({
+      shiftId: driverTrip.shiftId,
+      routeId: driverTrip.routeId,
+      sequence: nextSequence,
+      scheduledStart: new Date(Date.now() - 30 * 60000),
+      actualStart: new Date(Date.now() - 30 * 60000),
+      status: 'IN_PROGRESS',
+      ...overrides,
+    });
+  }
+
+  beforeAll(async () => {
+    adminToken = await login(env.ADMIN_SEED_EMAIL);
+    lineId = (await Route.findByPk(driverTrip.routeId)).lineId;
+  });
+
+  it('llega en la sala de la línea cuando el conductor termina el viaje', async () => {
+    const trip = await createTrip();
+    const socket = await subscribeToLine();
+    const ended = waitForPayload(socket, 'trip:ended', (payload) => payload.tripId === trip.id);
+
+    await agent()
+      .post(`/api/v1/driver/trips/${trip.id}/finish`)
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({ reasonNote: 'Término anticipado de prueba' })
+      .expect(200);
+
+    const payload = await ended;
+    expect(payload).toMatchObject({
+      tripId: trip.id,
+      lineId,
+      status: 'FINISHED',
+      endReason: 'EARLY_FINISH',
+    });
+    expect(payload.endedAt).toBeTruthy();
+  });
+
+  it('llega en la sala de la línea cuando el admin cancela un viaje en curso', async () => {
+    const trip = await createTrip();
+    const socket = await subscribeToLine();
+    const ended = waitForPayload(socket, 'trip:ended', (payload) => payload.tripId === trip.id);
+
+    await agent()
+      .post(`/api/v1/admin/trips/${trip.id}/cancel`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+
+    const payload = await ended;
+    expect(payload).toMatchObject({
+      tripId: trip.id,
+      lineId,
+      status: 'CANCELLED',
+      endReason: 'ADMIN',
+    });
+    expect(payload.endedAt).toBeTruthy();
+  });
+
+  it('llega en la sala de la línea cuando autoCloseTrips cierra un viaje vencido', async () => {
+    const trip = await createTrip({ arrivedTerminalAt: new Date(Date.now() - 20 * 60000) });
+    const socket = await subscribeToLine();
+    const ended = waitForPayload(socket, 'trip:ended', (payload) => payload.tripId === trip.id);
+
+    expect(await autoCloseTrips()).toBe(1);
+
+    const payload = await ended;
+    expect(payload).toMatchObject({
+      tripId: trip.id,
+      lineId,
+      status: 'FINISHED',
+      endReason: 'AUTO_CLOSED',
+    });
+    expect(payload.endedAt).toBeTruthy();
+  });
+
+  it('no llega al cancelar un viaje programado (SCHEDULED)', async () => {
+    const trip = await createTrip({
+      status: 'SCHEDULED',
+      actualStart: null,
+      scheduledStart: new Date(Date.now() + 60 * 60000),
+    });
+    const socket = await subscribeToLine();
+    const ended = waitForPayload(socket, 'trip:ended', (entry) => entry.tripId === trip.id, 300);
+
+    await agent()
+      .post(`/api/v1/admin/trips/${trip.id}/cancel`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+
+    expect(await ended).toBeNull();
   });
 });
