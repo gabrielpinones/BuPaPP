@@ -373,6 +373,56 @@ export const openapiDocument = {
         },
       },
     },
+    '/auth/password/change': {
+      post: {
+        tags: ['ACC'],
+        summary: 'Cambiar contraseña con sesión activa (ACC-04, C18)',
+        description:
+          'Exige la contraseña actual; los errores cuentan en el mismo bloqueo del ingreso ' +
+          '(5 intentos, 15 min, C18). Al cambiarla se revocan todas las sesiones activas (C16).',
+        operationId: 'changePassword',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['currentPassword', 'password', 'confirmPassword'],
+                properties: {
+                  currentPassword: { type: 'string', minLength: 1 },
+                  password: {
+                    type: 'string',
+                    minLength: 8,
+                    maxLength: 15,
+                    description:
+                      'C09: 8–15 con mayúscula, minúscula, número y símbolo; distinta de la actual',
+                  },
+                  confirmPassword: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: {
+            description: 'Contraseña actualizada y sesiones revocadas',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['changed'],
+                  properties: { changed: { type: 'boolean', example: true } },
+                },
+              },
+            },
+          },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          429: { description: 'Cuenta bloqueada temporalmente (ACCOUNT_LOCKED)' },
+        },
+      },
+    },
     '/auth/recovery/phone': {
       post: {
         tags: ['ACC'],
@@ -2675,6 +2725,17 @@ export const openapiDocument = {
         operationId: 'resolveIncident',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        requestBody: {
+          required: false,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: { adminNote: { type: 'string', maxLength: 1000 } },
+              },
+            },
+          },
+        },
         responses: {
           200: { description: 'Incidencia marcada como RESOLVED' },
           401: { $ref: '#/components/responses/Unauthorized' },
