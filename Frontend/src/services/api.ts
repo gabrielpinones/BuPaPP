@@ -1,9 +1,27 @@
-// La direccion del backend se lee del .env (EXPO_PUBLIC_API_URL): nunca va escrita en el codigo.
-const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/+$/, '');
+// La dirección del backend se lee del .env (EXPO_PUBLIC_API_URL): nunca va escrita en el código.
+export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/+$/, '');
+export const API_ORIGIN = API_URL.replace(/\/api\/v1$/, '');
 
-type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
-// Error del backend con su estado HTTP y, si existe, su codigo (por ejemplo GUEST_LIMIT_REACHED).
+export interface RequestOptions {
+  headers?: Record<string, string>;
+}
+
+// Formato oficial de listas paginadas del backend (shared/pagination.js).
+export type Paged<T> = {
+  items: T[];
+  page: number;
+  pageSize: number;
+  total: number;
+};
+
+export interface AuthImageSource {
+  uri: string;
+  headers: Record<string, string>;
+}
+
+// Error del backend con su estado HTTP y, si existe, su código (por ejemplo GUEST_LIMIT_REACHED).
 export class ApiError extends Error {
   status: number;
   code?: string;
@@ -27,34 +45,84 @@ export function setApiGuestToken(token: string | null) {
   guestToken = token;
 }
 
+export function getBearerToken(): string | null {
+  return authToken ?? guestToken;
+}
+
 let onSessionExpired: (() => void) | null = null;
 
-// La sesion (session.tsx) registra aqui que debe pasar cuando el backend responde 401 con una sesion activa.
+// La sesión (session.tsx) registra aquí qué debe pasar cuando el backend responde 401 con una sesión activa.
 export function setSessionExpiredHandler(handler: (() => void) | null) {
   onSessionExpired = handler;
 }
 
-async function request<T>(endpoint: string, method: Method, body?: unknown): Promise<T> {
+// Arma la cadena de consulta '?a=1&b=2' omitiendo undefined, null y cadena vacía.
+export function qs<T extends { [K in keyof T]: string | number | boolean | null | undefined }>(
+  params: T,
+): string {
+  const entries = Object.entries(params).filter(
+    ([, value]) => value !== undefined && value !== null && value !== '',
+  );
+  if (entries.length === 0) return '';
+  const query = entries
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`)
+    .join('&');
+  return `?${query}`;
+}
+
+// Fuente de imagen autenticada para recursos privados servidos desde /uploads.
+export function authImageSource(path: string | null | undefined): AuthImageSource | null {
+  if (!path) return null;
+  const uri = /^https?:\/\//i.test(path)
+    ? path
+    : `${API_ORIGIN}${path.startsWith('/') ? path : `/${path}`}`;
+  const bearer = getBearerToken();
+  const headers: Record<string, string> = bearer ? { Authorization: `Bearer ${bearer}` } : {};
+  return { uri, headers };
+}
+
+async function request<T>(
+  endpoint: string,
+  method: Method,
+  body?: unknown,
+  options?: RequestOptions,
+): Promise<T> {
   if (!API_URL) {
     throw new ApiError('Falta configurar EXPO_PUBLIC_API_URL en el archivo .env', 0);
   }
+  if (!API_URL.endsWith('/api/v1')) {
+    throw new ApiError('EXPO_PUBLIC_API_URL debe terminar en /api/v1', 0);
+  }
 
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  const bearer = authToken ?? guestToken;
-  if (bearer) headers.Authorization = `Bearer ${bearer}`
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
+  const headers: Record<string, string> = {};
+  if (!isFormData) {
+    headers['Content-Type'] = 'application/json';
+  }
+  const bearer = getBearerToken();
+  if (bearer) headers.Authorization = `Bearer ${bearer}`;
+  if (options?.headers) {
+    Object.assign(headers, options.headers);
+  }
+
+  const requestBody: BodyInit | undefined =
+    body === undefined ? undefined : isFormData ? body : JSON.stringify(body);
 
   let response: Response;
   try {
     response = await fetch(`${API_URL}${endpoint}`, {
       method,
       headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: requestBody,
     });
   } catch {
-    throw new ApiError('No se pudo conectar con el servidor. Revisa tu conexion y la direccion del backend.', 0);
+    throw new ApiError(
+      'No se pudo conectar con el servidor. Revisa tu conexión y la dirección del backend.',
+      0,
+    );
   }
 
-  // DELETE responde 204 sin cuerpo, asi que no siempre hay JSON que leer.
+  // DELETE responde 204 sin cuerpo, así que no siempre hay JSON que leer.
   const text = await response.text();
   let data: any = null;
   if (text) {
@@ -66,9 +134,18 @@ async function request<T>(endpoint: string, method: Method, body?: unknown): Pro
   }
 
   if (!response.ok) {
-    // 401 con sesion activa = token vencido o sesion de invitado invalida. El login tambien responde 401 (credenciales incorrectas).
-    if (response.status === 401 && (authToken || guestToken) && endpoint !== '/auth/login' && endpoint !== '/auth/logout') onSessionExpired?.();
-    throw new ApiError( data?.error?.message || data?.message || `Error ${response.status}`,
+    // 401 con sesión activa = token vencido o sesión de invitado inválida. El login y 2FA también responden 401 por credenciales incorrectas.
+    if (
+      response.status === 401 &&
+      (authToken || guestToken) &&
+      endpoint !== '/auth/login' &&
+      endpoint !== '/auth/2fa' &&
+      endpoint !== '/auth/logout'
+    ) {
+      onSessionExpired?.();
+    }
+    throw new ApiError(
+      data?.error?.message || data?.message || `Error ${response.status}`,
       response.status,
       data?.error?.code || data?.code,
     );
@@ -78,8 +155,20 @@ async function request<T>(endpoint: string, method: Method, body?: unknown): Pro
 }
 
 export const api = {
-  get: <T>(endpoint: string) => request<T>(endpoint, 'GET'),
-  post: <T>(endpoint: string, body?: unknown) => request<T>(endpoint, 'POST', body),
-  patch: <T>(endpoint: string, body?: unknown) => request<T>(endpoint, 'PATCH', body),
-  delete: <T>(endpoint: string) => request<T>(endpoint, 'DELETE'),
+  get: <T>(endpoint: string, options?: RequestOptions) =>
+    request<T>(endpoint, 'GET', undefined, options),
+  post: <T>(endpoint: string, body?: unknown, options?: RequestOptions) =>
+    request<T>(endpoint, 'POST', body, options),
+  put: <T>(endpoint: string, body?: unknown, options?: RequestOptions) =>
+    request<T>(endpoint, 'PUT', body, options),
+  patch: <T>(endpoint: string, body?: unknown, options?: RequestOptions) =>
+    request<T>(endpoint, 'PATCH', body, options),
+  delete: <T>(endpoint: string, options?: RequestOptions) =>
+    request<T>(endpoint, 'DELETE', undefined, options),
+  upload: <T>(
+    endpoint: string,
+    form: FormData,
+    method: 'POST' | 'PUT' | 'PATCH' = 'POST',
+    options?: RequestOptions,
+  ) => request<T>(endpoint, method, form, options),
 };

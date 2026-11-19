@@ -1,0 +1,268 @@
+import { io, type Socket } from 'socket.io-client';
+
+import { API_ORIGIN, getBearerToken } from './api';
+
+const ACK_TIMEOUT_MS = 5000;
+
+export type RealtimeDirection = 'OUTBOUND' | 'INBOUND';
+
+export type StopRequestCloseReason =
+  | 'STOP_PASSED'
+  | 'TRIP_FINISHED'
+  | 'TRIP_CANCELLED'
+  | 'UNLINKED'
+  | 'CANCELLED_BY_PASSENGER'
+  | 'UNREGISTERED_PASS';
+
+export type NotificationType =
+  | 'STOP_NEXT'
+  | 'TRIP_ENDED_EARLY'
+  | 'TRIP_CANCELLED'
+  | 'ROUTE_INCIDENT'
+  | 'FAVORITE_LINE_SUSPENDED'
+  | 'FAVORITE_LINE_REACTIVATED'
+  | 'SHIFT_UPCOMING'
+  | 'ASSIGNMENT_CHANGED'
+  | 'GPS_LOST'
+  | 'VEHICLE_STATUS_CHANGED'
+  | 'SHIFT_NOT_STARTED'
+  | 'NEW_INCIDENT'
+  | 'VEHICLE_OUT_OF_SERVICE'
+  | 'LOCATION_STALE';
+
+export type NotificationRelatedType = 'trip' | 'line' | 'shift' | 'vehicle' | 'incident';
+
+export interface VehiclePositionEvent {
+  tripId: number;
+  lineId: number;
+  direction: RealtimeDirection;
+  vehicleIdentifier: string;
+  latitude: number;
+  longitude: number;
+  at: string;
+}
+
+export interface RequestStatusEvent {
+  tripId: number;
+  requestId: number;
+  linkageId?: number;
+  status: 'NEXT' | 'CLOSED';
+  closeReason?: StopRequestCloseReason;
+  stop?: { code: string; name: string };
+}
+
+export interface StopRequestedEvent {
+  tripId: number;
+  requestId: number;
+  status: 'SENT' | 'NEXT';
+  stop: { id: number; code: string; name: string };
+}
+
+export interface NotificationNewEvent {
+  id: number;
+  type: NotificationType;
+  message: string;
+  payload: Record<string, unknown>;
+  relatedType: NotificationRelatedType;
+  relatedId: number;
+  createdAt: string;
+  readAt: string | null;
+}
+
+export type RealtimeEventMap = {
+  'vehicle:position': VehiclePositionEvent;
+  'request:status': RequestStatusEvent;
+  'stop:requested': StopRequestedEvent;
+  'notification:new': NotificationNewEvent;
+};
+
+export type RealtimeEventName = keyof RealtimeEventMap;
+
+interface RoomAck {
+  ok: boolean;
+  error?: string;
+}
+
+type ServerToClientEvents = {
+  'vehicle:position': (payload: VehiclePositionEvent) => void;
+  'request:status': (payload: RequestStatusEvent) => void;
+  'stop:requested': (payload: StopRequestedEvent) => void;
+  'notification:new': (payload: NotificationNewEvent) => void;
+};
+
+type ClientToServerEvents = {
+  'line:subscribe': (payload: { lineId: number }, ack: (response: RoomAck) => void) => void;
+  'line:unsubscribe': (payload: { lineId: number }) => void;
+  'trip:subscribe': (payload: { tripId: number }, ack: (response: RoomAck) => void) => void;
+  'trip:unsubscribe': (payload: { tripId: number }) => void;
+};
+
+type RealtimeSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
+type AnyRealtimeListener = (payload: never) => void;
+
+let socket: RealtimeSocket | null = null;
+let currentToken: string | null = null;
+
+// Salas activas que se re-suscriben automáticamente tras una reconexión.
+const activeLines = new Set<number>();
+const activeTrips = new Set<number>();
+const inFlightLines = new Set<number>();
+const inFlightTrips = new Set<number>();
+
+const listeners: Record<RealtimeEventName, Set<AnyRealtimeListener>> = {
+  'vehicle:position': new Set(),
+  'request:status': new Set(),
+  'stop:requested': new Set(),
+  'notification:new': new Set(),
+};
+
+function dispatch<K extends RealtimeEventName>(event: K, payload: RealtimeEventMap[K]): void {
+  for (const cb of [...listeners[event]]) {
+    (cb as (data: RealtimeEventMap[K]) => void)(payload);
+  }
+}
+
+function emitLineSubscribe(target: RealtimeSocket, lineId: number): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    target.timeout(ACK_TIMEOUT_MS).emit('line:subscribe', { lineId }, (err, response) => {
+      if (err) {
+        resolve(false);
+        return;
+      }
+      resolve(Boolean(response?.ok));
+    });
+  });
+}
+
+function emitTripSubscribe(target: RealtimeSocket, tripId: number): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    target.timeout(ACK_TIMEOUT_MS).emit('trip:subscribe', { tripId }, (err, response) => {
+      if (err) {
+        resolve(false);
+        return;
+      }
+      resolve(Boolean(response?.ok));
+    });
+  });
+}
+
+async function resubscribeRooms(target: RealtimeSocket): Promise<void> {
+  for (const lineId of [...activeLines]) {
+    if (socket !== target) return;
+    if (inFlightLines.has(lineId)) continue;
+    void emitLineSubscribe(target, lineId);
+  }
+  // El servidor autoriza una suscripción a viaje a la vez por socket, así que se envían en serie.
+  for (const tripId of [...activeTrips]) {
+    if (socket !== target) return;
+    if (inFlightTrips.has(tripId)) continue;
+    await emitTripSubscribe(target, tripId);
+  }
+}
+
+function teardownSocket(): void {
+  if (!socket) return;
+  socket.removeAllListeners();
+  socket.disconnect();
+  socket = null;
+  currentToken = null;
+  inFlightLines.clear();
+  inFlightTrips.clear();
+}
+
+// Conecta a Socket.IO con el JWT actual (cuenta o invitado) y reconecta si el token cambió.
+export function connectRealtime(): void {
+  const token = getBearerToken();
+  if (!token || !API_ORIGIN) {
+    disconnectRealtime();
+    return;
+  }
+
+  if (socket && currentToken === token) {
+    if (!socket.connected && !socket.active) {
+      socket.connect();
+    }
+    return;
+  }
+
+  teardownSocket();
+
+  const nextSocket: RealtimeSocket = io(API_ORIGIN, {
+    transports: ['websocket'],
+    auth: { token },
+    forceNew: true,
+  });
+
+  nextSocket.on('connect', () => {
+    void resubscribeRooms(nextSocket);
+  });
+
+  nextSocket.on('vehicle:position', (payload) => dispatch('vehicle:position', payload));
+  nextSocket.on('request:status', (payload) => dispatch('request:status', payload));
+  nextSocket.on('stop:requested', (payload) => dispatch('stop:requested', payload));
+  nextSocket.on('notification:new', (payload) => dispatch('notification:new', payload));
+
+  socket = nextSocket;
+  currentToken = token;
+}
+
+// Cierra la conexión en tiempo real y limpia las salas activas de la sesión anterior.
+export function disconnectRealtime(): void {
+  activeLines.clear();
+  activeTrips.clear();
+  teardownSocket();
+}
+
+export async function subscribeLine(lineId: number): Promise<boolean> {
+  const target = socket;
+  if (!target) return false;
+  activeLines.add(lineId);
+  inFlightLines.add(lineId);
+  try {
+    const ok = await emitLineSubscribe(target, lineId);
+    if (!ok && socket === target && target.connected) {
+      activeLines.delete(lineId);
+    }
+    return ok;
+  } finally {
+    inFlightLines.delete(lineId);
+  }
+}
+
+export function unsubscribeLine(lineId: number): void {
+  activeLines.delete(lineId);
+  socket?.emit('line:unsubscribe', { lineId });
+}
+
+export async function subscribeTrip(tripId: number): Promise<boolean> {
+  const target = socket;
+  if (!target) return false;
+  activeTrips.add(tripId);
+  inFlightTrips.add(tripId);
+  try {
+    const ok = await emitTripSubscribe(target, tripId);
+    if (!ok && socket === target && target.connected) {
+      activeTrips.delete(tripId);
+    }
+    return ok;
+  } finally {
+    inFlightTrips.delete(tripId);
+  }
+}
+
+export function unsubscribeTrip(tripId: number): void {
+  activeTrips.delete(tripId);
+  socket?.emit('trip:unsubscribe', { tripId });
+}
+
+export function onRealtime<K extends RealtimeEventName>(
+  event: K,
+  cb: (payload: RealtimeEventMap[K]) => void,
+): () => void {
+  const bucket = listeners[event];
+  const listener = cb as AnyRealtimeListener;
+  bucket.add(listener);
+  return () => {
+    bucket.delete(listener);
+  };
+}

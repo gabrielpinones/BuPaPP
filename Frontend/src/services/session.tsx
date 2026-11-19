@@ -1,23 +1,39 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
-import { setSessionExpiredHandler } from './api';
+import { ApiError, setSessionExpiredHandler } from './api';
 import {
-  clearLocalSession, isAdmin, isDriver, loginUser, logoutUser, restoreSession,
+  clearLocalSession,
+  completeTwoFactorLogin,
+  isAdmin,
+  isDriver,
+  loginUser,
+  logoutUser,
+  restoreSession,
   type User,
 } from './authService';
 import {
-  endGuestSession, restoreGuestSession, startGuestSession,
+  endGuestSession,
+  restoreGuestSession,
+  startGuestSession,
   type GuestInfo,
 } from './guestService';
+import { connectRealtime, disconnectRealtime } from './realtime';
 
-export type SessionStatus = | 'restoring' | 'none' | 'guest' | 'user' | 'driver' | 'admin';
+export type SessionStatus = 'restoring' | 'none' | 'guest' | 'user' | 'driver' | 'admin';
+
+export interface PendingTwoFactor {
+  pendingToken: string;
+}
 
 interface SessionValue {
   status: SessionStatus;
   user: User | null;
   guest: GuestInfo | null;
   notice: string | null;
-  signIn: (email: string, password: string) => Promise<void>;
+  pendingTwoFactor: PendingTwoFactor | null;
+  signIn: (identifier: string, password: string) => Promise<'ok' | '2fa'>;
+  confirmTwoFactor: (code: string) => Promise<void>;
+  cancelTwoFactor: () => void;
   continueAsGuest: () => Promise<void>;
   signOut: () => Promise<void>;
   clearNotice: () => void;
@@ -30,10 +46,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [guest, setGuest] = useState<GuestInfo | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [pendingTwoFactor, setPendingTwoFactor] = useState<PendingTwoFactor | null>(null);
 
-  const applyUser = (next: User) => {
+  const applyUser = useCallback((next: User) => {
     setUser(next);
     setGuest(null);
+    setPendingTwoFactor(null);
 
     if (isAdmin(next)) {
       setStatus('admin');
@@ -42,19 +60,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     } else {
       setStatus('user');
     }
-  };
-  const applyGuest = (info: GuestInfo) => {
+    connectRealtime();
+  }, []);
+
+  const applyGuest = useCallback((info: GuestInfo) => {
     setUser(null);
     setGuest(info);
+    setPendingTwoFactor(null);
     setStatus('guest');
-  };
-  const applyNone = () => {
+    connectRealtime();
+  }, []);
+
+  const applyNone = useCallback(() => {
     setUser(null);
     setGuest(null);
+    setPendingTwoFactor(null);
     setStatus('none');
-  };
+    disconnectRealtime();
+  }, []);
 
-  // Al abrir la app: primero la cuenta guardada y, si no hay, la sesion de invitado guardada.
+  // Al abrir la app: primero la cuenta guardada y, si no hay, la sesión de invitado guardada.
   useEffect(() => {
     let active = true;
     (async () => {
@@ -72,54 +97,109 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [applyUser, applyGuest, applyNone]);
 
-  // Cierre voluntario: revoca la sesion de cuenta en el backend.
+  // Cierre voluntario: revoca la sesión de cuenta en el backend.
   const signOut = useCallback(async () => {
+    disconnectRealtime();
     if (status === 'user' || status === 'driver' || status === 'admin') await logoutUser();
     await endGuestSession();
     applyNone();
-  }, [status]);
+  }, [status, applyNone]);
 
-  // Cierre solo local, para sesion expirada: no llama al backend y evita el bucle de 401.
+  // Cierre solo local, para sesión expirada: no llama al backend y evita el bucle de 401.
   const expireSession = useCallback(async () => {
+    disconnectRealtime();
     await clearLocalSession();
     await endGuestSession();
     applyNone();
-  }, []);
+  }, [applyNone]);
 
-  // Se registra despues de restaurar, para que un token vencido al abrir la app no dispare este aviso.
+  // Se registra después de restaurar, para que un token vencido al abrir la app no dispare este aviso.
   useEffect(() => {
     if (status === 'restoring') return;
     setSessionExpiredHandler(() => {
       setNotice(
         status === 'guest'
           ? 'Tu sesión de invitado expiró. Comienza una nueva para seguir.'
-          : 'Tu sesión expiró. Inicia sesión nuevamente.'
+          : 'Tu sesión expiró. Inicia sesión nuevamente.',
       );
       void expireSession();
     });
     return () => setSessionExpiredHandler(null);
   }, [status, expireSession]);
 
-  const signIn = useCallback(async (email: string, password: string) => {
-    const { user: loggedUser } = await loginUser(email, password);
-    await endGuestSession();
-    setNotice(null);
-    applyUser(loggedUser);
+  const signIn = useCallback(
+    async (identifier: string, password: string): Promise<'ok' | '2fa'> => {
+      const result = await loginUser(identifier, password);
+      if (result.status === '2fa') {
+        setPendingTwoFactor({ pendingToken: result.pendingToken });
+        return '2fa';
+      }
+      await endGuestSession();
+      setNotice(null);
+      applyUser(result.user);
+      return 'ok';
+    },
+    [applyUser],
+  );
+
+  const confirmTwoFactor = useCallback(
+    async (code: string): Promise<void> => {
+      if (!pendingTwoFactor) {
+        throw new ApiError('No hay una verificación en dos pasos pendiente.', 0);
+      }
+      const { user: loggedUser } = await completeTwoFactorLogin(
+        pendingTwoFactor.pendingToken,
+        code,
+      );
+      setPendingTwoFactor(null);
+      await endGuestSession();
+      setNotice(null);
+      applyUser(loggedUser);
+    },
+    [pendingTwoFactor, applyUser],
+  );
+
+  const cancelTwoFactor = useCallback(() => {
+    setPendingTwoFactor(null);
   }, []);
 
   const continueAsGuest = useCallback(async () => {
     const info = await startGuestSession();
     setNotice(null);
     applyGuest(info);
-  }, []);
+  }, [applyGuest]);
 
   const clearNotice = useCallback(() => setNotice(null), []);
 
   const value = useMemo(
-    () => ({ status, user, guest, notice, signIn, continueAsGuest, signOut, clearNotice }),
-    [status, user, guest, notice, signIn, continueAsGuest, signOut, clearNotice]
+    () => ({
+      status,
+      user,
+      guest,
+      notice,
+      pendingTwoFactor,
+      signIn,
+      confirmTwoFactor,
+      cancelTwoFactor,
+      continueAsGuest,
+      signOut,
+      clearNotice,
+    }),
+    [
+      status,
+      user,
+      guest,
+      notice,
+      pendingTwoFactor,
+      signIn,
+      confirmTwoFactor,
+      cancelTwoFactor,
+      continueAsGuest,
+      signOut,
+      clearNotice,
+    ],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
