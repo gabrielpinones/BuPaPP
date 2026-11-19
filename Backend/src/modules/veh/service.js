@@ -24,6 +24,7 @@ import { AppError, NotFoundError, ValidationError } from '../../shared/errors.js
 import { parsePagination, toPagedList } from '../../shared/pagination.js';
 import { writePhoto } from '../../shared/uploads.js';
 import { publishToTripRoom } from '../../realtime/index.js';
+import { announceTripEnded } from '../gps/service.js';
 import { closeTripContext } from '../via/service.js';
 import { notifyAdmins } from '../ntf/service.js';
 import { notifyTripEnded } from '../ntf/events.js';
@@ -376,6 +377,7 @@ export async function setVehicleStatus(driverId, shiftId, { status, reason }) {
     for (const event of closedEvents) {
       publishToTripRoom(finishedTripId, 'request:status', { tripId: finishedTripId, ...event });
     }
+    await announceTripEnded(finishedTripId);
     // C60: los pasajeros con solicitud saben que el viaje terminó antes.
     await notifyTripEnded(
       closedEvents.map((event) => ({ tripId: finishedTripId, ...event })),
@@ -573,6 +575,7 @@ export async function finishTrip(driverId, tripId, { reasonNote }) {
   for (const event of closedEvents) {
     publishToTripRoom(trip.id, 'request:status', { tripId: trip.id, ...event });
   }
+  await announceTripEnded(trip.id);
   // C55: solo el término anticipado avisa; llegar al terminal no.
   if (endReason === 'EARLY_FINISH') {
     await notifyTripEnded(
@@ -690,6 +693,7 @@ export async function autoCloseTrips(now = new Date()) {
     for (const event of closedEvents) {
       publishToTripRoom(trip.id, 'request:status', { tripId: trip.id, ...event });
     }
+    await announceTripEnded(trip.id);
     closed += 1;
   }
   return closed;

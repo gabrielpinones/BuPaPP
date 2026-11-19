@@ -1,7 +1,16 @@
 import { Op } from 'sequelize';
 import {
-  Driver, FavoriteLine, Incident, Line, Linkage,
-  Route, Shift, Stop, Trip, TripStop, User,
+  Driver,
+  FavoriteLine,
+  Incident,
+  Line,
+  Linkage,
+  Route,
+  Shift,
+  Stop,
+  Trip,
+  TripStop,
+  User,
 } from '../../db/models/index.js';
 import { sequelize } from '../../db/connection.js';
 import { AppError, ConflictError, NotFoundError } from '../../shared/errors.js';

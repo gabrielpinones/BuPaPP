@@ -20,7 +20,11 @@ import {
 } from '../../config/constants.js';
 import { AppError, ConflictError } from '../../shared/errors.js';
 import { segmentToPointM } from '../../shared/geo.js';
-import { publishToTripRoom, publishVehiclePosition } from '../../realtime/index.js';
+import {
+  publishToTripRoom,
+  publishTripEnded,
+  publishVehiclePosition,
+} from '../../realtime/index.js';
 import { detectPasses } from './detection.js';
 import { advanceStopRequests } from '../via/service.js';
 import { notifyStopNext } from '../ntf/events.js';
@@ -392,4 +396,21 @@ export async function operationLive() {
     items: trips.map((trip) => serializeLiveTrip(trip, settings, nowMs)),
     total: trips.length,
   };
+}
+
+// Publica trip:ended para un viaje finalizado o cancelado, para que los mapas
+// quiten el vehículo. Si el viaje no existe o sigue abierto, no emite nada.
+export async function announceTripEnded(tripId) {
+  const trip = await Trip.findByPk(tripId, {
+    attributes: ['id', 'status', 'endReason', 'cancelReason', 'actualEnd'],
+    include: [{ model: Route, required: true, attributes: ['lineId'] }],
+  });
+  if (!trip || !['FINISHED', 'CANCELLED'].includes(trip.status)) return;
+  publishTripEnded({
+    tripId: trip.id,
+    lineId: trip.Route.lineId,
+    status: trip.status,
+    endReason: trip.endReason ?? trip.cancelReason ?? null,
+    endedAt: trip.actualEnd,
+  });
 }
