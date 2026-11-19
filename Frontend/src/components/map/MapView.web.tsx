@@ -1,47 +1,62 @@
-import { useEffect, useState } from 'react';
+import type * as Leaflet from 'leaflet';
+import type * as ReactLeaflet from 'react-leaflet';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
-const vehicles = [
-  { id: 1, name: 'Bus de prueba 01', position: [-23.6425, -70.3985] as [number, number] },
-  { id: 2, name: 'Bus de prueba 02', position: [-23.6535, -70.4050] as [number, number] },
-  { id: 3, name: 'Bus de prueba 03', position: [-23.6590, -70.3900] as [number, number] },
-];
+import { DEFAULT_CENTER, DEFAULT_ZOOM, type MapMarker, type MapViewProps } from './types';
 
-const stops = [
-  { id: 1, name: 'Paradero de ejemplo 01', position: [-23.6470, -70.4020] as [number, number] },
-  { id: 2, name: 'Paradero de ejemplo 02', position: [-23.6550, -70.3970] as [number, number] },
-  { id: 3, name: 'Paradero de ejemplo 03', position: [-23.6380, -70.3920] as [number, number] },
-];
+const EMPTY_MARKERS: MapMarker[] = [];
 
-export default function MapView() {
-  const [mapModules, setMapModules] = useState<any>(null);
+interface LoadedMapModules {
+  MapContainer: typeof ReactLeaflet.MapContainer;
+  TileLayer: typeof ReactLeaflet.TileLayer;
+  Marker: typeof ReactLeaflet.Marker;
+  Popup: typeof ReactLeaflet.Popup;
+  L: typeof Leaflet;
+  stopIcon: Leaflet.DivIcon;
+}
 
+type LeafletImport = typeof Leaflet & { default?: typeof Leaflet };
+
+const COLOR_PATTERN = /^(#[0-9a-fA-F]{3,8}|[a-zA-Z]+|rgba?\([\d,\s.%]+\))$/;
+
+function sanitizeColor(color: string | undefined, fallback: string): string {
+  if (!color) return fallback;
+  const trimmed = color.trim();
+  return COLOR_PATTERN.test(trimmed) ? trimmed : fallback;
+}
+
+export default function MapView({
+  markers = EMPTY_MARKERS,
+  center = DEFAULT_CENTER,
+  zoom = DEFAULT_ZOOM,
+  onMarkerPress,
+}: MapViewProps) {
+  const [mapModules, setMapModules] = useState<LoadedMapModules | null>(null);
+  const mapRef = useRef<Leaflet.Map | null>(null);
+
+  // Carga perezosa de Leaflet y su hoja de estilos solo en web.
   useEffect(() => {
     let active = true;
 
     async function loadMap() {
       try {
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-
         if (!document.getElementById('leaflet-css')) {
+          const link = document.createElement('link');
           link.id = 'leaflet-css';
+          link.rel = 'stylesheet';
+          link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
           document.head.appendChild(link);
         }
 
-        const [reactLeaflet, leaflet] = await Promise.all([
+        const [reactLeaflet, leafletModule] = await Promise.all([
           import('react-leaflet'),
           import('leaflet'),
         ]);
 
-        const vehicleIcon = leaflet.default.divIcon({
-          className: '',
-          html: '<div style="width:30px;height:30px;border-radius:50%;background:#3F464D;border:3px solid white;box-shadow:0 2px 6px #0005;display:flex;align-items:center;justify-content:center;color:white;font-size:15px;">🚌</div>',
-          iconSize: [30, 30],
-          iconAnchor: [15, 15],
-        });
+        const leafletImport = leafletModule as LeafletImport;
+        const L = leafletImport.default ?? leafletImport;
 
-        const stopIcon = leaflet.default.divIcon({
+        const stopIcon = L.divIcon({
           className: '',
           html: '<div style="width:16px;height:16px;border-radius:50%;background:#B7CBD3;border:3px solid #3F464D;box-shadow:0 2px 5px #0005;"></div>',
           iconSize: [16, 16],
@@ -50,8 +65,11 @@ export default function MapView() {
 
         if (active) {
           setMapModules({
-            ...reactLeaflet,
-            vehicleIcon,
+            MapContainer: reactLeaflet.MapContainer,
+            TileLayer: reactLeaflet.TileLayer,
+            Marker: reactLeaflet.Marker,
+            Popup: reactLeaflet.Popup,
+            L,
             stopIcon,
           });
         }
@@ -60,30 +78,57 @@ export default function MapView() {
       }
     }
 
-    loadMap();
+    void loadMap();
 
     return () => {
       active = false;
     };
   }, []);
 
+  // Actualiza la vista del mapa cuando cambian centro o zoom.
+  useEffect(() => {
+    mapRef.current?.setView([center.lat, center.lng], zoom);
+  }, [center.lat, center.lng, zoom]);
+
+  // Construye y reutiliza los íconos según tipo y color del marcador.
+  const iconsByMarkerId = useMemo(() => {
+    const result = new Map<string, Leaflet.DivIcon>();
+    if (!mapModules) return result;
+
+    const vehicleIconCache = new Map<string, Leaflet.DivIcon>();
+    for (const marker of markers) {
+      if (marker.kind === 'stop') {
+        result.set(marker.id, mapModules.stopIcon);
+        continue;
+      }
+
+      const bg = sanitizeColor(marker.color, '#3F464D');
+      let icon = vehicleIconCache.get(bg);
+      if (!icon) {
+        icon = mapModules.L.divIcon({
+          className: '',
+          html: `<div style="width:30px;height:30px;border-radius:50%;background:${bg};border:3px solid white;box-shadow:0 2px 6px #0005;display:flex;align-items:center;justify-content:center;color:white;font-size:15px;">🚌</div>`,
+          iconSize: [30, 30],
+          iconAnchor: [15, 15],
+        });
+        vehicleIconCache.set(bg, icon);
+      }
+      result.set(marker.id, icon);
+    }
+    return result;
+  }, [mapModules, markers]);
+
   if (!mapModules) {
     return null;
   }
 
-  const {
-    MapContainer,
-    TileLayer,
-    Marker,
-    Popup,
-    vehicleIcon,
-    stopIcon,
-  } = mapModules;
+  const { MapContainer, TileLayer, Marker, Popup, stopIcon } = mapModules;
 
   return (
     <MapContainer
-      center={[-23.6500, -70.3970]}
-      zoom={14}
+      ref={mapRef}
+      center={[center.lat, center.lng]}
+      zoom={zoom}
       scrollWheelZoom
       style={{ width: '100%', height: '100%' }}
     >
@@ -92,23 +137,29 @@ export default function MapView() {
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
 
-      {vehicles.map((vehicle: typeof vehicles[number]) => (
+      {markers.map((marker) => (
         <Marker
-          key={`vehicle-${vehicle.id}`}
-          position={vehicle.position}
-          icon={vehicleIcon}
+          key={marker.id}
+          position={[marker.lat, marker.lng]}
+          icon={iconsByMarkerId.get(marker.id) ?? stopIcon}
+          eventHandlers={
+            onMarkerPress
+              ? {
+                  click: () => onMarkerPress(marker),
+                }
+              : undefined
+          }
         >
-          <Popup>{vehicle.name} · Ubicación de demostración</Popup>
-        </Marker>
-      ))}
-
-      {stops.map((stop: typeof stops[number]) => (
-        <Marker
-          key={`stop-${stop.id}`}
-          position={stop.position}
-          icon={stopIcon}
-        >
-          <Popup>{stop.name}</Popup>
+          <Popup>
+            <div>
+              <strong>{marker.title}</strong>
+              {marker.subtitle ? (
+                <div style={{ marginTop: 2, fontSize: 12, color: '#526C76' }}>
+                  {marker.subtitle}
+                </div>
+              ) : null}
+            </div>
+          </Popup>
         </Marker>
       ))}
     </MapContainer>

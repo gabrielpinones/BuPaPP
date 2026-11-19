@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } fr
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import MapView from '@/components/map/MapView';
+import type { MapMarker } from '@/components/map/types';
 
 const WIDE_BREAKPOINT = 900;
 const PANEL_WIDTH = 420;
@@ -12,9 +13,18 @@ interface Props {
   onProfile: () => void;
   summary: ReactNode;
   children: ReactNode;
+  markers?: MapMarker[];
+  onMarkerPress?: (marker: MapMarker) => void;
 }
 
-export default function MapPanelLayout({ title, onProfile, summary, children }: Props) {
+export default function MapPanelLayout({
+  title,
+  onProfile,
+  summary,
+  children,
+  markers,
+  onMarkerPress,
+}: Props) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [expanded, setExpanded] = useState(false);
@@ -35,7 +45,7 @@ export default function MapPanelLayout({ title, onProfile, summary, children }: 
     return (
       <View style={styles.wideScreen}>
         <View style={styles.mapWide}>
-          <MapView />
+          <MapView markers={markers} onMarkerPress={onMarkerPress} />
         </View>
         <View style={styles.sidePanel}>
           <View style={styles.panelHeader}>
@@ -52,7 +62,7 @@ export default function MapPanelLayout({ title, onProfile, summary, children }: 
   return (
     <View style={styles.narrowScreen}>
       <View style={StyleSheet.absoluteFill}>
-        <MapView />
+        <MapView markers={markers} onMarkerPress={onMarkerPress} />
       </View>
 
       <View style={[styles.floatingProfile, { top: insets.top + 12 }]}>{profileButton}</View>

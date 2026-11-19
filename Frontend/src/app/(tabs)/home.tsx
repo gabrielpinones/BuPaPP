@@ -1,18 +1,232 @@
 import { useRouter } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { useSession } from '@/services/session';
 import MapView from '@/components/map/MapView';
+import { DEFAULT_CENTER, type MapMarker } from '@/components/map/types';
+import { ApiError } from '@/services/api';
+import { getLineLive, type LiveVehicle } from '@/services/liveService';
+import { getLines, getStops, type LineSummary, type Stop } from '@/services/networkService';
+import { onRealtime, subscribeLine, unsubscribeLine } from '@/services/realtime';
+import { useSession } from '@/services/session';
+
+const NEARBY_STOPS_RADIUS_M = 3000;
+
+interface TrackedVehicle {
+  tripId: number;
+  lineId: number;
+  vehicleIdentifier: string;
+  latitude: number;
+  longitude: number;
+}
+
+function getErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof ApiError) return error.message;
+  if (error instanceof Error && error.message) return error.message;
+  return fallback;
+}
 
 export default function HomeScreen() {
   const router = useRouter();
   const { status } = useSession();
   const isGuest = status === 'guest';
 
+  const [stops, setStops] = useState<Stop[]>([]);
+  const [lines, setLines] = useState<LineSummary[]>([]);
+  const [loadingNetwork, setLoadingNetwork] = useState(true);
+  const [networkError, setNetworkError] = useState<string | null>(null);
+
+  const [selectedLineId, setSelectedLineId] = useState<number | null>(null);
+  const [vehicles, setVehicles] = useState<TrackedVehicle[]>([]);
+  const [loadingLive, setLoadingLive] = useState(false);
+  const [liveError, setLiveError] = useState<string | null>(null);
+
+  // Carga paraderos cercanos y catálogo de líneas al montar la pantalla.
+  useEffect(() => {
+    let active = true;
+
+    async function loadNetwork() {
+      const [stopsResult, linesResult] = await Promise.allSettled([
+        getStops({ near: DEFAULT_CENTER, radiusM: NEARBY_STOPS_RADIUS_M }),
+        getLines(),
+      ]);
+
+      if (!active) return;
+
+      const errors: string[] = [];
+
+      if (stopsResult.status === 'fulfilled') {
+        setStops(stopsResult.value);
+      } else {
+        errors.push(
+          getErrorMessage(stopsResult.reason, 'No se pudieron cargar los paraderos cercanos.'),
+        );
+      }
+
+      if (linesResult.status === 'fulfilled') {
+        setLines(linesResult.value);
+      } else {
+        errors.push(getErrorMessage(linesResult.reason, 'No se pudieron cargar las líneas.'));
+      }
+
+      setNetworkError(errors.length > 0 ? Array.from(new Set(errors)).join(' ') : null);
+      setLoadingNetwork(false);
+    }
+
+    void loadNetwork();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Obtiene posiciones iniciales y escucha actualizaciones en vivo de la línea seleccionada.
+  useEffect(() => {
+    if (selectedLineId === null) return;
+
+    let active = true;
+    const lineId = selectedLineId;
+
+    const offPosition = onRealtime('vehicle:position', (payload) => {
+      if (!active || payload.lineId !== lineId) return;
+
+      setVehicles((prev) => {
+        const updated: TrackedVehicle = {
+          tripId: payload.tripId,
+          lineId: payload.lineId,
+          vehicleIdentifier: payload.vehicleIdentifier || `Bus #${payload.tripId}`,
+          latitude: payload.latitude,
+          longitude: payload.longitude,
+        };
+        const index = prev.findIndex((item) => item.tripId === payload.tripId);
+        if (index === -1) return [...prev, updated];
+        const next = [...prev];
+        next[index] = updated;
+        return next;
+      });
+    });
+
+    void subscribeLine(lineId);
+
+    async function loadLineLive() {
+      try {
+        const response = await getLineLive(lineId);
+        if (!active) return;
+
+        const initial: TrackedVehicle[] = response.vehicles
+          .filter(
+            (vehicle): vehicle is LiveVehicle & { latitude: number; longitude: number } =>
+              typeof vehicle.latitude === 'number' && typeof vehicle.longitude === 'number',
+          )
+          .map((vehicle) => ({
+            tripId: vehicle.tripId,
+            lineId: vehicle.line?.id ?? lineId,
+            vehicleIdentifier: vehicle.vehicleIdentifier || `Bus #${vehicle.tripId}`,
+            latitude: vehicle.latitude,
+            longitude: vehicle.longitude,
+          }));
+
+        setVehicles((prev) => {
+          const byTrip = new Map<number, TrackedVehicle>();
+          for (const item of initial) {
+            byTrip.set(item.tripId, item);
+          }
+          // Conserva posiciones en tiempo real recibidas mientras llegaba la respuesta inicial.
+          for (const item of prev) {
+            if (item.lineId === lineId) {
+              byTrip.set(item.tripId, item);
+            }
+          }
+          return Array.from(byTrip.values());
+        });
+        setLiveError(null);
+      } catch (error) {
+        if (!active) return;
+        setLiveError(getErrorMessage(error, 'No se pudieron obtener los buses en vivo.'));
+      } finally {
+        if (active) {
+          setLoadingLive(false);
+        }
+      }
+    }
+
+    void loadLineLive();
+
+    return () => {
+      active = false;
+      offPosition();
+      unsubscribeLine(lineId);
+    };
+  }, [selectedLineId]);
+
+  const selectedLine = useMemo(
+    () => lines.find((line) => line.id === selectedLineId) ?? null,
+    [lines, selectedLineId],
+  );
+
+  // Alterna la línea activa y limpia el estado previo fuera del efecto.
+  const handleSelectLine = (lineId: number) => {
+    if (selectedLineId === lineId) {
+      setSelectedLineId(null);
+      setVehicles([]);
+      setLiveError(null);
+      setLoadingLive(false);
+      return;
+    }
+
+    setSelectedLineId(lineId);
+    setVehicles([]);
+    setLiveError(null);
+    setLoadingLive(true);
+  };
+
+  // Combina paraderos cercanos y buses de la línea elegida para el mapa.
+  const markers = useMemo<MapMarker[]>(() => {
+    const stopMarkers: MapMarker[] = stops.map((stop) => ({
+      id: `stop-${stop.id}`,
+      kind: 'stop',
+      lat: stop.latitude,
+      lng: stop.longitude,
+      title: stop.name,
+      subtitle: stop.code,
+    }));
+
+    const lineSubtitle = selectedLine ? `Línea ${selectedLine.code}` : 'Bus en servicio';
+    const lineColor = selectedLine?.color;
+
+    const vehicleMarkers: MapMarker[] = vehicles.map((vehicle) => ({
+      id: `vehicle-${vehicle.tripId}`,
+      kind: 'vehicle',
+      lat: vehicle.latitude,
+      lng: vehicle.longitude,
+      title: vehicle.vehicleIdentifier,
+      subtitle: lineSubtitle,
+      color: lineColor,
+    }));
+
+    return [...stopMarkers, ...vehicleMarkers];
+  }, [stops, vehicles, selectedLine]);
+
+  const activeError = liveError ?? networkError;
+
+  const stopsLegendTitle = loadingNetwork
+    ? 'Cargando paraderos…'
+    : `${stops.length} ${stops.length === 1 ? 'paradero cercano' : 'paraderos cercanos'}`;
+
+  const busesLegendTitle = selectedLine
+    ? loadingLive
+      ? `Cargando línea ${selectedLine.code}…`
+      : `${vehicles.length} ${vehicles.length === 1 ? 'bus' : 'buses'} en la línea ${selectedLine.code}`
+    : 'Elige una línea para ver sus buses';
+
+  const busesLegendDescription = selectedLine
+    ? 'Posición en tiempo real'
+    : 'Selecciona un código arriba';
+
   return (
     <SafeAreaView style={styles.screen}>
-      <MapView />
+      <MapView markers={markers} />
 
       <View style={styles.header}>
         <View>
@@ -22,9 +236,7 @@ export default function HomeScreen() {
 
         <View style={styles.headerActions}>
           <View style={styles.statusBadge}>
-            <Text style={styles.statusText}>
-              {isGuest ? 'Invitado' : 'Usuario'}
-            </Text>
+            <Text style={styles.statusText}>{isGuest ? 'Invitado' : 'Usuario'}</Text>
           </View>
 
           <Pressable
@@ -43,23 +255,78 @@ export default function HomeScreen() {
 
         <Text style={styles.panelTitle}>Transporte en el mapa</Text>
         <Text style={styles.panelSubtitle}>
-          Datos de demostración · Antofagasta
+          {selectedLine
+            ? `Antofagasta · Línea ${selectedLine.code}`
+            : 'Antofagasta · Red en vivo'}
         </Text>
+
+        {loadingNetwork ? (
+          <View style={styles.loadingRow}>
+            <ActivityIndicator size="small" color="#496F5B" />
+            <Text style={styles.loadingText}>Cargando líneas disponibles…</Text>
+          </View>
+        ) : lines.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.chipsScroll}
+            contentContainerStyle={styles.chipsContent}
+          >
+            {lines.map((line) => {
+              const isSelected = line.id === selectedLineId;
+              const chipColor = line.color || '#496F5B';
+
+              return (
+                <Pressable
+                  key={line.id}
+                  onPress={() => handleSelectLine(line.id)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isSelected }}
+                  accessibilityLabel={`Línea ${line.code}`}
+                  style={[
+                    styles.lineChip,
+                    isSelected
+                      ? { backgroundColor: chipColor, borderColor: chipColor }
+                      : { borderColor: chipColor },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.chipDot,
+                      { backgroundColor: isSelected ? '#FFFFFF' : chipColor },
+                    ]}
+                  />
+                  <Text style={[styles.chipText, isSelected && styles.chipTextSelected]}>
+                    {line.code}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        ) : !networkError ? (
+          <Text style={styles.emptyLinesText}>No hay líneas disponibles en este momento.</Text>
+        ) : null}
+
+        {activeError ? (
+          <View style={styles.errorBanner}>
+            <Text style={styles.errorText}>{activeError}</Text>
+          </View>
+        ) : null}
 
         <View style={styles.legend}>
           <View style={styles.legendItem}>
             <Text style={styles.busIcon}>🚌</Text>
-            <View>
-              <Text style={styles.legendTitle}>3 buses</Text>
-              <Text style={styles.legendDescription}>Ubicaciones de prueba</Text>
+            <View style={styles.legendTextBox}>
+              <Text style={styles.legendTitle}>{busesLegendTitle}</Text>
+              <Text style={styles.legendDescription}>{busesLegendDescription}</Text>
             </View>
           </View>
 
           <View style={styles.legendItem}>
             <View style={styles.stopIcon} />
-            <View>
-              <Text style={styles.legendTitle}>3 paraderos</Text>
-              <Text style={styles.legendDescription}>Puntos de ejemplo</Text>
+            <View style={styles.legendTextBox}>
+              <Text style={styles.legendTitle}>{stopsLegendTitle}</Text>
+              <Text style={styles.legendDescription}>Radio de 3 km</Text>
             </View>
           </View>
         </View>
@@ -71,7 +338,7 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: '#F5F7F8',
+    backgroundColor: '#F2F5F0',
   },
   header: {
     position: 'absolute',
@@ -82,7 +349,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#DCE9EC',
+    borderColor: '#B7CBD3',
     padding: 14,
     flexDirection: 'row',
     alignItems: 'center',
@@ -96,7 +363,7 @@ const styles = StyleSheet.create({
   brand: {
     fontSize: 21,
     fontWeight: 'bold',
-    color: '#26343B',
+    color: '#3F464D',
   },
   subtitle: {
     fontSize: 12,
@@ -109,13 +376,15 @@ const styles = StyleSheet.create({
     gap: 9,
   },
   statusBadge: {
-    backgroundColor: '#DCE9EC',
+    backgroundColor: '#F2F5F0',
+    borderWidth: 1,
+    borderColor: '#B7CBD3',
     paddingHorizontal: 11,
     paddingVertical: 7,
     borderRadius: 18,
   },
   statusText: {
-    color: '#526C76',
+    color: '#3F464D',
     fontSize: 12,
     fontWeight: '600',
   },
@@ -123,9 +392,9 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: '#DCE9EC',
+    backgroundColor: '#F2F5F0',
     borderWidth: 1,
-    borderColor: '#C6D8DE',
+    borderColor: '#B7CBD3',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -142,7 +411,7 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
     borderWidth: 1,
-    borderColor: '#DCE9EC',
+    borderColor: '#B7CBD3',
     paddingHorizontal: 22,
     paddingTop: 10,
     paddingBottom: 18,
@@ -156,12 +425,12 @@ const styles = StyleSheet.create({
     width: 38,
     height: 4,
     borderRadius: 4,
-    backgroundColor: '#C6D8DE',
+    backgroundColor: '#B7CBD3',
     alignSelf: 'center',
     marginBottom: 13,
   },
   panelTitle: {
-    color: '#26343B',
+    color: '#3F464D',
     fontSize: 18,
     fontWeight: 'bold',
   },
@@ -170,10 +439,71 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 4,
   },
+  loadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 12,
+  },
+  loadingText: {
+    color: '#3F464D',
+    fontSize: 12,
+  },
+  chipsScroll: {
+    marginTop: 12,
+  },
+  chipsContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingRight: 4,
+  },
+  lineChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#F2F5F0',
+    borderWidth: 1.5,
+    borderRadius: 18,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  chipDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  chipText: {
+    color: '#3F464D',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  chipTextSelected: {
+    color: '#FFFFFF',
+  },
+  emptyLinesText: {
+    color: '#718087',
+    fontSize: 12,
+    marginTop: 12,
+  },
+  errorBanner: {
+    marginTop: 12,
+    backgroundColor: '#FDECEC',
+    borderWidth: 1,
+    borderColor: '#E5A3A3',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  errorText: {
+    color: '#8C2D2D',
+    fontSize: 12,
+    lineHeight: 17,
+  },
   legend: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginTop: 18,
+    marginTop: 16,
     gap: 12,
   },
   legendItem: {
@@ -181,6 +511,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 9,
+  },
+  legendTextBox: {
+    flex: 1,
   },
   busIcon: {
     fontSize: 24,
@@ -196,13 +529,13 @@ const styles = StyleSheet.create({
     marginHorizontal: 5,
   },
   legendTitle: {
-    color: '#26343B',
+    color: '#3F464D',
     fontSize: 13,
     fontWeight: 'bold',
   },
   legendDescription: {
     color: '#718087',
-    fontSize: 10,
+    fontSize: 11,
     marginTop: 3,
   },
 });
