@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -12,6 +12,8 @@ import { onRealtime, subscribeLine, unsubscribeLine } from '@/services/realtime'
 import { useSession } from '@/services/session';
 
 const NEARBY_STOPS_RADIUS_M = 3000;
+const STALE_VEHICLE_TTL_MS = 10 * 60 * 1000;
+const STALE_SWEEP_INTERVAL_MS = 60 * 1000;
 
 interface TrackedVehicle {
   tripId: number;
@@ -19,6 +21,15 @@ interface TrackedVehicle {
   vehicleIdentifier: string;
   latitude: number;
   longitude: number;
+  updatedAt: number;
+}
+
+function parseUpdatedAtMs(at: string | null | undefined): number {
+  if (at) {
+    const parsed = Date.parse(at);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  return Date.now();
 }
 
 function getErrorMessage(error: unknown, fallback: string): string {
@@ -41,6 +52,7 @@ export default function HomeScreen() {
   const [vehicles, setVehicles] = useState<TrackedVehicle[]>([]);
   const [loadingLive, setLoadingLive] = useState(false);
   const [liveError, setLiveError] = useState<string | null>(null);
+  const didAutoSelectRef = useRef(false);
 
   // Carga paraderos cercanos y catálogo de líneas al montar la pantalla.
   useEffect(() => {
@@ -65,7 +77,18 @@ export default function HomeScreen() {
       }
 
       if (linesResult.status === 'fulfilled') {
-        setLines(linesResult.value);
+        const fetchedLines = linesResult.value;
+        setLines(fetchedLines);
+
+        if (!didAutoSelectRef.current && fetchedLines.length > 0) {
+          didAutoSelectRef.current = true;
+          const defaultLine =
+            fetchedLines.find((line) => line.inServiceNow) ?? fetchedLines[0];
+          setSelectedLineId(defaultLine.id);
+          setVehicles([]);
+          setLiveError(null);
+          setLoadingLive(true);
+        }
       } else {
         errors.push(getErrorMessage(linesResult.reason, 'No se pudieron cargar las líneas.'));
       }
@@ -98,6 +121,7 @@ export default function HomeScreen() {
           vehicleIdentifier: payload.vehicleIdentifier || `Bus #${payload.tripId}`,
           latitude: payload.latitude,
           longitude: payload.longitude,
+          updatedAt: parseUpdatedAtMs(payload.at),
         };
         const index = prev.findIndex((item) => item.tripId === payload.tripId);
         if (index === -1) return [...prev, updated];
@@ -106,6 +130,25 @@ export default function HomeScreen() {
         return next;
       });
     });
+
+    const offTripEnded = onRealtime('trip:ended', (payload) => {
+      if (!active || payload.lineId !== lineId) return;
+
+      setVehicles((prev) => {
+        const next = prev.filter((item) => item.tripId !== payload.tripId);
+        return next.length === prev.length ? prev : next;
+      });
+    });
+
+    // Respaldo ante pérdida de eventos: oculta buses con más de 10 minutos sin señal (regla C43).
+    const sweepTimer = setInterval(() => {
+      if (!active) return;
+      const now = Date.now();
+      setVehicles((prev) => {
+        const next = prev.filter((item) => now - item.updatedAt <= STALE_VEHICLE_TTL_MS);
+        return next.length === prev.length ? prev : next;
+      });
+    }, STALE_SWEEP_INTERVAL_MS);
 
     void subscribeLine(lineId);
 
@@ -125,6 +168,7 @@ export default function HomeScreen() {
             vehicleIdentifier: vehicle.vehicleIdentifier || `Bus #${vehicle.tripId}`,
             latitude: vehicle.latitude,
             longitude: vehicle.longitude,
+            updatedAt: parseUpdatedAtMs(vehicle.at),
           }));
 
         setVehicles((prev) => {
@@ -155,7 +199,9 @@ export default function HomeScreen() {
 
     return () => {
       active = false;
+      clearInterval(sweepTimer);
       offPosition();
+      offTripEnded();
       unsubscribeLine(lineId);
     };
   }, [selectedLineId]);
@@ -165,20 +211,21 @@ export default function HomeScreen() {
     [lines, selectedLineId],
   );
 
-  // Alterna la línea activa y limpia el estado previo fuera del efecto.
+  // Cambia la línea activa y limpia el estado previo fuera del efecto; tocar la elegida no hace nada.
   const handleSelectLine = (lineId: number) => {
-    if (selectedLineId === lineId) {
-      setSelectedLineId(null);
-      setVehicles([]);
-      setLiveError(null);
-      setLoadingLive(false);
-      return;
-    }
+    if (selectedLineId === lineId) return;
 
     setSelectedLineId(lineId);
     setVehicles([]);
     setLiveError(null);
     setLoadingLive(true);
+  };
+
+  const handleHideBuses = () => {
+    setSelectedLineId(null);
+    setVehicles([]);
+    setLiveError(null);
+    setLoadingLive(false);
   };
 
   // Combina paraderos cercanos y buses de la línea elegida para el mapa.
@@ -191,6 +238,8 @@ export default function HomeScreen() {
       title: stop.name,
       subtitle: stop.code,
     }));
+
+    if (selectedLineId === null) return stopMarkers;
 
     const lineSubtitle = selectedLine ? `Línea ${selectedLine.code}` : 'Bus en servicio';
     const lineColor = selectedLine?.color;
@@ -206,7 +255,7 @@ export default function HomeScreen() {
     }));
 
     return [...stopMarkers, ...vehicleMarkers];
-  }, [stops, vehicles, selectedLine]);
+  }, [stops, vehicles, selectedLine, selectedLineId]);
 
   const activeError = liveError ?? networkError;
 
@@ -253,12 +302,27 @@ export default function HomeScreen() {
       <View style={styles.bottomPanel}>
         <View style={styles.panelHandle} />
 
-        <Text style={styles.panelTitle}>Transporte en el mapa</Text>
-        <Text style={styles.panelSubtitle}>
-          {selectedLine
-            ? `Antofagasta · Línea ${selectedLine.code}`
-            : 'Antofagasta · Red en vivo'}
-        </Text>
+        <View style={styles.panelHeader}>
+          <View style={styles.panelHeaderText}>
+            <Text style={styles.panelTitle}>Transporte en el mapa</Text>
+            <Text style={styles.panelSubtitle}>
+              {selectedLine
+                ? `Antofagasta · Línea ${selectedLine.code}`
+                : 'Antofagasta · Red en vivo'}
+            </Text>
+          </View>
+
+          {selectedLineId !== null ? (
+            <Pressable
+              onPress={handleHideBuses}
+              accessibilityRole="button"
+              accessibilityLabel="Ocultar buses"
+              style={styles.hideBusesButton}
+            >
+              <Text style={styles.hideBusesText}>Ocultar buses</Text>
+            </Pressable>
+          ) : null}
+        </View>
 
         {loadingNetwork ? (
           <View style={styles.loadingRow}>
@@ -429,6 +493,15 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     marginBottom: 13,
   },
+  panelHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  panelHeaderText: {
+    flex: 1,
+  },
   panelTitle: {
     color: '#3F464D',
     fontSize: 18,
@@ -438,6 +511,19 @@ const styles = StyleSheet.create({
     color: '#718087',
     fontSize: 12,
     marginTop: 4,
+  },
+  hideBusesButton: {
+    backgroundColor: '#F2F5F0',
+    borderWidth: 1,
+    borderColor: '#B7CBD3',
+    borderRadius: 16,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+  },
+  hideBusesText: {
+    color: '#3F464D',
+    fontSize: 12,
+    fontWeight: '600',
   },
   loadingRow: {
     flexDirection: 'row',

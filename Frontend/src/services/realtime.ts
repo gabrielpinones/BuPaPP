@@ -42,6 +42,14 @@ export interface VehiclePositionEvent {
   at: string;
 }
 
+export interface TripEndedEvent {
+  tripId: number;
+  lineId: number;
+  status: 'FINISHED' | 'CANCELLED';
+  endReason: string | null;
+  endedAt: string | null;
+}
+
 export interface RequestStatusEvent {
   tripId: number;
   requestId: number;
@@ -71,6 +79,7 @@ export interface NotificationNewEvent {
 
 export type RealtimeEventMap = {
   'vehicle:position': VehiclePositionEvent;
+  'trip:ended': TripEndedEvent;
   'request:status': RequestStatusEvent;
   'stop:requested': StopRequestedEvent;
   'notification:new': NotificationNewEvent;
@@ -85,6 +94,7 @@ interface RoomAck {
 
 type ServerToClientEvents = {
   'vehicle:position': (payload: VehiclePositionEvent) => void;
+  'trip:ended': (payload: TripEndedEvent) => void;
   'request:status': (payload: RequestStatusEvent) => void;
   'stop:requested': (payload: StopRequestedEvent) => void;
   'notification:new': (payload: NotificationNewEvent) => void;
@@ -111,6 +121,7 @@ const inFlightTrips = new Set<number>();
 
 const listeners: Record<RealtimeEventName, Set<AnyRealtimeListener>> = {
   'vehicle:position': new Set(),
+  'trip:ended': new Set(),
   'request:status': new Set(),
   'stop:requested': new Set(),
   'notification:new': new Set(),
@@ -198,6 +209,7 @@ export function connectRealtime(): void {
   });
 
   nextSocket.on('vehicle:position', (payload) => dispatch('vehicle:position', payload));
+  nextSocket.on('trip:ended', (payload) => dispatch('trip:ended', payload));
   nextSocket.on('request:status', (payload) => dispatch('request:status', payload));
   nextSocket.on('stop:requested', (payload) => dispatch('stop:requested', payload));
   nextSocket.on('notification:new', (payload) => dispatch('notification:new', payload));
