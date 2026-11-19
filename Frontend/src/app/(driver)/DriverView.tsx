@@ -1,15 +1,25 @@
+import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { ApiError } from '@/services/api';
 import MapPanelLayout from '@/components/MapPanelLayout';
 import { useSignOut } from '@/hooks/use-sign-out';
 import { useSession } from '@/services/session';
 
-import { finishShift, finishTrip, getCurrentShift,
-  reportIncident, setVehicleStatus, startShift, startTrip,
-  type Shift, type TripStatus, type VehicleStatus,
+import {
+  finishShift,
+  finishTrip,
+  getCurrentShift,
+  reportIncident,
+  setVehicleStatus,
+  startShift,
+  startTrip,
+  type IncidentPhoto,
+  type Shift,
+  type TripStatus,
+  type VehicleStatus,
 } from '@/services/driverService';
 
 const STATUS_LABEL: Record<VehicleStatus, string> = {
@@ -24,7 +34,8 @@ const TRIP_LABEL: Record<TripStatus, string> = {
   FINISHED: 'Finalizado',
   CANCELLED: 'Cancelado',
 };
-const AT_START: VehicleStatus[] = ['OPERATIONAL', 'OPERATIONAL_WITH_OBSERVATIONS', 'OUT_OF_SERVICE'];
+// El backend rechaza iniciar turno con vehículo fuera de servicio (409 VEHICLE_NOT_OPERATIONAL).
+const AT_START: VehicleStatus[] = ['OPERATIONAL', 'OPERATIONAL_WITH_OBSERVATIONS'];
 const DURING: VehicleStatus[] = ['OPERATIONAL_WITH_OBSERVATIONS', 'OUT_OF_SERVICE'];
 const SEVERITY_LABEL = { LOW: 'Baja', MEDIUM: 'Media', HIGH: 'Alta' } as const;
 const TYPE_LABEL = { VEHICLE: 'Vehículo', ROUTE: 'Recorrido' } as const;
@@ -51,6 +62,7 @@ export default function DriverView() {
   const [incidentText, setIncidentText] = useState('');
   const [incidentType, setIncidentType] = useState<'VEHICLE' | 'ROUTE'>('VEHICLE');
   const [severity, setSeverity] = useState<'LOW' | 'MEDIUM' | 'HIGH'>('LOW');
+  const [incidentPhoto, setIncidentPhoto] = useState<IncidentPhoto | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -63,8 +75,21 @@ export default function DriverView() {
   }, []);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    let active = true;
+    getCurrentShift()
+      .then((data) => {
+        if (active) setShift(data);
+      })
+      .catch((e) => {
+        if (active) setMessage(errorText(e));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Ejecuta una acción del backend y vuelve a leer el turno.
   const run = async (action: () => Promise<unknown>, ok?: string) => {
@@ -104,11 +129,36 @@ export default function DriverView() {
     void run(() => setVehicleStatus(shift.id, selected, statusNote.trim()), 'Estado registrado.');
   };
 
+  const handlePickPhoto = async () => {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      setMessage('Se necesita permiso para acceder a tus fotos.');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.7,
+    });
+    if (result.canceled || result.assets.length === 0) return;
+    const asset = result.assets[0];
+    setIncidentPhoto({
+      uri: asset.uri,
+      mimeType: asset.mimeType ?? null,
+      fileName: asset.fileName ?? null,
+    });
+  };
+
   const handleIncident = () => {
     if (!incidentText.trim()) return setMessage('Escribe la descripción de la incidencia.');
     void run(async () => {
-      await reportIncident({ type: incidentType, severity, description: incidentText.trim() });
+      await reportIncident({
+        type: incidentType,
+        severity,
+        description: incidentText.trim(),
+        photo: incidentPhoto ?? undefined,
+      });
       setIncidentText('');
+      setIncidentPhoto(null);
     }, 'Incidencia enviada al administrador.');
   };
 
@@ -318,6 +368,31 @@ export default function DriverView() {
                       onChangeText={setIncidentText}
                       multiline
                     />
+                    {incidentPhoto ? (
+                      <View style={styles.photoPreviewRow}>
+                        <Image
+                          source={{ uri: incidentPhoto.uri }}
+                          style={styles.photoPreview}
+                          resizeMode="cover"
+                          accessibilityLabel="Vista previa de la foto de incidencia"
+                        />
+                        <Pressable
+                          style={[styles.photoRemoveButton, busy && styles.disabled]}
+                          onPress={() => setIncidentPhoto(null)}
+                          disabled={busy}
+                        >
+                          <Text style={styles.optionText}>Quitar foto</Text>
+                        </Pressable>
+                      </View>
+                    ) : (
+                      <Pressable
+                        style={[styles.photoButton, busy && styles.disabled]}
+                        onPress={() => void handlePickPhoto()}
+                        disabled={busy}
+                      >
+                        <Text style={styles.optionText}>Adjuntar foto (opcional)</Text>
+                      </Pressable>
+                    )}
                     <Pressable
                       style={[styles.secondaryButton, busy && styles.disabled]}
                       onPress={handleIncident}
@@ -410,6 +485,35 @@ const styles = StyleSheet.create({
     color: '#26343B',
     backgroundColor: '#F5F7F8',
     textAlignVertical: 'top',
+  },
+  photoButton: {
+    borderWidth: 1,
+    borderColor: '#C6D8DE',
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    backgroundColor: '#F5F7F8',
+    alignItems: 'center',
+  },
+  photoPreviewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  photoPreview: {
+    width: 64,
+    height: 64,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#C6D8DE',
+  },
+  photoRemoveButton: {
+    borderWidth: 1,
+    borderColor: '#C6D8DE',
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    backgroundColor: '#F5F7F8',
   },
   primaryButton: {
     height: 48,

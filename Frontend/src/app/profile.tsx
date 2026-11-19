@@ -1,6 +1,8 @@
 import { Redirect, useRouter } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { useAuthImage } from '@/hooks/use-auth-image';
 import { useSignOut } from '@/hooks/use-sign-out';
 import { useSession } from '@/services/session';
 
@@ -22,11 +24,15 @@ export default function ProfileScreen() {
   const router = useRouter();
   const { status, user } = useSession();
   const confirmSignOut = useSignOut();
+  const isGuest = status === 'guest';
+  const avatarSource = useAuthImage(isGuest ? null : user?.photoUrl);
+  const [failedUri, setFailedUri] = useState<string | null>(null);
 
   if (status === 'restoring') return null;
   if (status === 'none') return <Redirect href="/login" />;
 
-  const isGuest = status === 'guest';
+  const validAvatarSource =
+    avatarSource !== null && avatarSource.uri !== failedUri ? avatarSource : null;
 
   const handleBack = () => {
     if (router.canGoBack()) router.back();
@@ -46,7 +52,17 @@ export default function ProfileScreen() {
         <View style={styles.container}>
           <View style={styles.profileCard}>
             <View style={styles.avatar}>
-              <Text style={styles.avatarText}>👤</Text>
+              {validAvatarSource ? (
+                <Image
+                  source={validAvatarSource}
+                  style={styles.avatarImage}
+                  resizeMode="cover"
+                  onError={() => setFailedUri(validAvatarSource.uri ?? null)}
+                  accessibilityLabel={`Foto de perfil de ${user?.name ?? 'usuario'}`}
+                />
+              ) : (
+                <Text style={styles.avatarText}>👤</Text>
+              )}
             </View>
             <Text style={styles.name}>{isGuest ? 'Invitado' : user?.name ?? 'Usuario'}</Text>
             <View style={styles.badge}>
@@ -132,7 +148,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#DCE9EC',
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
+  avatarImage: { width: 80, height: 80, borderRadius: 40 },
   avatarText: { fontSize: 38 },
   name: { fontSize: 20, fontWeight: 'bold', color: '#26343B', marginTop: 14 },
   badge: {

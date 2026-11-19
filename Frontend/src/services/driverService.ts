@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+
 import { api } from './api';
 
 export type VehicleStatus =
@@ -56,9 +58,36 @@ export const startTrip = (tripId: number) => api.post(`/driver/trips/${tripId}/s
 export const finishTrip = (tripId: number, reasonNote?: string) =>
   api.post(`/driver/trips/${tripId}/finish`, { reasonNote });
 
-// Se envía como JSON (sin foto). Ver nota de la incidencia más abajo.
-export const reportIncident = (data: {
+export interface IncidentPhoto {
+  uri: string;
+  mimeType?: string | null;
+  fileName?: string | null;
+}
+
+// Envía la incidencia como multipart/form-data (JPG/PNG opcional, máx. 5 MB en el backend).
+export async function reportIncident(data: {
   type: 'VEHICLE' | 'ROUTE';
   severity: 'LOW' | 'MEDIUM' | 'HIGH';
   description: string;
-}) => api.post('/driver/incidents', data);
+  photo?: IncidentPhoto;
+}) {
+  const form = new FormData();
+  form.append('type', data.type);
+  form.append('severity', data.severity);
+  form.append('description', data.description);
+
+  if (data.photo) {
+    const type = data.photo.mimeType || 'image/jpeg';
+    const ext = type === 'image/png' ? 'png' : 'jpg';
+    const name = data.photo.fileName || `incidencia.${ext}`;
+
+    if (Platform.OS === 'web') {
+      const blob = await (await fetch(data.photo.uri)).blob();
+      form.append('photo', blob, name);
+    } else {
+      form.append('photo', { uri: data.photo.uri, name, type } as unknown as Blob);
+    }
+  }
+
+  return api.upload('/driver/incidents', form);
+}

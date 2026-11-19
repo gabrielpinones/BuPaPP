@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   FlatList,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -11,10 +12,14 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/services/api';
-import { getLines, type LineSummary } from '@/services/networkService';
-
-const normalize = (value: string) =>
-  value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+import {
+  getLines,
+  searchNetwork,
+  type LineSummary,
+  type NetworkSearchResult,
+  type SearchLineResult,
+  type Stop,
+} from '@/services/networkService';
 
 // Texto oscuro sobre colores de línea claros (p. ej. amarillo), blanco sobre los oscuros.
 const textOn = (hex: string) => {
@@ -24,8 +29,10 @@ const textOn = (hex: string) => {
   return luminance > 0.6 ? '#26343B' : '#FFFFFF';
 };
 
-function LineCard({ line }: { line: LineSummary }) {
-  const { start, end } = line.endpoints;
+function LineCard({ line }: { line: LineSummary | SearchLineResult }) {
+  const endpoints = 'endpoints' in line ? line.endpoints : null;
+  const start = endpoints?.start ?? null;
+  const end = endpoints?.end ?? null;
   const suspended = line.status === 'SUSPENDED';
 
   return (
@@ -42,22 +49,39 @@ function LineCard({ line }: { line: LineSummary }) {
           </Text>
         ) : null}
 
-        <View style={styles.badges}>
-          <View style={[styles.badge, line.inServiceNow ? styles.badgeOn : styles.badgeOff]}>
-            <Text style={styles.badgeText}>
-              {line.inServiceNow ? 'En horario' : 'Fuera de horario'}
-            </Text>
+        {'inServiceNow' in line || suspended ? (
+          <View style={styles.badges}>
+            {'inServiceNow' in line ? (
+              <View style={[styles.badge, line.inServiceNow ? styles.badgeOn : styles.badgeOff]}>
+                <Text style={styles.badgeText}>
+                  {line.inServiceNow ? 'En horario' : 'Fuera de horario'}
+                </Text>
+              </View>
+            ) : null}
+            {suspended ? (
+              <View style={[styles.badge, styles.badgeSuspended]}>
+                <Text style={[styles.badgeText, styles.badgeSuspendedText]}>Suspendida</Text>
+              </View>
+            ) : null}
           </View>
-          {suspended ? (
-            <View style={[styles.badge, styles.badgeSuspended]}>
-              <Text style={[styles.badgeText, styles.badgeSuspendedText]}>Suspendida</Text>
-            </View>
-          ) : null}
-        </View>
+        ) : null}
 
         {suspended && line.statusReason ? (
           <Text style={styles.reason}>{line.statusReason}</Text>
         ) : null}
+      </View>
+    </View>
+  );
+}
+
+function StopCard({ stop }: { stop: Stop }) {
+  return (
+    <View style={styles.card}>
+      <View style={styles.stopPill}>
+        <Text style={styles.stopCode}>{stop.code}</Text>
+      </View>
+      <View style={styles.cardBody}>
+        <Text style={styles.lineName}>{stop.name}</Text>
       </View>
     </View>
   );
@@ -83,6 +107,18 @@ export default function LinesScreen() {
   const [query, setQuery] = useState('');
 
   const [attempt, setAttempt] = useState(0);
+  const [searchAttempt, setSearchAttempt] = useState(0);
+  const [searchState, setSearchState] = useState<{
+    query: string;
+    loading: boolean;
+    error: string | null;
+    result: NetworkSearchResult | null;
+  }>({
+    query: '',
+    loading: false,
+    error: null,
+    result: null,
+  });
 
   useEffect(() => {
     let active = true;
@@ -103,18 +139,67 @@ export default function LinesScreen() {
     };
   }, [attempt]);
 
+  const trimmedQuery = query.trim();
+  const isSearching = trimmedQuery.length >= 2;
+
+  // Búsqueda remota con espera de 300 ms tras la última tecla; descarta respuestas viejas.
+  useEffect(() => {
+    if (trimmedQuery.length < 2) return;
+
+    let active = true;
+    const timer = setTimeout(() => {
+      setSearchState((prev) => ({
+        query: trimmedQuery,
+        loading: true,
+        error: null,
+        result: prev.query === trimmedQuery ? prev.result : null,
+      }));
+
+      searchNetwork(trimmedQuery)
+        .then((data) => {
+          if (!active) return;
+          setSearchState({
+            query: trimmedQuery,
+            loading: false,
+            error: null,
+            result: data,
+          });
+        })
+        .catch((e) => {
+          if (!active) return;
+          setSearchState({
+            query: trimmedQuery,
+            loading: false,
+            error: e instanceof ApiError ? e.message : 'No se pudo realizar la búsqueda.',
+            result: null,
+          });
+        });
+    }, 300);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [trimmedQuery, searchAttempt]);
+
   const retry = () => {
     setLoading(true);
     setAttempt((n) => n + 1);
   };
 
-  const filtered = useMemo(() => {
-    const term = normalize(query);
-    if (!term) return lines;
-    return lines.filter(
-      (line) => normalize(line.code).includes(term) || normalize(line.name).includes(term),
-    );
-  }, [lines, query]);
+  const retrySearch = () => {
+    setSearchState((prev) => ({ ...prev, loading: true, error: null }));
+    setSearchAttempt((n) => n + 1);
+  };
+
+  const linesById = useMemo(() => new Map(lines.map((line) => [line.id, line])), [lines]);
+
+  const searchedLines = useMemo(
+    () => (searchState.result?.lines ?? []).map((line) => linesById.get(line.id) ?? line),
+    [searchState.result, linesById],
+  );
+  const searchedStops = searchState.result?.stops ?? [];
+  const searchPending = isSearching && (searchState.loading || searchState.query !== trimmedQuery);
 
   return (
     <SafeAreaView style={styles.screen}>
@@ -126,10 +211,34 @@ export default function LinesScreen() {
         placeholder="Buscar por código o nombre"
         placeholderTextColor="#718087"
         autoCorrect={false}
-        accessibilityLabel="Buscar línea"
+        accessibilityLabel="Buscar línea o paradero"
       />
 
-      {loading ? (
+      {isSearching ? (
+        searchPending ? (
+          <View style={styles.center}>
+            <ActivityIndicator size="large" color="#26343B" />
+          </View>
+        ) : searchState.error ? (
+          <Message text={searchState.error} action="Reintentar" onAction={retrySearch} />
+        ) : searchedLines.length === 0 && searchedStops.length === 0 ? (
+          <Message text="Ninguna línea ni paradero coincide con la búsqueda." />
+        ) : (
+          <ScrollView contentContainerStyle={styles.list}>
+            {searchedLines.map((line) => (
+              <LineCard key={line.id} line={line} />
+            ))}
+            {searchedStops.length > 0 ? (
+              <View style={styles.stopsSection}>
+                <Text style={styles.sectionTitle}>Paraderos</Text>
+                {searchedStops.map((stop) => (
+                  <StopCard key={stop.id} stop={stop} />
+                ))}
+              </View>
+            ) : null}
+          </ScrollView>
+        )
+      ) : loading ? (
         <View style={styles.center}>
           <ActivityIndicator size="large" color="#26343B" />
         </View>
@@ -137,13 +246,11 @@ export default function LinesScreen() {
         <Message text={error} action="Reintentar" onAction={retry} />
       ) : (
         <FlatList
-          data={filtered}
+          data={lines}
           keyExtractor={(line) => String(line.id)}
           renderItem={({ item }) => <LineCard line={item} />}
           contentContainerStyle={styles.list}
-          ListEmptyComponent={
-            <Message text={query ? 'Ninguna línea coincide con la búsqueda.' : 'No hay líneas disponibles.'} />
-          }
+          ListEmptyComponent={<Message text="No hay líneas disponibles." />}
         />
       )}
     </SafeAreaView>
@@ -203,4 +310,16 @@ const styles = StyleSheet.create({
   badgeText: { color: '#26343B', fontSize: 11, fontWeight: '600' },
   badgeSuspendedText: { color: '#8A1F1A' },
   reason: { color: '#8A1F1A', fontSize: 12, marginTop: 2 },
+  stopsSection: { gap: 10, marginTop: 6 },
+  sectionTitle: { color: '#26343B', fontSize: 15, fontWeight: 'bold' },
+  stopPill: {
+    minWidth: 52,
+    height: 36,
+    paddingHorizontal: 10,
+    borderRadius: 18,
+    backgroundColor: '#DCE9EC',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stopCode: { color: '#26343B', fontWeight: 'bold', fontSize: 13 },
 });
