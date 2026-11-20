@@ -2,9 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import WebView, { type WebViewMessageEvent } from 'react-native-webview';
 
-import { DEFAULT_CENTER, DEFAULT_ZOOM, type MapMarker, type MapViewProps } from './types';
+import {
+  DEFAULT_CENTER,
+  DEFAULT_ZOOM,
+  type MapMarker,
+  type MapPolyline,
+  type MapViewProps,
+} from './types';
 
 const EMPTY_MARKERS: MapMarker[] = [];
+const EMPTY_POLYLINES: MapPolyline[] = [];
 
 // Construye el HTML estático del mapa una sola vez con Leaflet 1.9.4 y OpenStreetMap.
 function buildMapHtml(): string {
@@ -53,6 +60,7 @@ function buildMapHtml(): string {
         maxZoom: 19
       }).addTo(map);
 
+      var lineLayer = L.layerGroup().addTo(map);
       var markerLayer = L.layerGroup().addTo(map);
       var colorPattern = /^(#[0-9a-fA-F]{3,8}|[a-zA-Z]+|rgba?\\([\\d,\\s.%]+\\))$/;
 
@@ -118,6 +126,25 @@ function buildMapHtml(): string {
         }
       };
 
+      window.__setPolylines = function (input, fit) {
+        var list = typeof input === 'string' ? JSON.parse(input) : input;
+        if (!Array.isArray(list)) return;
+
+        lineLayer.clearLayers();
+        var bounds = [];
+
+        for (var i = 0; i < list.length; i++) {
+          var item = list[i];
+          if (!item || !Array.isArray(item.coords) || item.coords.length < 2) continue;
+          L.polyline(item.coords, { color: sanitizeColor(item.color), weight: 5, opacity: 0.85 }).addTo(lineLayer);
+          for (var j = 0; j < item.coords.length; j++) bounds.push(item.coords[j]);
+        }
+
+        if (fit && bounds.length > 1) {
+          map.fitBounds(bounds, { padding: [24, 24] });
+        }
+      };
+
       window.__setView = function (lat, lng, zoom) {
         if (typeof lat !== 'number' || typeof lng !== 'number') return;
         var targetZoom = typeof zoom === 'number' ? zoom : map.getZoom();
@@ -137,6 +164,8 @@ function serializeForInject(value: unknown): string {
 
 export default function MapView({
   markers = EMPTY_MARKERS,
+  polylines = EMPTY_POLYLINES,
+  fitToPolylines = false,
   center = DEFAULT_CENTER,
   zoom = DEFAULT_ZOOM,
   onMarkerPress,
@@ -158,13 +187,24 @@ export default function MapView({
     );
   }, [ready, markers]);
 
-  // Sincroniza centro y zoom cuando la vista está lista o cambian las props.
+  // Sincroniza los recorridos y, si se pide, encuadra el mapa en ellos.
   useEffect(() => {
     if (!ready) return;
+    const serialized = serializeForInject(polylines);
+    webviewRef.current?.injectJavaScript(
+      `if (window.__setPolylines) { window.__setPolylines(${serialized}, ${fitToPolylines ? 'true' : 'false'}); } true;`,
+    );
+  }, [ready, polylines, fitToPolylines]);
+
+  // Sincroniza centro y zoom cuando la vista está lista o cambian las props.
+  // Si el mapa encuadra recorridos, no se fuerza el centro por defecto.
+  const fitsPolylines = fitToPolylines && polylines.length > 0;
+  useEffect(() => {
+    if (!ready || fitsPolylines) return;
     webviewRef.current?.injectJavaScript(
       `if (window.__setView) { window.__setView(${center.lat}, ${center.lng}, ${zoom}); } true;`,
     );
-  }, [ready, center.lat, center.lng, zoom]);
+  }, [ready, fitsPolylines, center.lat, center.lng, zoom]);
 
   const handleLoad = useCallback(() => {
     setLoading(false);

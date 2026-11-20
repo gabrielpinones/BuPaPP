@@ -48,6 +48,14 @@
           "microphonePermission": false
         }
       ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "VoyBus usa la cámara para escanear el código QR del bus y vincularte a tu viaje.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
       "expo-notifications",
       "expo-status-bar",
       "expo-web-browser"

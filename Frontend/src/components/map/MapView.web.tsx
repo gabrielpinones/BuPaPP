@@ -1,16 +1,24 @@
 import type * as Leaflet from 'leaflet';
 import type * as ReactLeaflet from 'react-leaflet';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { DEFAULT_CENTER, DEFAULT_ZOOM, type MapMarker, type MapViewProps } from './types';
+import {
+  DEFAULT_CENTER,
+  DEFAULT_ZOOM,
+  type MapMarker,
+  type MapPolyline,
+  type MapViewProps,
+} from './types';
 
 const EMPTY_MARKERS: MapMarker[] = [];
+const EMPTY_POLYLINES: MapPolyline[] = [];
 
 interface LoadedMapModules {
   MapContainer: typeof ReactLeaflet.MapContainer;
   TileLayer: typeof ReactLeaflet.TileLayer;
   Marker: typeof ReactLeaflet.Marker;
   Popup: typeof ReactLeaflet.Popup;
+  Polyline: typeof ReactLeaflet.Polyline;
   L: typeof Leaflet;
   stopIcon: Leaflet.DivIcon;
 }
@@ -27,12 +35,20 @@ function sanitizeColor(color: string | undefined, fallback: string): string {
 
 export default function MapView({
   markers = EMPTY_MARKERS,
+  polylines = EMPTY_POLYLINES,
+  fitToPolylines = false,
   center = DEFAULT_CENTER,
   zoom = DEFAULT_ZOOM,
   onMarkerPress,
 }: MapViewProps) {
   const [mapModules, setMapModules] = useState<LoadedMapModules | null>(null);
   const mapRef = useRef<Leaflet.Map | null>(null);
+  // El mapa se crea después del primer render; se guarda también en estado para reaccionar.
+  const [mapInstance, setMapInstance] = useState<Leaflet.Map | null>(null);
+  const attachMap = useCallback((map: Leaflet.Map | null) => {
+    mapRef.current = map;
+    setMapInstance(map);
+  }, []);
 
   // Carga perezosa de Leaflet y su hoja de estilos solo en web.
   useEffect(() => {
@@ -69,6 +85,7 @@ export default function MapView({
             TileLayer: reactLeaflet.TileLayer,
             Marker: reactLeaflet.Marker,
             Popup: reactLeaflet.Popup,
+            Polyline: reactLeaflet.Polyline,
             L,
             stopIcon,
           });
@@ -89,6 +106,14 @@ export default function MapView({
   useEffect(() => {
     mapRef.current?.setView([center.lat, center.lng], zoom);
   }, [center.lat, center.lng, zoom]);
+
+  // Encuadra los recorridos cuando se pide y hay puntos.
+  useEffect(() => {
+    if (!fitToPolylines || !mapInstance || !mapModules) return;
+    const points = polylines.flatMap((line) => line.coords);
+    if (points.length < 2) return;
+    mapInstance.fitBounds(mapModules.L.latLngBounds(points), { padding: [24, 24] });
+  }, [fitToPolylines, polylines, mapInstance, mapModules]);
 
   // Construye y reutiliza los íconos según tipo y color del marcador.
   const iconsByMarkerId = useMemo(() => {
@@ -122,11 +147,11 @@ export default function MapView({
     return null;
   }
 
-  const { MapContainer, TileLayer, Marker, Popup, stopIcon } = mapModules;
+  const { MapContainer, TileLayer, Marker, Popup, Polyline, stopIcon } = mapModules;
 
   return (
     <MapContainer
-      ref={mapRef}
+      ref={attachMap}
       center={[center.lat, center.lng]}
       zoom={zoom}
       scrollWheelZoom
@@ -136,6 +161,14 @@ export default function MapView({
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
+
+      {polylines.map((line) => (
+        <Polyline
+          key={line.id}
+          positions={line.coords}
+          pathOptions={{ color: sanitizeColor(line.color, '#3F464D'), weight: 5, opacity: 0.85 }}
+        />
+      ))}
 
       {markers.map((marker) => (
         <Marker

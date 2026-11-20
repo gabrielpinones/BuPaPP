@@ -8,8 +8,18 @@ export interface MapMarker {
   color?: string;
 }
 
+// Trazo de un recorrido; coords en orden [lat, lng].
+export interface MapPolyline {
+  id: string;
+  coords: [number, number][];
+  color?: string;
+}
+
 export interface MapViewProps {
   markers?: MapMarker[];
+  polylines?: MapPolyline[];
+  // Si es true, el mapa encuadra los trazos cada vez que cambian.
+  fitToPolylines?: boolean;
   center?: { lat: number; lng: number };
   zoom?: number;
   onMarkerPress?: (marker: MapMarker) => void;

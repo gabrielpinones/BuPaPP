@@ -4,11 +4,13 @@ import { ApiError, setSessionExpiredHandler } from './api';
 import {
   clearLocalSession,
   completeTwoFactorLogin,
+  getCurrentUser,
   isAdmin,
   isDriver,
   loginUser,
   logoutUser,
   restoreSession,
+  type LoginResult,
   type User,
 } from './authService';
 import {
@@ -37,6 +39,12 @@ interface SessionValue {
   continueAsGuest: () => Promise<void>;
   signOut: () => Promise<void>;
   clearNotice: () => void;
+  // Aplica un resultado de login obtenido fuera de signIn (por ejemplo, Google).
+  applyLoginResult: (result: LoginResult) => Promise<'ok' | '2fa'>;
+  // Vuelve a leer GET /me, por ejemplo después de editar el perfil.
+  refreshUser: () => Promise<void>;
+  // Cierra la sesión solo en el dispositivo y deja un aviso; para cuando el backend ya revocó la sesión.
+  endLocalSession: (notice?: string) => Promise<void>;
 }
 
 const SessionContext = createContext<SessionValue | null>(null);
@@ -173,6 +181,33 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const clearNotice = useCallback(() => setNotice(null), []);
 
+  const applyLoginResult = useCallback(
+    async (result: LoginResult): Promise<'ok' | '2fa'> => {
+      if (result.status === '2fa') {
+        setPendingTwoFactor({ pendingToken: result.pendingToken });
+        return '2fa';
+      }
+      await endGuestSession();
+      setNotice(null);
+      applyUser(result.user);
+      return 'ok';
+    },
+    [applyUser],
+  );
+
+  const refreshUser = useCallback(async () => {
+    const next = await getCurrentUser();
+    setUser(next);
+  }, []);
+
+  const endLocalSession = useCallback(
+    async (message?: string) => {
+      await expireSession();
+      setNotice(message ?? null);
+    },
+    [expireSession],
+  );
+
   const value = useMemo(
     () => ({
       status,
@@ -186,6 +221,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       continueAsGuest,
       signOut,
       clearNotice,
+      applyLoginResult,
+      refreshUser,
+      endLocalSession,
     }),
     [
       status,
@@ -199,6 +237,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       continueAsGuest,
       signOut,
       clearNotice,
+      applyLoginResult,
+      refreshUser,
+      endLocalSession,
     ],
   );
 
