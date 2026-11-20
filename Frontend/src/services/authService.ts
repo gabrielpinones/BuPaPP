@@ -142,22 +142,151 @@ export async function logoutUser() {
   }
 }
 
-export function registerAccount(data: {
+export interface RegisterResponse {
+  registered: boolean;
+  message: string;
+  userId: number;
+}
+
+export interface RegisterAccountInput {
   name: string;
   email: string;
   password: string;
   confirmPassword: string;
-}) {
-  return api.post<{ registered: boolean; message: string; userId: number }>('/auth/register', {
+}
+
+export interface RegisterPhoneInput {
+  name: string;
+  phone: string;
+  password: string;
+  confirmPassword: string;
+}
+
+export interface VerifyAccountResponse {
+  verified?: boolean;
+  message?: string;
+}
+
+export interface MessageResponse {
+  message: string;
+}
+
+export interface GoogleAuthSessionResponse extends AuthSessionResponse {
+  isNew: boolean;
+}
+
+export type GoogleLoginResponse = GoogleAuthSessionResponse | TwoFactorChallengeResponse;
+
+export interface ChangePasswordInput {
+  currentPassword: string;
+  password: string;
+  confirmPassword: string;
+}
+
+export interface ChangePasswordResponse {
+  changed: boolean;
+}
+
+export interface ConfirmPhoneRecoveryInput {
+  phone: string;
+  code: string;
+  password: string;
+  confirmPassword: string;
+}
+
+export interface ConfirmPhoneRecoveryResponse {
+  reset: boolean;
+}
+
+export type EnableTwoFactorInput = { password: string } | { idToken: string };
+
+export interface EnableTwoFactorResponse {
+  secret: string;
+  keyUri: string;
+}
+
+export interface ConfirmTwoFactorSetupResponse {
+  enabled: boolean;
+}
+
+export interface DisableTwoFactorResponse {
+  disabled: boolean;
+}
+
+function identifierPayload(identifier: string): { email: string } | { phone: string } {
+  const normalized = normalizeIdentifier(identifier);
+  return normalized.includes('@') ? { email: normalized } : { phone: normalized };
+}
+
+export function registerAccount(data: RegisterAccountInput) {
+  return api.post<RegisterResponse>('/auth/register', {
     ...data,
     termsAccepted: true,
   });
 }
 
-export function verifyAccount(email: string, code: string) {
-  return api.post('/auth/verify', { email, code });
+export function registerPhone(data: RegisterPhoneInput) {
+  return api.post<RegisterResponse>('/auth/register/phone', {
+    ...data,
+    phone: normalizeIdentifier(data.phone),
+    termsAccepted: true,
+  });
 }
 
-export function resendVerificationCode(email: string) {
-  return api.post('/auth/resend-code', { email });
+export function verifyAccount(identifier: string, code: string) {
+  return api.post<VerifyAccountResponse>('/auth/verify', {
+    ...identifierPayload(identifier),
+    code,
+  });
+}
+
+export function resendVerificationCode(identifier: string) {
+  return api.post<MessageResponse>('/auth/resend-code', identifierPayload(identifier));
+}
+
+export async function loginWithGoogle(idToken: string): Promise<LoginResult> {
+  const response = await api.post<GoogleLoginResponse>('/auth/google', { idToken });
+
+  if ('twoFactorRequired' in response) {
+    return { status: '2fa', pendingToken: response.pendingToken };
+  }
+
+  const session = await saveSessionToken(response.token);
+  return { status: 'ok', ...session };
+}
+
+export function forgotPassword(email: string) {
+  return api.post<MessageResponse>('/auth/password/forgot', {
+    email: email.trim().toLowerCase(),
+  });
+}
+
+// El backend revoca todas las sesiones (incluida la actual): la pantalla debe llamar session.endLocalSession después.
+export function changePassword(data: ChangePasswordInput) {
+  return api.post<ChangePasswordResponse>('/auth/password/change', data);
+}
+
+export function requestPhoneRecovery(phone: string) {
+  return api.post<MessageResponse>('/auth/recovery/phone', {
+    phone: normalizeIdentifier(phone),
+  });
+}
+
+export function confirmPhoneRecovery(data: ConfirmPhoneRecoveryInput) {
+  return api.post<ConfirmPhoneRecoveryResponse>('/auth/recovery/phone/confirm', {
+    ...data,
+    phone: normalizeIdentifier(data.phone),
+  });
+}
+
+export function enableTwoFactor(input: EnableTwoFactorInput) {
+  return api.post<EnableTwoFactorResponse>('/auth/2fa/enable', input);
+}
+
+export function confirmTwoFactorSetup(code: string) {
+  return api.post<ConfirmTwoFactorSetupResponse>('/auth/2fa/confirm', { code });
+}
+
+export function disableTwoFactor(code: string) {
+  return api.post<DisableTwoFactorResponse>('/auth/2fa/disable', { code });
 }

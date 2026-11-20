@@ -3,6 +3,10 @@ import * as Crypto from 'expo-crypto';
 import { api } from './api';
 import type { RouteDirection } from './networkService';
 import type { StopRequestCloseReason } from './realtime';
+import { readItem, removeItem, saveItem } from './storage';
+
+const ACTIVE_LINK_KEY = 'voybus_active_link_id';
+const LINK_CODE_PATTERN = /\b(VB-\d{6})\b/i;
 
 export type LinkMethod = 'QR' | 'CODE';
 
@@ -80,6 +84,7 @@ export interface CreateStopRequestResponse {
   duplicated: boolean;
 }
 
+// Posibles errores: 404 LINK_CODE_NOT_FOUND, 409 ALREADY_LINKED, 429 RATE_LIMITED.
 export function createLink(body: CreateLinkBody) {
   return api.post<CreateLinkResponse>('/links', body);
 }
@@ -92,14 +97,42 @@ export function unlink(linkId: number) {
   return api.post<UnlinkResponse>(`/links/${linkId}/unlink`);
 }
 
-// Genera una clave UUID por intento o reutiliza la recibida en reintentos (C50).
+// Genera una clave UUID por intento del usuario para reutilizarla en reintentos.
+export function newIdempotencyKey(): string {
+  return Crypto.randomUUID();
+}
+
+// Posibles errores: 409 OPEN_REQUEST_EXISTS, TOO_CLOSE_TO_STOP, STOP_ALREADY_PASSED, TRIP_NOT_IN_PROGRESS, LINKAGE_CLOSED; 429 STOP_REQUEST_LIMIT.
 export function requestStop(linkId: number, body: RequestStopBody, idempotencyKey?: string) {
-  const key = idempotencyKey || Crypto.randomUUID();
+  const key = idempotencyKey || newIdempotencyKey();
   return api.post<CreateStopRequestResponse>(`/links/${linkId}/stop-requests`, body, {
     headers: { 'Idempotency-Key': key },
   });
 }
 
+// Solo cancela solicitudes en estado SENT (si no, responde 409 REQUEST_NOT_SENT).
 export function cancelStopRequest(linkId: number, requestId: number) {
   return api.post<StopRequestItem>(`/links/${linkId}/stop-requests/${requestId}/cancel`);
+}
+
+export async function saveActiveLinkId(id: number): Promise<void> {
+  await saveItem(ACTIVE_LINK_KEY, String(id));
+}
+
+export async function readActiveLinkId(): Promise<number | null> {
+  const raw = await readItem(ACTIVE_LINK_KEY);
+  if (!raw) return null;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+export async function clearActiveLinkId(): Promise<void> {
+  await removeItem(ACTIVE_LINK_KEY);
+}
+
+// Extrae VB-NNNNNN desde un código suelto o desde la URL del QR; devuelve en mayúsculas o null.
+// Se busca en el texto completo: el URL de React Native no implementa todo searchParams.
+export function extractLinkCode(scanned: string): string | null {
+  const match = LINK_CODE_PATTERN.exec(scanned.trim());
+  return match ? match[1].toUpperCase() : null;
 }

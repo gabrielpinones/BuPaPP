@@ -89,9 +89,43 @@ export interface NetworkSearchResult {
   stops: Stop[];
 }
 
+export interface StopLineRef {
+  lineId: number;
+  code: string;
+  name: string;
+  color: string;
+  direction: RouteDirection;
+  routeId: number;
+}
+
+export interface StopDetail {
+  id: number;
+  code: string;
+  name: string;
+  latitude: number;
+  longitude: number;
+  isActive: boolean;
+  lines: StopLineRef[];
+}
+
 export const getLines = () => api.get<LineSummary[]>('/lines');
 
 export const getLine = (id: number) => api.get<LineDetail>(`/lines/${id}`);
+
+export const getStop = (id: number) => api.get<StopDetail>(`/stops/${id}`);
+
+// Convierte geometría GeoJSON [lng, lat] a [lat, lng][]; sin geometría usa los paraderos en orden.
+export function routeToCoords(route: Pick<LineRoute, 'geometry' | 'stops'>): [number, number][] {
+  const coordinates = route.geometry?.coordinates;
+  if (coordinates && coordinates.length > 0) {
+    return coordinates.map(([lng, lat]) => [lat, lng]);
+  }
+  return route.stops
+    .toSorted((a, b) => a.stopOrder - b.stopOrder)
+    .flatMap((entry) =>
+      entry.stop ? [[entry.stop.latitude, entry.stop.longitude] as [number, number]] : [],
+    );
+}
 
 // En el backend near usa 'lat,lon' y bbox usa 'minLon,minLat,maxLon,maxLat' (red/schemas.js).
 export function getStops(params: GetStopsParams = {}) {
