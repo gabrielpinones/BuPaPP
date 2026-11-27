@@ -910,7 +910,9 @@ describe('recuperación y cambio de contraseña (ACC-04, C18, C19, C20)', () => 
         password: 'Cambio#Clave1',
         confirmPassword: 'Cambio#Clave1',
       })
-      .expect(401);
+      .expect(401)
+      // Una contraseña mal escrita no es una sesión vencida: el cliente no debe cerrar la sesión.
+      .then((r) => expect(r.body.error.code).toBe('UNAUTHORIZED'));
 
     const user = await User.findOne({ where: { email: 'cambia@correo.cl' } });
     expect(user.failedLoginAttempts).toBe(1); // C18: mismo contador
@@ -924,7 +926,11 @@ describe('recuperación y cambio de contraseña (ACC-04, C18, C19, C20)', () => 
         confirmPassword: 'Cambio#Clave1',
       })
       .expect(200);
-    await agent().get('/api/v1/me').set('Authorization', `Bearer ${token}`).expect(401);
+    await agent()
+      .get('/api/v1/me')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(401)
+      .then((r) => expect(r.body.error.code).toBe('SESSION_EXPIRED'));
     await login('cambia@correo.cl', 'Cambio#Clave1').then((r) => expect(r.status).toBe(200));
   });
 });
