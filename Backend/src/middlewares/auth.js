@@ -1,7 +1,7 @@
 import { Session, User, GuestSession } from '../db/models/index.js';
 import { SESSION } from '../config/constants.js';
 import { verifySessionToken } from '../shared/jwt.js';
-import { UnauthorizedError, ForbiddenError } from '../shared/errors.js';
+import { ForbiddenError, SessionExpiredError, UnauthorizedError } from '../shared/errors.js';
 
 // Autenticación por JWT (convenciones del documento de decisiones):
 // - usuario: el jti del token debe existir en sessions y no estar revocado
@@ -18,7 +18,7 @@ async function authenticateGuest(payload, req) {
   const guest = await GuestSession.findByPk(payload.sub);
   const now = new Date();
   if (!guest || guest.expiresAt <= now) {
-    throw new UnauthorizedError('La sesión de invitado venció; crea una nueva');
+    throw new SessionExpiredError('La sesión de invitado venció; crea una nueva');
   }
   // Ventana deslizante: 24 h desde la última actividad.
   guest.lastSeenAt = now;
@@ -31,15 +31,15 @@ async function authenticateUser(payload, req) {
   const session = await Session.findOne({ where: { jti: payload.jti } });
   const now = new Date();
   if (!session || session.revokedAt !== null || session.expiresAt <= now) {
-    throw new UnauthorizedError('La sesión está cerrada o vencida; inicia sesión de nuevo');
+    throw new SessionExpiredError();
   }
   const user = await User.findByPk(session.userId);
   if (!user || user.status !== 'ACTIVE') {
-    throw new UnauthorizedError('La cuenta no está disponible');
+    throw new SessionExpiredError('La cuenta no está disponible');
   }
   // La sesión nació con otra versión de la contraseña (se cambió mientras ingresaba).
   if (session.passwordVersion !== user.passwordVersion) {
-    throw new UnauthorizedError('La sesión está cerrada o vencida; inicia sesión de nuevo');
+    throw new SessionExpiredError();
   }
   req.auth = { kind: 'user', user, session, role: user.role, userId: user.id };
 }
@@ -49,7 +49,7 @@ export async function requireAuth(req, _res, next) {
     const token = bearerToken(req);
     if (!token) throw new UnauthorizedError('Debes iniciar sesión');
     const payload = verifySessionToken(token);
-    if (!payload) throw new UnauthorizedError('La sesión no es válida o venció');
+    if (!payload) throw new SessionExpiredError('La sesión no es válida o venció');
     if (payload.role === 'GUEST') {
       await authenticateGuest(payload, req);
     } else {
