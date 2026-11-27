@@ -67,13 +67,23 @@ export interface CreateLinkResponse {
   stops: PendingTripStop[];
 }
 
+// Última posición del bus mientras la vinculación está activa; `stale` = sin señal
+// reciente (más antigua que stale_location_seconds). Sigue llegando aunque el mapa
+// público ya oculte el bus.
+export interface LinkTripPosition {
+  latitude: number;
+  longitude: number;
+  at: string;
+  stale: boolean;
+}
+
 export interface LinkState {
   id: number;
   status: 'ACTIVE' | 'CLOSED';
   endReason: LinkEndReason | null;
   linkedAt: string;
   unlinkedAt: string | null;
-  trip: LinkTripSummary | null;
+  trip: (LinkTripSummary & { position: LinkTripPosition | null }) | null;
   stops: PendingTripStop[];
   requests: StopRequestItem[];
 }
