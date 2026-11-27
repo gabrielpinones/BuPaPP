@@ -5,6 +5,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import MapView from '@/components/map/MapView';
 import { DEFAULT_CENTER, type MapMarker } from '@/components/map/types';
+import { Palette } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/services/api';
 import { getLineLive, type LiveVehicle } from '@/services/liveService';
 import { getLines, getStops, type LineSummary, type Stop } from '@/services/networkService';
@@ -40,6 +42,7 @@ function getErrorMessage(error: unknown, fallback: string): string {
 
 export default function HomeScreen() {
   const router = useRouter();
+  const colors = useTheme();
   const { status } = useSession();
   const isGuest = status === 'guest';
 
@@ -274,22 +277,31 @@ export default function HomeScreen() {
     : 'Selecciona un código arriba';
 
   return (
-    <SafeAreaView style={styles.screen}>
+    <SafeAreaView style={[styles.screen, { backgroundColor: colors.background }]}>
       <MapView markers={markers} />
 
-      <View style={styles.header}>
+      <View
+        style={[
+          styles.header,
+          {
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+            shadowColor: Palette.ink,
+          },
+        ]}
+      >
         <View>
-          <Text style={styles.brand}>BuPPaP</Text>
-          <Text style={styles.subtitle}>Transporte en Antofagasta</Text>
+          <Text style={[styles.brand, { color: colors.text }]}>VoyBus</Text>
+          <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Transporte en Antofagasta</Text>
         </View>
 
         <View style={styles.headerActions}>
-          <View style={styles.statusBadge}>
-            <Text style={styles.statusText}>{isGuest ? 'Invitado' : 'Usuario'}</Text>
+          <View style={[styles.statusBadge, { backgroundColor: colors.background, borderColor: colors.border }]}>
+            <Text style={[styles.statusText, { color: colors.text }]}>{isGuest ? 'Invitado' : 'Usuario'}</Text>
           </View>
 
           <Pressable
-            style={styles.profileButton}
+            style={[styles.profileButton, { backgroundColor: colors.background, borderColor: colors.border }]}
             onPress={() => router.push('/profile')}
             accessibilityRole="button"
             accessibilityLabel="Abrir mi perfil"
@@ -299,13 +311,22 @@ export default function HomeScreen() {
         </View>
       </View>
 
-      <View style={styles.bottomPanel}>
-        <View style={styles.panelHandle} />
+      <View
+        style={[
+          styles.bottomPanel,
+          {
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+            shadowColor: Palette.ink,
+          },
+        ]}
+      >
+        <View style={[styles.panelHandle, { backgroundColor: colors.border }]} />
 
         <View style={styles.panelHeader}>
           <View style={styles.panelHeaderText}>
-            <Text style={styles.panelTitle}>Transporte en el mapa</Text>
-            <Text style={styles.panelSubtitle}>
+            <Text style={[styles.panelTitle, { color: colors.text }]}>Transporte en el mapa</Text>
+            <Text style={[styles.panelSubtitle, { color: colors.textSecondary }]}>
               {selectedLine
                 ? `Antofagasta · Línea ${selectedLine.code}`
                 : 'Antofagasta · Red en vivo'}
@@ -317,17 +338,17 @@ export default function HomeScreen() {
               onPress={handleHideBuses}
               accessibilityRole="button"
               accessibilityLabel="Ocultar buses"
-              style={styles.hideBusesButton}
+              style={[styles.hideBusesButton, { backgroundColor: colors.background, borderColor: colors.border }]}
             >
-              <Text style={styles.hideBusesText}>Ocultar buses</Text>
+              <Text style={[styles.hideBusesText, { color: colors.text }]}>Ocultar buses</Text>
             </Pressable>
           ) : null}
         </View>
 
         {loadingNetwork ? (
           <View style={styles.loadingRow}>
-            <ActivityIndicator size="small" color="#496F5B" />
-            <Text style={styles.loadingText}>Cargando líneas disponibles…</Text>
+            <ActivityIndicator size="small" color={colors.primary} />
+            <Text style={[styles.loadingText, { color: colors.text }]}>Cargando líneas disponibles…</Text>
           </View>
         ) : lines.length > 0 ? (
           <ScrollView
@@ -338,7 +359,7 @@ export default function HomeScreen() {
           >
             {lines.map((line) => {
               const isSelected = line.id === selectedLineId;
-              const chipColor = line.color || '#496F5B';
+              const chipColor = line.color || colors.primary;
 
               return (
                 <Pressable
@@ -350,17 +371,17 @@ export default function HomeScreen() {
                   style={[
                     styles.lineChip,
                     isSelected
-                      ? { backgroundColor: chipColor, borderColor: chipColor }
-                      : { borderColor: chipColor },
+                      ? { backgroundColor: colors.primary, borderColor: colors.border }
+                      : { backgroundColor: colors.background, borderColor: chipColor },
                   ]}
                 >
-                  <View
+                  <View style={[styles.chipDot, { backgroundColor: chipColor }]} />
+                  <Text
                     style={[
-                      styles.chipDot,
-                      { backgroundColor: isSelected ? '#FFFFFF' : chipColor },
+                      styles.chipText,
+                      { color: isSelected ? colors.onPrimary : colors.text },
                     ]}
-                  />
-                  <Text style={[styles.chipText, isSelected && styles.chipTextSelected]}>
+                  >
                     {line.code}
                   </Text>
                 </Pressable>
@@ -368,12 +389,21 @@ export default function HomeScreen() {
             })}
           </ScrollView>
         ) : !networkError ? (
-          <Text style={styles.emptyLinesText}>No hay líneas disponibles en este momento.</Text>
+          <Text style={[styles.emptyLinesText, { color: colors.textSecondary }]}>No hay líneas disponibles en este momento.</Text>
         ) : null}
 
         {activeError ? (
-          <View style={styles.errorBanner}>
-            <Text style={styles.errorText}>{activeError}</Text>
+          <View
+            style={[
+              styles.errorBanner,
+              {
+                backgroundColor: colors.noticeSurface,
+                borderColor: colors.noticeBorder,
+                borderLeftColor: colors.error,
+              },
+            ]}
+          >
+            <Text style={[styles.errorText, { color: colors.noticeText }]}>{activeError}</Text>
           </View>
         ) : null}
 
@@ -381,16 +411,16 @@ export default function HomeScreen() {
           <View style={styles.legendItem}>
             <Text style={styles.busIcon}>🚌</Text>
             <View style={styles.legendTextBox}>
-              <Text style={styles.legendTitle}>{busesLegendTitle}</Text>
-              <Text style={styles.legendDescription}>{busesLegendDescription}</Text>
+              <Text style={[styles.legendTitle, { color: colors.text }]}>{busesLegendTitle}</Text>
+              <Text style={[styles.legendDescription, { color: colors.textSecondary }]}>{busesLegendDescription}</Text>
             </View>
           </View>
 
           <View style={styles.legendItem}>
-            <View style={styles.stopIcon} />
+            <View style={[styles.stopIcon, { backgroundColor: colors.text, borderColor: colors.border }]} />
             <View style={styles.legendTextBox}>
-              <Text style={styles.legendTitle}>{stopsLegendTitle}</Text>
-              <Text style={styles.legendDescription}>Radio de 3 km</Text>
+              <Text style={[styles.legendTitle, { color: colors.text }]}>{stopsLegendTitle}</Text>
+              <Text style={[styles.legendDescription, { color: colors.textSecondary }]}>Radio de 3 km</Text>
             </View>
           </View>
         </View>
@@ -402,7 +432,6 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: '#F2F5F0',
   },
   header: {
     position: 'absolute',
@@ -410,16 +439,13 @@ const styles = StyleSheet.create({
     left: 16,
     right: 16,
     zIndex: 1000,
-    backgroundColor: '#FFFFFF',
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#B7CBD3',
     padding: 14,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     elevation: 5,
-    shadowColor: '#000',
     shadowOpacity: 0.12,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 3 },
@@ -427,11 +453,9 @@ const styles = StyleSheet.create({
   brand: {
     fontSize: 21,
     fontWeight: 'bold',
-    color: '#3F464D',
   },
   subtitle: {
     fontSize: 12,
-    color: '#718087',
     marginTop: 3,
   },
   headerActions: {
@@ -440,15 +464,12 @@ const styles = StyleSheet.create({
     gap: 9,
   },
   statusBadge: {
-    backgroundColor: '#F2F5F0',
     borderWidth: 1,
-    borderColor: '#B7CBD3',
     paddingHorizontal: 11,
     paddingVertical: 7,
     borderRadius: 18,
   },
   statusText: {
-    color: '#3F464D',
     fontSize: 12,
     fontWeight: '600',
   },
@@ -456,9 +477,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: '#F2F5F0',
     borderWidth: 1,
-    borderColor: '#B7CBD3',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -471,16 +490,13 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     zIndex: 1000,
-    backgroundColor: '#FFFFFF',
     borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
     borderWidth: 1,
-    borderColor: '#B7CBD3',
     paddingHorizontal: 22,
     paddingTop: 10,
     paddingBottom: 18,
     elevation: 8,
-    shadowColor: '#000',
     shadowOpacity: 0.12,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: -3 },
@@ -489,7 +505,6 @@ const styles = StyleSheet.create({
     width: 38,
     height: 4,
     borderRadius: 4,
-    backgroundColor: '#B7CBD3',
     alignSelf: 'center',
     marginBottom: 13,
   },
@@ -503,25 +518,20 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   panelTitle: {
-    color: '#3F464D',
     fontSize: 18,
     fontWeight: 'bold',
   },
   panelSubtitle: {
-    color: '#718087',
     fontSize: 12,
     marginTop: 4,
   },
   hideBusesButton: {
-    backgroundColor: '#F2F5F0',
     borderWidth: 1,
-    borderColor: '#B7CBD3',
     borderRadius: 16,
     paddingHorizontal: 11,
     paddingVertical: 7,
   },
   hideBusesText: {
-    color: '#3F464D',
     fontSize: 12,
     fontWeight: '600',
   },
@@ -532,7 +542,6 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   loadingText: {
-    color: '#3F464D',
     fontSize: 12,
   },
   chipsScroll: {
@@ -548,41 +557,33 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#F2F5F0',
     borderWidth: 1.5,
     borderRadius: 18,
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
   chipDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
   },
   chipText: {
-    color: '#3F464D',
     fontSize: 13,
     fontWeight: '700',
   },
-  chipTextSelected: {
-    color: '#FFFFFF',
-  },
   emptyLinesText: {
-    color: '#718087',
     fontSize: 12,
     marginTop: 12,
   },
   errorBanner: {
     marginTop: 12,
-    backgroundColor: '#FDECEC',
     borderWidth: 1,
-    borderColor: '#E5A3A3',
+    borderLeftWidth: 4,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
   errorText: {
-    color: '#8C2D2D',
     fontSize: 12,
     lineHeight: 17,
   },
@@ -604,23 +605,19 @@ const styles = StyleSheet.create({
   busIcon: {
     fontSize: 24,
   },
-  // Mismo aspecto que el paradero del mapa (punto celeste con borde oscuro).
+  // Mismo aspecto que el paradero del mapa (punto oscuro con borde).
   stopIcon: {
     width: 14,
     height: 14,
     borderRadius: 7,
-    backgroundColor: '#B7CBD3',
     borderWidth: 2,
-    borderColor: '#3F464D',
     marginHorizontal: 5,
   },
   legendTitle: {
-    color: '#3F464D',
     fontSize: 13,
     fontWeight: 'bold',
   },
   legendDescription: {
-    color: '#718087',
     fontSize: 11,
     marginTop: 3,
   },

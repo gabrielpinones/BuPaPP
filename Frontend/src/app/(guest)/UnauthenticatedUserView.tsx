@@ -2,36 +2,38 @@ import { useRouter } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useSignOut } from '@/hooks/use-sign-out';
+import { useTheme } from '@/hooks/use-theme';
 
 export default function UnauthenticatedUserView() {
   const router = useRouter();
   const confirmSignOut = useSignOut();
+  const colors = useTheme();
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>BuPPaP</Text>
-      <Text style={styles.subtitle}>Modo invitado</Text>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <Text style={[styles.title, { color: colors.text }]}>VoyBus</Text>
+      <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Modo invitado</Text>
 
-      <Text style={styles.description}>
+      <Text style={[styles.description, { color: colors.textSecondary }]}>
         Consulta líneas, paraderos y buses sin crear una cuenta.
       </Text>
 
-      <Text style={styles.info}>
+      <Text style={[styles.info, { color: colors.textSecondary }]}>
         Sesión temporal activa
       </Text>
 
       <Pressable
-        style={styles.button}
+        style={[styles.button, { backgroundColor: colors.primary }]}
         onPress={() => router.push('/login')}
       >
-        <Text style={styles.buttonText}>Iniciar sesión o registrarse</Text>
+        <Text style={[styles.buttonText, { color: colors.onPrimary }]}>Iniciar sesión o registrarse</Text>
       </Pressable>
 
       <Pressable
         style={styles.secondaryButton}
         onPress={confirmSignOut}
       >
-        <Text style={styles.secondaryText}>Salir del modo invitado</Text>
+        <Text style={{ color: colors.text }}>Salir del modo invitado</Text>
       </Pressable>
     </View>
   );
@@ -40,7 +42,6 @@ export default function UnauthenticatedUserView() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F2F5F0',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,
@@ -48,35 +49,26 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 32,
     fontWeight: 'bold',
-    color: '#263D39',
   },
   subtitle: {
     fontSize: 20,
-    color: '#496F5B',
     marginTop: 12,
   },
   description: {
     textAlign: 'center',
-    color: '#68746B',
     marginTop: 16,
   },
   info: {
     marginVertical: 24,
-    color: '#496F5B',
   },
   button: {
-    backgroundColor: '#496F5B',
     padding: 16,
     borderRadius: 10,
   },
   buttonText: {
-    color: '#FFFFFF',
     fontWeight: 'bold',
   },
   secondaryButton: {
     padding: 16,
-  },
-  secondaryText: {
-    color: '#496F5B',
   },
 });

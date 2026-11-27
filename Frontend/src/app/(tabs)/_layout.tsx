@@ -2,15 +2,17 @@ import { Redirect } from 'expo-router';
 import { ActivityIndicator, View } from 'react-native';
 
 import AppTabs from '@/components/app-tabs';
+import { useTheme } from '@/hooks/use-theme';
 import { useSession } from '@/services/session';
 
 export default function TabsLayout() {
   const { status } = useSession();
+  const colors = useTheme();
 
   if (status === 'restoring') {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-        <ActivityIndicator size="large" color="#496F5B" />
+        <ActivityIndicator size="large" color={colors.primary} />
       </View>
     );
   }

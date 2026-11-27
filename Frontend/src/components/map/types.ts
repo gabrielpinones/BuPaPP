@@ -6,6 +6,12 @@ export interface MapMarker {
   title: string;
   subtitle?: string;
   color?: string;
+  // Nombre del paradero, rótulo fijo junto al punto (solo con kind === 'stop').
+  // Se muestra desde LABEL_MIN_ZOOM.
+  label?: string;
+  // Muestra el rótulo siempre, aunque el zoom sea menor (paradero seleccionado
+  // o paraderos de la línea abierta; lo marca quien arma los marcadores).
+  labelAlways?: boolean;
 }
 
 // Trazo de un recorrido; coords en orden [lat, lng].
@@ -23,7 +29,13 @@ export interface MapViewProps {
   center?: { lat: number; lng: number };
   zoom?: number;
   onMarkerPress?: (marker: MapMarker) => void;
+  // Tema oscuro: invierte las teselas y usa los colores oscuros de la paleta.
+  // Los marcadores y los trazos no se invierten. Sin esta prop se usa el tema claro.
+  dark?: boolean;
 }
+
+// Zoom desde el que se muestran los rótulos de los paraderos.
+export const LABEL_MIN_ZOOM = 15;
 
 // Centro por defecto en Antofagasta.
 export const DEFAULT_CENTER: { lat: number; lng: number } = {

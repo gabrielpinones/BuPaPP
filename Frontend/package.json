@@ -1,5 +1,5 @@
 {
-  "name": "buppap-frontend",
+  "name": "voybus-frontend",
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {

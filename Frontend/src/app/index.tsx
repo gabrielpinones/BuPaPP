@@ -1,15 +1,17 @@
 import { Redirect } from 'expo-router';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
+import { useTheme } from '@/hooks/use-theme';
 import { useSession } from '@/services/session';
 
 export default function Index() {
   const { status } = useSession();
+  const colors = useTheme();
 
   if (status === 'restoring') {
     return (
-      <View style={styles.loading}>
-        <ActivityIndicator size="large" color="#496F5B" />
+      <View style={[styles.loading, { backgroundColor: colors.background }]}>
+        <ActivityIndicator size="large" color={colors.primary} />
       </View>
     );
   }
@@ -38,6 +40,5 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#F2F5F0',
   },
 });
