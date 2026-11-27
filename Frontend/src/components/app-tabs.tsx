@@ -1,5 +1,5 @@
 import { Tabs } from 'expo-router';
-import { Map, Route } from 'lucide-react-native';
+import { Bell, Bus, Map, Route } from 'lucide-react-native';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 
 import { Colors } from '@/constants/theme';
@@ -35,6 +35,22 @@ export default function AppTabs() {
         options={{
           title: 'Líneas',
           tabBarIcon: ({ color }) => <Route color={color} size={24} />,
+        }}
+      />
+
+      <Tabs.Screen
+        name="viaje"
+        options={{
+          title: 'Viaje',
+          tabBarIcon: ({ color }) => <Bus color={color} size={24} />,
+        }}
+      />
+
+      <Tabs.Screen
+        name="avisos"
+        options={{
+          title: 'Avisos',
+          tabBarIcon: ({ color }) => <Bell color={color} size={24} />,
         }}
       />
     </Tabs>
