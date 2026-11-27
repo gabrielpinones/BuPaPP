@@ -69,6 +69,22 @@ viaRouter.post(
   },
 );
 
+// Va antes de /links/:id para que «preview» no se lea como un id.
+viaRouter.get(
+  '/links/preview',
+  requireAuth,
+  validate({ query: schemas.previewLinkage }),
+  linkAttemptLimiter,
+  linkSessionLimiter,
+  async (req, res, next) => {
+    try {
+      res.json(await viaService.previewLinkage({ linkCode: req.validated.query.linkCode }));
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
 viaRouter.get('/links/:id', requireAuth, async (req, res, next) => {
   try {
     res.json(

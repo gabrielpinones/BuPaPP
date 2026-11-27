@@ -116,7 +116,8 @@ async function pendingStops(tripId) {
 const linkCodeNotFound = () =>
   new AppError(404, 'LINK_CODE_NOT_FOUND', 'El código no corresponde a un vehículo en servicio');
 
-export async function createLinkage({ auth, linkCode, method }) {
+// Vehículo y viaje al que lleva un código; lo comparten la vista previa y la vinculación.
+async function findLinkableTrip(linkCode) {
   const vehicle = await Vehicle.findOne({ where: { linkCode } });
   if (!vehicle) throw linkCodeNotFound();
   // El viaje en curso más reciente de un turno en curso: un viaje que quedó abierto de un
@@ -138,6 +139,27 @@ export async function createLinkage({ auth, linkCode, method }) {
     ],
   });
   if (!trip) throw linkCodeNotFound();
+  return { vehicle, trip };
+}
+
+function serializeLinkTrip(trip, vehicle) {
+  return {
+    id: trip.id,
+    line: { id: trip.Route.Line.id, code: trip.Route.Line.code, name: trip.Route.Line.name },
+    direction: trip.Route.direction,
+    vehicleIdentifier: vehicle.identifier,
+  };
+}
+
+// Vista previa del bus antes de vincularse: el pasajero confirma vehículo, línea y
+// sentido. No crea nada; sus fallos cuentan en el mismo límite que la vinculación.
+export async function previewLinkage({ linkCode }) {
+  const { vehicle, trip } = await findLinkableTrip(linkCode);
+  return { trip: serializeLinkTrip(trip, vehicle) };
+}
+
+export async function createLinkage({ auth, linkCode, method }) {
+  const { vehicle, trip } = await findLinkableTrip(linkCode);
 
   const active = await Linkage.findOne({ where: { unlinkedAt: null, ...ownerScope(auth) } });
   if (active) {
@@ -174,12 +196,7 @@ export async function createLinkage({ auth, linkCode, method }) {
       method: linkage.method,
       linkedAt: linkage.linkedAt,
     },
-    trip: {
-      id: trip.id,
-      line: { id: trip.Route.Line.id, code: trip.Route.Line.code, name: trip.Route.Line.name },
-      direction: trip.Route.direction,
-      vehicleIdentifier: vehicle.identifier,
-    },
+    trip: serializeLinkTrip(trip, vehicle),
     stops: await pendingStops(trip.id),
   };
 }

@@ -1257,6 +1257,39 @@ export const openapiDocument = {
         },
       },
     },
+    '/links/preview': {
+      get: {
+        tags: ['VIA'],
+        summary: 'Ver el bus de un código antes de vincularse (VIA-01)',
+        description:
+          'Devuelve el vehículo, la línea y el sentido del viaje en curso del código, para que el ' +
+          'pasajero confirme el bus antes de vincularse. No crea nada. Sus respuestas de error ' +
+          'gastan el mismo cupo que POST /links.',
+        operationId: 'previewLinkage',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'linkCode', in: 'query', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: {
+            description: 'Resumen del viaje del código',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: { trip: { $ref: '#/components/schemas/LinkedTrip' } },
+                },
+              },
+            },
+          },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          404: {
+            description:
+              'Código desconocido o de un vehículo sin viaje en curso (LINK_CODE_NOT_FOUND, misma respuesta en ambos casos)',
+          },
+          429: { $ref: '#/components/responses/RateLimited' },
+        },
+      },
+    },
     '/links/{id}': {
       get: {
         tags: ['VIA'],
