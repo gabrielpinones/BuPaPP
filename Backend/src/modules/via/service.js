@@ -232,6 +232,21 @@ export async function unlink({ auth, linkageId }) {
 
 // VIA-03: estado actual de la vinculación al reconectar (doc 2.2): resumen
 // del viaje, paraderos aún no superados y solicitudes con su estado.
+// Última posición del bus para el pasajero vinculado. A diferencia de la vista pública
+// (que oculta el bus tras 10 min sin datos, C43), aquí siempre se entrega mientras la
+// vinculación está activa, con `stale` para el aviso «Ubicación desactualizada».
+async function lastPosition(trip) {
+  if (!trip.lastLocationAt) return null;
+  const settings = await OperationSettings.findOne();
+  const ageSeconds = (Date.now() - trip.lastLocationAt.getTime()) / 1000;
+  return {
+    latitude: trip.lastLatitude,
+    longitude: trip.lastLongitude,
+    at: trip.lastLocationAt,
+    stale: settings ? ageSeconds > settings.staleLocationSeconds : true,
+  };
+}
+
 export async function getLinkageState({ auth, linkageId }) {
   const linkage = await ownedLinkage(auth, linkageId);
   const trip = await Trip.findByPk(linkage.tripId, {
@@ -261,6 +276,7 @@ export async function getLinkageState({ auth, linkageId }) {
           line: { id: trip.Route.Line.id, code: trip.Route.Line.code, name: trip.Route.Line.name },
           direction: trip.Route.direction,
           vehicleIdentifier: trip.Shift.Vehicle.identifier,
+          position: linkage.unlinkedAt === null ? await lastPosition(trip) : null,
         }
       : null,
     stops: linkage.unlinkedAt === null ? await pendingStops(linkage.tripId) : [],
