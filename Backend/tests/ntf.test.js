@@ -795,7 +795,9 @@ describe('avisos al pasajero por destino próximo (C52, C81)', () => {
       relatedId: live.trip.id,
       dedupKey: `STOP_NEXT:${created.id}`,
     });
-    expect(notices[0].message).toContain('es el siguiente');
+    const line = await Line.findByPk(lineId);
+    const stop = await Stop.findByPk(stops[0].id);
+    expect(notices[0].message).toBe(`Tu próxima parada es ${stop.name} (línea ${line.code}).`);
   });
 
   it('al pasar ENVIADA a PRÓXIMA por el lote de GPS avisa al dueño y no se repite', async () => {
