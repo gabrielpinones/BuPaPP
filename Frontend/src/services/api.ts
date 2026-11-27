@@ -81,6 +81,21 @@ export function authImageSource(path: string | null | undefined): AuthImageSourc
   return { uri, headers };
 }
 
+const CREDENTIAL_ENDPOINTS = new Set([
+  '/auth/login',
+  '/auth/2fa',
+  '/auth/logout',
+  '/auth/google',
+  '/auth/verify',
+  '/auth/recovery/phone/confirm',
+  '/auth/password/change',
+  '/auth/2fa/enable',
+  '/auth/2fa/confirm',
+  '/auth/2fa/disable',
+  '/me/email',
+  '/me/email/verify',
+]);
+
 async function request<T>(
   endpoint: string,
   method: Method,
@@ -134,14 +149,9 @@ async function request<T>(
   }
 
   if (!response.ok) {
-    // 401 con sesión activa = token vencido o sesión de invitado inválida. El login y 2FA también responden 401 por credenciales incorrectas.
-    if (
-      response.status === 401 &&
-      (authToken || guestToken) &&
-      endpoint !== '/auth/login' &&
-      endpoint !== '/auth/2fa' &&
-      endpoint !== '/auth/logout'
-    ) {
+    // 401 con sesión activa = token vencido o sesión de invitado inválida, salvo en las rutas
+    // que comprueban una contraseña o un código: ahí el 401 es un dato mal escrito.
+    if (response.status === 401 && (authToken || guestToken) && !CREDENTIAL_ENDPOINTS.has(endpoint)) {
       onSessionExpired?.();
     }
     throw new ApiError(
