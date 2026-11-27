@@ -7,6 +7,9 @@ export const schemas = {
     linkCode: z.string().trim().min(1).max(32),
     method: z.enum(['QR', 'CODE']),
   }),
+  previewLinkage: z.object({
+    linkCode: z.string().trim().min(1).max(32),
+  }),
   createStopRequest: z.object({
     stopId: z.number().int().positive(),
   }),
