@@ -23,13 +23,17 @@ async function lineCodeOf(tripId) {
 
 // STOP_NEXT (C81): el destino pasó a ser el siguiente paradero, ya sea porque
 // la solicitud nació PRÓXIMA (C52) o porque el vehículo avanzó. Una vez por
-// solicitud.
+// solicitud. El texto lo aprobó el cliente: paradero y línea del viaje.
 export async function notifyStopNext(events) {
   let created = 0;
+  const lineCodes = new Map();
   for (const event of events.filter((entry) => entry.status === 'NEXT')) {
+    if (!lineCodes.has(event.tripId)) lineCodes.set(event.tripId, await lineCodeOf(event.tripId));
+    const lineCode = lineCodes.get(event.tripId);
+    const line = lineCode ? ` (línea ${lineCode})` : '';
     created += await notifyLinkageOwner(event.linkageId, {
       type: 'STOP_NEXT',
-      message: `Tu paradero de destino, ${event.stop.name}, es el siguiente.`,
+      message: `Tu próxima parada es ${event.stop.name}${line}.`,
       payload: { requestId: event.requestId, stop: event.stop },
       relatedType: 'trip',
       relatedId: event.tripId,
