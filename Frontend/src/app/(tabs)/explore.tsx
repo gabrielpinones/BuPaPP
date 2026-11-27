@@ -1,16 +1,14 @@
+import { useRouter } from 'expo-router';
+import { ChevronRight, CircleAlert } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
-import {
-  ActivityIndicator,
-  FlatList,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { ActivityIndicator, FlatList, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { LineCode } from '@/components/network/LineCode';
+import { LineStatus } from '@/components/network/LineStatus';
+import { Banner, Button, Card, ScreenHeader, TextField } from '@/components/ui';
+import { MaxContentWidth, Spacing, Type } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/services/api';
 import {
   getLines,
@@ -21,86 +19,85 @@ import {
   type Stop,
 } from '@/services/networkService';
 
-// Texto oscuro sobre colores de línea claros (p. ej. amarillo), blanco sobre los oscuros.
-const textOn = (hex: string) => {
-  const n = parseInt(hex.replace('#', ''), 16);
-  if (Number.isNaN(n)) return '#FFFFFF';
-  const luminance = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
-  return luminance > 0.6 ? '#26343B' : '#FFFFFF';
-};
-
 function LineCard({ line }: { line: LineSummary | SearchLineResult }) {
+  const theme = useTheme();
+  const router = useRouter();
   const endpoints = 'endpoints' in line ? line.endpoints : null;
   const start = endpoints?.start ?? null;
   const end = endpoints?.end ?? null;
   const suspended = line.status === 'SUSPENDED';
+  const inService = 'inServiceNow' in line && line.inServiceNow;
 
   return (
-    <View style={styles.card}>
-      <View style={[styles.codePill, { backgroundColor: line.color }]}>
-        <Text style={[styles.codeText, { color: textOn(line.color) }]}>{line.code}</Text>
-      </View>
+    <Card
+      onPress={() => router.push({ pathname: '/linea/[id]', params: { id: String(line.id) } })}
+      accessibilityLabel={`Línea ${line.code}, ${line.name}. Ver recorrido`}
+      style={styles.card}
+    >
+      <LineCode code={line.code} color={line.color} />
 
       <View style={styles.cardBody}>
-        <Text style={styles.lineName}>{line.name}</Text>
+        <Text style={[Type.bodyStrong, { color: theme.text }]}>{line.name}</Text>
         {start && end ? (
-          <Text style={styles.route}>
-            {start.name} → {end.name}
+          <Text style={[Type.caption, { color: theme.textSecondary }]}>
+            De {start.name} a {end.name}
           </Text>
         ) : null}
 
         {'inServiceNow' in line || suspended ? (
-          <View style={styles.badges}>
-            {'inServiceNow' in line ? (
-              <View style={[styles.badge, line.inServiceNow ? styles.badgeOn : styles.badgeOff]}>
-                <Text style={styles.badgeText}>
-                  {line.inServiceNow ? 'En horario' : 'Fuera de horario'}
-                </Text>
-              </View>
-            ) : null}
-            {suspended ? (
-              <View style={[styles.badge, styles.badgeSuspended]}>
-                <Text style={[styles.badgeText, styles.badgeSuspendedText]}>Suspendida</Text>
-              </View>
-            ) : null}
-          </View>
+          <LineStatus status={line.status} inServiceNow={inService} />
         ) : null}
 
         {suspended && line.statusReason ? (
-          <Text style={styles.reason}>{line.statusReason}</Text>
+          <Text style={[Type.caption, { color: theme.text }]}>{line.statusReason}</Text>
         ) : null}
       </View>
-    </View>
+      <View aria-hidden>
+        <ChevronRight size={20} color={theme.text} strokeWidth={2} />
+      </View>
+    </Card>
   );
 }
 
 function StopCard({ stop }: { stop: Stop }) {
+  const theme = useTheme();
+  const router = useRouter();
+
   return (
-    <View style={styles.card}>
-      <View style={styles.stopPill}>
-        <Text style={styles.stopCode}>{stop.code}</Text>
-      </View>
+    <Card
+      onPress={() => router.push({ pathname: '/paradero/[id]', params: { id: String(stop.id) } })}
+      accessibilityLabel={`Paradero ${stop.name}, código ${stop.code}. Ver paradero`}
+      style={styles.card}
+    >
       <View style={styles.cardBody}>
-        <Text style={styles.lineName}>{stop.name}</Text>
+        <Text style={[Type.bodyStrong, { color: theme.text }]}>{stop.name}</Text>
+        <Text style={[Type.caption, { color: theme.textSecondary }]}>Código {stop.code}</Text>
       </View>
-    </View>
+      <View aria-hidden>
+        <ChevronRight size={20} color={theme.text} strokeWidth={2} />
+      </View>
+    </Card>
   );
 }
 
 function Message({ text, action, onAction }: { text: string; action?: string; onAction?: () => void }) {
+  const theme = useTheme();
   return (
     <View style={styles.center}>
-      <Text style={styles.messageText}>{text}</Text>
       {action ? (
-        <Pressable style={styles.retryButton} onPress={onAction} accessibilityRole="button">
-          <Text style={styles.retryText}>{action}</Text>
-        </Pressable>
-      ) : null}
+        <>
+          <Banner variant="error" icon={CircleAlert} title="Algo no funcionó" message={text} />
+          <Button label={action} onPress={onAction ?? (() => {})} />
+        </>
+      ) : (
+        <Text style={[Type.body, styles.messageText, { color: theme.text }]}>{text}</Text>
+      )}
     </View>
   );
 }
 
 export default function LinesScreen() {
+  const theme = useTheme();
   const [lines, setLines] = useState<LineSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -202,27 +199,27 @@ export default function LinesScreen() {
   const searchPending = isSearching && (searchState.loading || searchState.query !== trimmedQuery);
 
   return (
-    <SafeAreaView style={styles.screen}>
-      <Text style={styles.title}>Líneas</Text>
-      <TextInput
-        style={styles.search}
-        value={query}
-        onChangeText={setQuery}
-        placeholder="Buscar por código o nombre"
-        placeholderTextColor="#718087"
-        autoCorrect={false}
-        accessibilityLabel="Buscar línea o paradero"
-      />
+    <SafeAreaView style={[styles.screen, { backgroundColor: theme.background }]} edges={['top', 'left', 'right']}>
+      <ScreenHeader title="Líneas" safeTop={false} />
+      <View style={styles.search}>
+        <TextField
+          label="Buscar línea o paradero"
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Código o nombre"
+          autoCorrect={false}
+        />
+      </View>
 
       {isSearching ? (
         searchPending ? (
           <View style={styles.center}>
-            <ActivityIndicator size="large" color="#26343B" />
+            <ActivityIndicator size="large" color={theme.primary} />
           </View>
         ) : searchState.error ? (
           <Message text={searchState.error} action="Reintentar" onAction={retrySearch} />
         ) : searchedLines.length === 0 && searchedStops.length === 0 ? (
-          <Message text="Ninguna línea ni paradero coincide con la búsqueda." />
+          <Message text="Ninguna línea ni paradero coincide con la búsqueda. Prueba con otro código o nombre." />
         ) : (
           <ScrollView contentContainerStyle={styles.list}>
             {searchedLines.map((line) => (
@@ -230,7 +227,9 @@ export default function LinesScreen() {
             ))}
             {searchedStops.length > 0 ? (
               <View style={styles.stopsSection}>
-                <Text style={styles.sectionTitle}>Paraderos</Text>
+                <Text role="heading" aria-level={2} style={[Type.heading, { color: theme.text }]}>
+                  Paraderos
+                </Text>
                 {searchedStops.map((stop) => (
                   <StopCard key={stop.id} stop={stop} />
                 ))}
@@ -239,8 +238,8 @@ export default function LinesScreen() {
           </ScrollView>
         )
       ) : loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color="#26343B" />
+        <View role="progressbar" accessibilityLabel="Cargando las líneas" style={styles.center}>
+          <ActivityIndicator size="large" color={theme.primary} />
         </View>
       ) : error ? (
         <Message text={error} action="Reintentar" onAction={retry} />
@@ -250,7 +249,7 @@ export default function LinesScreen() {
           keyExtractor={(line) => String(line.id)}
           renderItem={({ item }) => <LineCard line={item} />}
           contentContainerStyle={styles.list}
-          ListEmptyComponent={<Message text="No hay líneas disponibles." />}
+          ListEmptyComponent={<Message text="No hay líneas disponibles por ahora. Vuelve a intentar en unos minutos." />}
         />
       )}
     </SafeAreaView>
@@ -258,68 +257,20 @@ export default function LinesScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#F5F7F8', paddingHorizontal: 16 },
-  title: { color: '#26343B', fontSize: 21, fontWeight: 'bold', marginTop: 16 },
-  search: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#C6D8DE',
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    marginVertical: 12,
-    color: '#26343B',
-    fontSize: 14,
+  screen: { flex: 1 },
+  search: { paddingHorizontal: Spacing.three, paddingBottom: Spacing.three },
+  list: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    alignSelf: 'center',
+    gap: Spacing.three,
+    paddingHorizontal: Spacing.three,
+    paddingBottom: Spacing.five,
   },
-  list: { gap: 10, paddingBottom: 20 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12 },
-  messageText: { color: '#52636A', fontSize: 14, textAlign: 'center' },
-  retryButton: {
-    backgroundColor: '#26343B',
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 12,
-  },
-  retryText: { color: '#F5F7F8', fontWeight: '600' },
-  card: {
-    flexDirection: 'row',
-    gap: 12,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#DCE9EC',
-    borderRadius: 16,
-    padding: 14,
-  },
-  codePill: {
-    minWidth: 52,
-    height: 36,
-    paddingHorizontal: 10,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  codeText: { fontWeight: 'bold', fontSize: 14 },
-  cardBody: { flex: 1, gap: 4 },
-  lineName: { color: '#26343B', fontSize: 15, fontWeight: '600' },
-  route: { color: '#52636A', fontSize: 12 },
-  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
-  badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
-  badgeOn: { backgroundColor: '#D5EBDD' },
-  badgeOff: { backgroundColor: '#DCE9EC' },
-  badgeSuspended: { backgroundColor: '#F8D7D5' },
-  badgeText: { color: '#26343B', fontSize: 11, fontWeight: '600' },
-  badgeSuspendedText: { color: '#8A1F1A' },
-  reason: { color: '#8A1F1A', fontSize: 12, marginTop: 2 },
-  stopsSection: { gap: 10, marginTop: 6 },
-  sectionTitle: { color: '#26343B', fontSize: 15, fontWeight: 'bold' },
-  stopPill: {
-    minWidth: 52,
-    height: 36,
-    paddingHorizontal: 10,
-    borderRadius: 18,
-    backgroundColor: '#DCE9EC',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stopCode: { color: '#26343B', fontWeight: 'bold', fontSize: 13 },
+  center: { alignItems: 'center', justifyContent: 'center', padding: Spacing.four, gap: Spacing.three },
+  messageText: { textAlign: 'center' },
+  // flexWrap: en pantallas angostas (web con barra lateral) el texto pasa bajo el código en vez de apretarse.
+  card: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.three },
+  cardBody: { flex: 1, flexBasis: 140, gap: Spacing.one },
+  stopsSection: { gap: Spacing.three, marginTop: Spacing.two },
 });

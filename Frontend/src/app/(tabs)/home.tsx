@@ -1,21 +1,35 @@
-import { useRouter } from 'expo-router';
+import { useIsFocused, useRouter } from 'expo-router';
+import { Route as RouteIcon, Star } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import MapView from '@/components/map/MapView';
-import { DEFAULT_CENTER, type MapMarker } from '@/components/map/types';
+import { DEFAULT_CENTER, type MapMarker, type MapPolyline } from '@/components/map/types';
+import { useFavorites } from '@/components/network/use-favorites';
+import { Button, ConfirmDialog } from '@/components/ui';
 import { Palette } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/services/api';
 import { getLineLive, type LiveVehicle } from '@/services/liveService';
-import { getLines, getStops, type LineSummary, type Stop } from '@/services/networkService';
+import {
+  getLine,
+  getLines,
+  getStops,
+  routeToCoords,
+  type LineDetail,
+  type LineSummary,
+  type Stop,
+} from '@/services/networkService';
 import { onRealtime, subscribeLine, unsubscribeLine } from '@/services/realtime';
 import { useSession } from '@/services/session';
 
 const NEARBY_STOPS_RADIUS_M = 3000;
 const STALE_VEHICLE_TTL_MS = 10 * 60 * 1000;
 const STALE_SWEEP_INTERVAL_MS = 60 * 1000;
+// Mientras la pantalla está enfocada se vuelve a pedir la línea: el backend calcula qué buses están sin señal.
+const LIVE_REFRESH_MS = 30 * 1000;
 
 interface TrackedVehicle {
   tripId: number;
@@ -24,6 +38,8 @@ interface TrackedVehicle {
   latitude: number;
   longitude: number;
   updatedAt: number;
+  // Sin señal según el backend; una posición fresca de tiempo real lo apaga.
+  stale: boolean;
 }
 
 function parseUpdatedAtMs(at: string | null | undefined): number {
@@ -44,6 +60,10 @@ export default function HomeScreen() {
   const router = useRouter();
   const colors = useTheme();
   const { status } = useSession();
+  const focused = useIsFocused();
+  const dark = useColorScheme() === 'dark';
+  const favorites = useFavorites();
+  const [guestDialog, setGuestDialog] = useState(false);
   const isGuest = status === 'guest';
 
   const [stops, setStops] = useState<Stop[]>([]);
@@ -55,6 +75,7 @@ export default function HomeScreen() {
   const [vehicles, setVehicles] = useState<TrackedVehicle[]>([]);
   const [loadingLive, setLoadingLive] = useState(false);
   const [liveError, setLiveError] = useState<string | null>(null);
+  const [lineDetail, setLineDetail] = useState<LineDetail | null>(null);
   const didAutoSelectRef = useRef(false);
 
   // Carga paraderos cercanos y catálogo de líneas al montar la pantalla.
@@ -109,7 +130,7 @@ export default function HomeScreen() {
 
   // Obtiene posiciones iniciales y escucha actualizaciones en vivo de la línea seleccionada.
   useEffect(() => {
-    if (selectedLineId === null) return;
+    if (selectedLineId === null || !focused) return;
 
     let active = true;
     const lineId = selectedLineId;
@@ -125,6 +146,7 @@ export default function HomeScreen() {
           latitude: payload.latitude,
           longitude: payload.longitude,
           updatedAt: parseUpdatedAtMs(payload.at),
+          stale: false,
         };
         const index = prev.findIndex((item) => item.tripId === payload.tripId);
         if (index === -1) return [...prev, updated];
@@ -156,6 +178,7 @@ export default function HomeScreen() {
     void subscribeLine(lineId);
 
     async function loadLineLive() {
+      const startedAt = Date.now();
       try {
         const response = await getLineLive(lineId);
         if (!active) return;
@@ -172,6 +195,7 @@ export default function HomeScreen() {
             latitude: vehicle.latitude,
             longitude: vehicle.longitude,
             updatedAt: parseUpdatedAtMs(vehicle.at),
+            stale: vehicle.stale || vehicle.signalLost,
           }));
 
         setVehicles((prev) => {
@@ -179,9 +203,15 @@ export default function HomeScreen() {
           for (const item of initial) {
             byTrip.set(item.tripId, item);
           }
-          // Conserva posiciones en tiempo real recibidas mientras llegaba la respuesta inicial.
+          // Conserva posiciones en tiempo real recibidas mientras llegaba la respuesta.
           for (const item of prev) {
-            if (item.lineId === lineId) {
+            const polled = byTrip.get(item.tripId);
+            if (
+              item.lineId === lineId &&
+              !item.stale &&
+              item.updatedAt >= startedAt &&
+              (!polled || item.updatedAt > polled.updatedAt)
+            ) {
               byTrip.set(item.tripId, item);
             }
           }
@@ -199,15 +229,35 @@ export default function HomeScreen() {
     }
 
     void loadLineLive();
+    const refreshTimer = setInterval(() => void loadLineLive(), LIVE_REFRESH_MS);
 
     return () => {
       active = false;
       clearInterval(sweepTimer);
+      clearInterval(refreshTimer);
       offPosition();
       offTripEnded();
       unsubscribeLine(lineId);
     };
+  }, [selectedLineId, focused]);
+
+  // Paraderos y trazo de la línea elegida; si falla, el mapa sigue como antes.
+  useEffect(() => {
+    if (selectedLineId === null) return;
+    let active = true;
+    getLine(selectedLineId)
+      .then((detail) => {
+        if (active) setLineDetail(detail);
+      })
+      .catch(() => {
+        if (active) setLineDetail(null);
+      });
+    return () => {
+      active = false;
+    };
   }, [selectedLineId]);
+
+  const openLine = lineDetail && lineDetail.id === selectedLineId ? lineDetail : null;
 
   const selectedLine = useMemo(
     () => lines.find((line) => line.id === selectedLineId) ?? null,
@@ -219,6 +269,7 @@ export default function HomeScreen() {
     if (selectedLineId === lineId) return;
 
     setSelectedLineId(lineId);
+    setLineDetail(null);
     setVehicles([]);
     setLiveError(null);
     setLoadingLive(true);
@@ -226,6 +277,7 @@ export default function HomeScreen() {
 
   const handleHideBuses = () => {
     setSelectedLineId(null);
+    setLineDetail(null);
     setVehicles([]);
     setLiveError(null);
     setLoadingLive(false);
@@ -233,13 +285,28 @@ export default function HomeScreen() {
 
   // Combina paraderos cercanos y buses de la línea elegida para el mapa.
   const markers = useMemo<MapMarker[]>(() => {
-    const stopMarkers: MapMarker[] = stops.map((stop) => ({
+    // Los paraderos de la línea abierta llevan el nombre siempre visible; el resto, desde el zoom 15.
+    const openStopIds = new Set(
+      (openLine?.routes ?? []).flatMap((route) =>
+        route.stops.flatMap((entry) => (entry.stop ? [entry.stop.id] : [])),
+      ),
+    );
+    const lineStops: Stop[] = (openLine?.routes ?? []).flatMap((route) =>
+      route.stops.flatMap((entry) => (entry.stop ? [entry.stop] : [])),
+    );
+    const allStops = [
+      ...stops.filter((stop) => !openStopIds.has(stop.id)),
+      ...Array.from(new Map(lineStops.map((stop) => [stop.id, stop])).values()),
+    ];
+    const stopMarkers: MapMarker[] = allStops.map((stop) => ({
       id: `stop-${stop.id}`,
       kind: 'stop',
       lat: stop.latitude,
       lng: stop.longitude,
       title: stop.name,
       subtitle: stop.code,
+      label: stop.name,
+      labelAlways: openStopIds.has(stop.id),
     }));
 
     if (selectedLineId === null) return stopMarkers;
@@ -255,12 +322,22 @@ export default function HomeScreen() {
       title: vehicle.vehicleIdentifier,
       subtitle: lineSubtitle,
       color: lineColor,
+      stale: vehicle.stale,
     }));
 
     return [...stopMarkers, ...vehicleMarkers];
-  }, [stops, vehicles, selectedLine, selectedLineId]);
+  }, [stops, vehicles, selectedLine, selectedLineId, openLine]);
 
-  const activeError = liveError ?? networkError;
+  const polylines = useMemo<MapPolyline[]>(
+    () =>
+      (openLine?.routes ?? [])
+        .filter((route) => route.isActive)
+        .map((route) => ({ id: `route-${route.id}`, coords: routeToCoords(route), color: openLine?.color }))
+        .filter((line) => line.coords.length >= 2),
+    [openLine],
+  );
+
+  const activeError = favorites.error ?? liveError ?? networkError;
 
   const stopsLegendTitle = loadingNetwork
     ? 'Cargando paraderos…'
@@ -269,7 +346,11 @@ export default function HomeScreen() {
   const busesLegendTitle = selectedLine
     ? loadingLive
       ? `Cargando línea ${selectedLine.code}…`
-      : `${vehicles.length} ${vehicles.length === 1 ? 'bus' : 'buses'} en la línea ${selectedLine.code}`
+      : `${vehicles.length} ${vehicles.length === 1 ? 'bus' : 'buses'} en la línea ${selectedLine.code}${
+          vehicles.some((vehicle) => vehicle.stale)
+            ? `, ${vehicles.filter((vehicle) => vehicle.stale).length} sin señal`
+            : ''
+        }`
     : 'Elige una línea para ver sus buses';
 
   const busesLegendDescription = selectedLine
@@ -278,7 +359,7 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: colors.background }]}>
-      <MapView markers={markers} />
+      <MapView markers={markers} polylines={polylines} dark={dark} />
 
       <View
         style={[
@@ -345,6 +426,28 @@ export default function HomeScreen() {
           ) : null}
         </View>
 
+        {selectedLine ? (
+          <View style={styles.lineActions}>
+            <Button
+              label="Ver recorrido"
+              icon={RouteIcon}
+              fullWidth={false}
+              onPress={() =>
+                router.push({ pathname: '/linea/[id]', params: { id: String(selectedLine.id) } })
+              }
+            />
+            <Button
+              label={favorites.hasLine(selectedLine.id) ? 'Guardada' : 'Guardar'}
+              icon={Star}
+              variant="secondary"
+              fullWidth={false}
+              onPress={() =>
+                favorites.isUser ? void favorites.toggleLine(selectedLine.id) : setGuestDialog(true)
+              }
+            />
+          </View>
+        ) : null}
+
         {loadingNetwork ? (
           <View style={styles.loadingRow}>
             <ActivityIndicator size="small" color={colors.primary} />
@@ -372,7 +475,7 @@ export default function HomeScreen() {
                     styles.lineChip,
                     isSelected
                       ? { backgroundColor: colors.primary, borderColor: colors.border }
-                      : { backgroundColor: colors.background, borderColor: chipColor },
+                      : { backgroundColor: colors.background, borderColor: colors.border },
                   ]}
                 >
                   <View style={[styles.chipDot, { backgroundColor: chipColor }]} />
@@ -387,6 +490,17 @@ export default function HomeScreen() {
                 </Pressable>
               );
             })}
+            {status === 'user' ? (
+              <Pressable
+                onPress={() => router.push('/favoritos')}
+                accessibilityRole="button"
+                accessibilityLabel="Favoritos"
+                style={[styles.lineChip, { backgroundColor: colors.background, borderColor: colors.border }]}
+              >
+                <Star size={16} color={colors.text} strokeWidth={2} aria-hidden />
+                <Text style={[styles.chipText, { color: colors.text }]}>Favoritos</Text>
+              </Pressable>
+            ) : null}
           </ScrollView>
         ) : !networkError ? (
           <Text style={[styles.emptyLinesText, { color: colors.textSecondary }]}>No hay líneas disponibles en este momento.</Text>
@@ -425,6 +539,20 @@ export default function HomeScreen() {
           </View>
         </View>
       </View>
+
+      <ConfirmDialog
+        visible={guestDialog}
+        icon={Star}
+        title="Los favoritos necesitan cuenta"
+        message="Crea una cuenta o inicia sesión para guardar líneas y paraderos."
+        confirmLabel="Iniciar sesión"
+        cancelLabel="Ahora no"
+        onConfirm={() => {
+          setGuestDialog(false);
+          router.push('/login');
+        }}
+        onCancel={() => setGuestDialog(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -534,6 +662,12 @@ const styles = StyleSheet.create({
   hideBusesText: {
     fontSize: 12,
     fontWeight: '600',
+  },
+  lineActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 12,
   },
   loadingRow: {
     flexDirection: 'row',
