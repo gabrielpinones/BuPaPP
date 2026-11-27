@@ -35,6 +35,10 @@ export const MAP_CSS = `
 .${MAP_ZOOM_LABELS_CLASS} .leaflet-tooltip.vb-label, .leaflet-tooltip.vb-label.vb-label--always { opacity: 1; visibility: visible; }
 .vb-dark .leaflet-tooltip.vb-label { background: ${dark.background}; color: ${dark.text}; border-color: ${dark.border}; }
 
+/* Bus sin señal: relleno mist, borde discontinuo ink y un reloj; el rótulo «Sin señal» va aparte. */
+.vb-bus-stale { box-sizing: border-box; width: 30px; height: 30px; border-radius: 50%;
+  background: ${Palette.mist}; border: 3px dashed ${Palette.ink}; display: flex; align-items: center; justify-content: center; }
+
 /* Ventana del marcador y controles de Leaflet con la paleta. */
 .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: ${light.noticeSurface}; color: ${light.text};
   border: 1.5px solid ${light.border}; box-shadow: ${shadow}; }
@@ -49,3 +53,5 @@ export const MAP_CSS = `
 .vb-dark .leaflet-control-attribution { background: ${dark.background}; color: ${dark.text}; }
 .vb-dark .leaflet-control-attribution a { color: ${dark.text}; }
 `;
+
+export const STALE_CLOCK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${Palette.ink}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`;

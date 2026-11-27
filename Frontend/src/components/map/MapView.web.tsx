@@ -4,7 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Palette } from '@/constants/theme';
 
-import { MAP_CSS, MAP_DARK_CLASS, MAP_ZOOM_LABELS_CLASS, TILE_DARK_FILTER } from './mapStyles';
+import {
+  MAP_CSS,
+  MAP_DARK_CLASS,
+  MAP_ZOOM_LABELS_CLASS,
+  STALE_CLOCK_SVG,
+  TILE_DARK_FILTER,
+} from './mapStyles';
 import {
   DEFAULT_CENTER,
   DEFAULT_ZOOM,
@@ -164,6 +170,21 @@ export default function MapView({
         continue;
       }
 
+      if (marker.stale) {
+        let staleIcon = vehicleIconCache.get('stale');
+        if (!staleIcon) {
+          staleIcon = mapModules.L.divIcon({
+            className: '',
+            html: `<div class="vb-bus-stale">${STALE_CLOCK_SVG}</div>`,
+            iconSize: [30, 30],
+            iconAnchor: [15, 15],
+          });
+          vehicleIconCache.set('stale', staleIcon);
+        }
+        result.set(marker.id, staleIcon);
+        continue;
+      }
+
       const bg = sanitizeColor(marker.color, fallbackColor);
       let icon = vehicleIconCache.get(bg);
       if (!icon) {
@@ -225,6 +246,9 @@ export default function MapView({
             <div>
               <strong>{marker.title}</strong>
               {marker.subtitle ? <div className="vb-popup-sub">{marker.subtitle}</div> : null}
+              {marker.kind === 'vehicle' && marker.stale ? (
+                <div className="vb-popup-sub">Sin señal</div>
+              ) : null}
             </div>
           </Popup>
           {marker.kind === 'stop' && marker.label ? (
@@ -236,6 +260,11 @@ export default function MapView({
               className={marker.labelAlways ? 'vb-label vb-label--always' : 'vb-label'}
             >
               {marker.label}
+            </Tooltip>
+          ) : null}
+          {marker.kind === 'vehicle' && marker.stale ? (
+            <Tooltip permanent direction="right" offset={[18, 0]} className="vb-label vb-label--always">
+              Sin señal
             </Tooltip>
           ) : null}
         </Marker>
