@@ -4,7 +4,13 @@ import WebView, { type WebViewMessageEvent } from 'react-native-webview';
 
 import { Colors, Palette } from '@/constants/theme';
 
-import { MAP_CSS, MAP_DARK_CLASS, MAP_ZOOM_LABELS_CLASS, TILE_DARK_FILTER } from './mapStyles';
+import {
+  MAP_CSS,
+  MAP_DARK_CLASS,
+  MAP_ZOOM_LABELS_CLASS,
+  STALE_CLOCK_SVG,
+  TILE_DARK_FILTER,
+} from './mapStyles';
 import {
   DEFAULT_CENTER,
   DEFAULT_ZOOM,
@@ -106,6 +112,14 @@ function buildMapHtml(dark: boolean): string {
       map.on('zoomend', syncZoomLabels);
       syncZoomLabels();
 
+      var staleClock = ${JSON.stringify(STALE_CLOCK_SVG)};
+      var staleIcon = L.divIcon({
+        className: '',
+        html: '<div class="vb-bus-stale">' + staleClock + '</div>',
+        iconSize: [30, 30],
+        iconAnchor: [15, 15]
+      });
+
       function createVehicleIcon(color) {
         var bg = sanitizeColor(color);
         return L.divIcon({
@@ -127,13 +141,19 @@ function buildMapHtml(dark: boolean): string {
           var item = list[i];
           if (!item || typeof item.lat !== 'number' || typeof item.lng !== 'number') continue;
 
-          var icon = item.kind === 'vehicle' ? createVehicleIcon(item.color) : stopIcon;
+          var icon = item.kind === 'vehicle' ? (item.stale ? staleIcon : createVehicleIcon(item.color)) : stopIcon;
           var marker = L.marker([item.lat, item.lng], { icon: icon });
           var popupHtml = '<strong>' + escapeHtml(item.title) + '</strong>' +
             (item.subtitle
               ? '<div class="vb-popup-sub">' + escapeHtml(item.subtitle) + '</div>'
               : '');
+          if (item.kind === 'vehicle' && item.stale) {
+            popupHtml += '<div class="vb-popup-sub">Sin señal</div>';
+          }
           marker.bindPopup(popupHtml);
+          if (item.kind === 'vehicle' && item.stale) {
+            marker.bindTooltip('Sin señal', { permanent: true, direction: 'right', offset: [18, 0], className: 'vb-label vb-label--always' });
+          }
           if (item.kind === 'stop' && item.label) {
             marker.bindTooltip(escapeHtml(item.label), {
               permanent: true,
