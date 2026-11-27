@@ -118,6 +118,9 @@ const activeLines = new Set<number>();
 const activeTrips = new Set<number>();
 const inFlightLines = new Set<number>();
 const inFlightTrips = new Set<number>();
+// Pantallas que siguen cada línea: al volver de un detalle, la pantalla de atrás se suscribe
+// antes de que el detalle se desmonte, y su unsubscribe no debe dejarla sin eventos.
+const lineSubscribers = new Map<number, number>();
 
 const listeners: Record<RealtimeEventName, Set<AnyRealtimeListener>> = {
   'vehicle:position': new Set(),
@@ -222,10 +225,12 @@ export function connectRealtime(): void {
 export function disconnectRealtime(): void {
   activeLines.clear();
   activeTrips.clear();
+  lineSubscribers.clear();
   teardownSocket();
 }
 
 export async function subscribeLine(lineId: number): Promise<boolean> {
+  lineSubscribers.set(lineId, (lineSubscribers.get(lineId) ?? 0) + 1);
   const target = socket;
   if (!target) return false;
   activeLines.add(lineId);
@@ -242,6 +247,12 @@ export async function subscribeLine(lineId: number): Promise<boolean> {
 }
 
 export function unsubscribeLine(lineId: number): void {
+  const remaining = (lineSubscribers.get(lineId) ?? 0) - 1;
+  if (remaining > 0) {
+    lineSubscribers.set(lineId, remaining);
+    return;
+  }
+  lineSubscribers.delete(lineId);
   activeLines.delete(lineId);
   socket?.emit('line:unsubscribe', { lineId });
 }
