@@ -216,6 +216,36 @@ describe('vinculación (VIA-01, C46)', () => {
     const response = await agent().post('/api/v1/links').send({ linkCode: 'VB-001', method: 'QR' });
     expect(response.status).toBe(401);
   });
+
+  it('muestra el bus de un código antes de vincular, sin crear la vinculación', async () => {
+    const token = await newGuest();
+    const preview = (linkCode, bearer = token) =>
+      agent()
+        .get('/api/v1/links/preview')
+        .query({ linkCode })
+        .set('Authorization', `Bearer ${bearer}`);
+
+    const response = await preview('VB-001');
+    expect(response.status).toBe(200);
+    expect(response.body.trip).toMatchObject({
+      id: trip.id,
+      direction: 'OUTBOUND',
+      vehicleIdentifier: 'V01',
+    });
+    expect(response.body.trip.line.code).toBe('101');
+
+    // La vista previa no vincula: la misma sesión puede vincularse después.
+    const linked = await post('/api/v1/links', token, { linkCode: 'VB-001', method: 'QR' });
+    expect(linked.status).toBe(201);
+    await post(`/api/v1/links/${linked.body.linkage.id}/unlink`, token, {});
+
+    // Un código desconocido responde igual que al vincular (no delata qué códigos existen).
+    const unknown = await preview('VB-999');
+    expect(unknown.status).toBe(404);
+    expect(unknown.body.error.code).toBe('LINK_CODE_NOT_FOUND');
+    expect((await preview('')).status).toBe(400);
+    expect((await agent().get('/api/v1/links/preview').query({ linkCode: 'VB-001' })).status).toBe(401);
+  });
 });
 
 describe('solicitud de parada (VIA-02, C49, C50, C52)', () => {
@@ -582,6 +612,18 @@ describe('límite de intentos fallidos del código de vínculo (C45)', () => {
     // Con el cupo agotado tampoco pasa el código correcto, ni con otra sesión de la misma IP.
     expect((await link(token, 'VB-001')).status).toBe(429);
     expect((await link(await newGuest(), 'VB-001')).status).toBe(429);
+  });
+
+  it('los fallos de la vista previa gastan el mismo cupo que la vinculación', async () => {
+    const token = await newGuest();
+    for (let i = 0; i < LINK_RATE_LIMIT.MAX_FAILURES; i += 1) {
+      const response = await agent()
+        .get('/api/v1/links/preview')
+        .query({ linkCode: wrongCode(i) })
+        .set('Authorization', `Bearer ${token}`);
+      expect(response.status).toBe(404);
+    }
+    expect((await link(token, 'VB-001')).status).toBe(429);
   });
 
   it('un código con formato inválido no gasta cupo (lo rechaza la validación)', async () => {
