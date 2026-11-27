@@ -1,6 +1,6 @@
 import * as Crypto from 'expo-crypto';
 
-import { api } from './api';
+import { api, qs } from './api';
 import type { RouteDirection } from './networkService';
 import type { StopRequestCloseReason } from './realtime';
 import { readItem, removeItem, saveItem } from './storage';
@@ -52,6 +52,10 @@ export interface CreateLinkBody {
   method: LinkMethod;
 }
 
+export interface LinkPreview {
+  trip: LinkTripSummary;
+}
+
 export interface CreateLinkResponse {
   linkage: {
     id: number;
@@ -88,6 +92,12 @@ export interface RequestStopBody {
 export interface CreateStopRequestResponse {
   request: StopRequestItem;
   duplicated: boolean;
+}
+
+// Muestra el bus de un código sin vincularse, para confirmarlo antes.
+// Posibles errores: 404 LINK_CODE_NOT_FOUND, 429 RATE_LIMITED (gasta el mismo cupo que createLink).
+export function previewLink(linkCode: string) {
+  return api.get<LinkPreview>(`/links/preview${qs({ linkCode })}`);
 }
 
 // Posibles errores: 404 LINK_CODE_NOT_FOUND, 409 ALREADY_LINKED, 429 RATE_LIMITED.
