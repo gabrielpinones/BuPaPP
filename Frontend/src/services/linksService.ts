@@ -6,7 +6,7 @@ import type { StopRequestCloseReason } from './realtime';
 import { readItem, removeItem, saveItem } from './storage';
 
 const ACTIVE_LINK_KEY = 'voybus_active_link_id';
-const LINK_CODE_PATTERN = /\b(VB-\d{6})\b/i;
+const LINK_CODE_PATTERN = /\b(VB-\d{3,6})\b/i;
 
 export type LinkMethod = 'QR' | 'CODE';
 
@@ -136,7 +136,7 @@ export async function clearActiveLinkId(): Promise<void> {
   await removeItem(ACTIVE_LINK_KEY);
 }
 
-// Extrae VB-NNNNNN desde un código suelto o desde la URL del QR; devuelve en mayúsculas o null.
+// Extrae VB-NNN a VB-NNNNNN (el seed usa VB-001) desde un código suelto o desde la URL del QR; devuelve en mayúsculas o null.
 // Se busca en el texto completo: el URL de React Native no implementa todo searchParams.
 export function extractLinkCode(scanned: string): string | null {
   const match = LINK_CODE_PATTERN.exec(scanned.trim());
