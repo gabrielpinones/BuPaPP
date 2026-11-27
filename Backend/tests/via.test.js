@@ -536,6 +536,38 @@ describe('desvinculación y estado (VIA-01, VIA-03)', () => {
     expect(response.body.trip.vehicleIdentifier).toBe('V01');
     expect(response.body.stops).toHaveLength(0); // cerrada: sin paraderos pendientes
     expect(response.body.requests.length).toBeGreaterThan(0);
+    expect(response.body.trip.position).toBeNull(); // cerrada: ya no sigue al bus
+  });
+
+  it('entrega la última posición del bus al vinculado aunque el público ya no lo vea', async () => {
+    const mine = await post('/api/v1/links', guests.b, { linkCode: 'VB-001', method: 'QR' });
+    expect(mine.status).toBe(201);
+    const state = () =>
+      agent()
+        .get(`/api/v1/links/${mine.body.linkage.id}`)
+        .set('Authorization', `Bearer ${guests.b}`)
+        .expect(200);
+
+    const tripRow = await Trip.findByPk(trip.id);
+    const original = tripRow.lastLocationAt;
+    try {
+      await tripRow.update({ lastLocationAt: new Date() });
+      expect((await state()).body.trip.position).toMatchObject({
+        latitude: tripRow.lastLatitude,
+        longitude: tripRow.lastLongitude,
+        stale: false,
+      });
+
+      // 20 min sin datos: la vista pública lo oculta (C43), el vinculado lo sigue viendo en gris.
+      const old = new Date(Date.now() - 20 * 60 * 1000);
+      await tripRow.update({ lastLocationAt: old });
+      const stale = (await state()).body.trip.position;
+      expect(stale).toMatchObject({ stale: true });
+      expect(new Date(stale.at).getTime()).toBe(old.getTime());
+    } finally {
+      await tripRow.update({ lastLocationAt: original });
+      await post(`/api/v1/links/${mine.body.linkage.id}/unlink`, guests.b, {});
+    }
   });
 
   it('no deja ver vinculaciones ajenas', async () => {
