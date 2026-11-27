@@ -22,6 +22,15 @@ export class UnauthorizedError extends AppError {
   }
 }
 
+// La sesión ya no sirve (vencida, revocada o la cuenta dejó de estar activa). Tiene su
+// propio código para que el cliente la distinga de una contraseña o un código mal escritos,
+// que también responden 401.
+export class SessionExpiredError extends AppError {
+  constructor(message = 'La sesión está cerrada o vencida; inicia sesión de nuevo') {
+    super(401, 'SESSION_EXPIRED', message);
+  }
+}
+
 export class ForbiddenError extends AppError {
   constructor(message = 'No tienes permisos para esta acción', details) {
     super(403, 'FORBIDDEN', message, details);

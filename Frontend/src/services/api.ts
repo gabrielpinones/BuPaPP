@@ -149,15 +149,19 @@ async function request<T>(
   }
 
   if (!response.ok) {
-    // 401 con sesión activa = token vencido o sesión de invitado inválida, salvo en las rutas
-    // que comprueban una contraseña o un código: ahí el 401 es un dato mal escrito.
-    if (response.status === 401 && (authToken || guestToken) && !CREDENTIAL_ENDPOINTS.has(endpoint)) {
+    // 401 con sesión activa = token vencido o sesión de invitado inválida. El backend lo marca con
+    // SESSION_EXPIRED; en las rutas que comprueban una contraseña o un código, cualquier otro 401
+    // es un dato mal escrito. Al cerrar sesión el vencimiento ya no importa.
+    const code = data?.error?.code || data?.code;
+    const sessionEnded =
+      code === 'SESSION_EXPIRED' ? endpoint !== '/auth/logout' : !CREDENTIAL_ENDPOINTS.has(endpoint);
+    if (response.status === 401 && (authToken || guestToken) && sessionEnded) {
       onSessionExpired?.();
     }
     throw new ApiError(
       data?.error?.message || data?.message || `Error ${response.status}`,
       response.status,
-      data?.error?.code || data?.code,
+      code,
     );
   }
 
