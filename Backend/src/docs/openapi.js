@@ -3308,7 +3308,24 @@ export const openapiDocument = {
           },
           linkedAt: { type: 'string', format: 'date-time' },
           unlinkedAt: { type: ['string', 'null'], format: 'date-time' },
-          trip: { type: ['object', 'null'], allOf: [{ $ref: '#/components/schemas/LinkedTrip' }] },
+          trip: {
+            type: ['object', 'null'],
+            allOf: [{ $ref: '#/components/schemas/LinkedTrip' }],
+            properties: {
+              position: {
+                type: ['object', 'null'],
+                description:
+                  'Última posición del bus mientras la vinculación está activa (null si está ' +
+                  'cerrada o el bus aún no reporta). stale: más antigua que stale_location_seconds.',
+                properties: {
+                  latitude: { type: 'number' },
+                  longitude: { type: 'number' },
+                  at: { type: 'string', format: 'date-time' },
+                  stale: { type: 'boolean' },
+                },
+              },
+            },
+          },
           stops: {
             type: 'array',
             items: { $ref: '#/components/schemas/PendingStop' },
