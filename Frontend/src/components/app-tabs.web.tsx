@@ -4,13 +4,12 @@ import {
 } from 'expo-router/ui';
 
 import { Map, Route } from 'lucide-react-native';
-import { StyleSheet, Text, useColorScheme, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
-import { Colors } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 
 export default function AppTabs() {
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
+  const colors = useTheme();
 
   return (
     // Tabs solo registra los TabTrigger de un TabList que sea hijo directo.
@@ -21,16 +20,16 @@ export default function AppTabs() {
           { backgroundColor: colors.backgroundElement },
         ]}
       >
-        <Text style={styles.brand}>BuPPaP</Text>
+        <Text style={[styles.brand, { color: colors.tabBarText }]}>VoyBus</Text>
 
         <TabTrigger name="home" href="/home" style={styles.tab}>
-          <Map color="#F5F7F8" size={21} />
-          <Text style={styles.tabText}>Mapa</Text>
+          <Map color={colors.tabBarText} size={21} />
+          <Text style={[styles.tabText, { color: colors.tabBarText }]}>Mapa</Text>
         </TabTrigger>
 
         <TabTrigger name="explore" href="/explore" style={styles.tab}>
-          <Route color="#F5F7F8" size={21} />
-          <Text style={styles.tabText}>Líneas</Text>
+          <Route color={colors.tabBarText} size={21} />
+          <Text style={[styles.tabText, { color: colors.tabBarText }]}>Líneas</Text>
         </TabTrigger>
       </TabList>
 
@@ -55,7 +54,6 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   brand: {
-    color: '#F5F7F8',
     fontSize: 21,
     fontWeight: 'bold',
     padding: 12,
@@ -69,7 +67,6 @@ const styles = StyleSheet.create({
     borderRadius: 9,
   },
   tabText: {
-    color: '#F5F7F8',
     fontSize: 14,
     fontWeight: '600',
   },

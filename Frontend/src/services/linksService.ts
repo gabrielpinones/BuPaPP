@@ -10,6 +10,12 @@ export type LinkEndReason = 'UNLINKED' | 'TRIP_FINISHED' | 'TRIP_CANCELLED';
 
 export type StopRequestStatus = 'SENT' | 'NEXT' | 'CLOSED';
 
+// Contenido del QR de cada bus. Lo abre la app (app/vincular.tsx) y la
+// administración lo genera con esta misma función.
+export function buildLinkQrValue(linkCode: string): string {
+  return `voybus://vincular?codigo=${encodeURIComponent(linkCode)}`;
+}
+
 export interface LinkTripSummary {
   id: number;
   line: { id: number; code: string; name: string };

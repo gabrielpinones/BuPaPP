@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "BuPPaP",
-    "slug": "buppap",
+    "name": "VoyBus",
+    "slug": "voybus",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "buppap",
+    "scheme": "voybus",
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon"

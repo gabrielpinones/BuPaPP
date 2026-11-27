@@ -12,11 +12,13 @@ import {
   View,
 } from 'react-native';
 
+import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/services/api';
 import { useSession } from '@/services/session';
 
 export default function LoginScreen() {
   const router = useRouter();
+  const colors = useTheme();
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -127,9 +129,14 @@ export default function LoginScreen() {
     <Text
       style={[
         styles.message,
+        {
+          backgroundColor: colors.noticeSurface,
+          borderColor: colors.noticeBorder,
+          color: colors.noticeText,
+        },
         displayMessage.type === 'error'
-          ? styles.messageError
-          : styles.messageInfo,
+          ? [styles.messageError, { borderLeftColor: colors.error }]
+          : null,
       ]}
       accessibilityRole="alert"
     >
@@ -140,7 +147,7 @@ export default function LoginScreen() {
 
   return (
     <KeyboardAvoidingView
-      style={styles.screen}
+      style={[styles.screen, { backgroundColor: colors.background }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView
@@ -150,38 +157,41 @@ export default function LoginScreen() {
         <View style={styles.container}>
 
           <View style={styles.brand}>
-            <View style={styles.logo}>
-              <Text style={styles.logoText}>◆</Text>
+            <View style={[styles.logo, { backgroundColor: colors.text }]}>
+              <Text style={[styles.logoText, { color: colors.background }]}>◆</Text>
             </View>
 
-            <Text style={styles.brandName}>BuPPaP</Text>
+            <Text style={[styles.brandName, { color: colors.text }]}>VoyBus</Text>
 
-            <Text style={styles.tagline}>
+            <Text style={[styles.tagline, { color: colors.textSecondary }]}>
               Tu transporte público en Antofagasta.
             </Text>
 
-            <Text style={styles.description}>
+            <Text style={[styles.description, { color: colors.textSecondary }]}>
               Consulta líneas, paraderos y la ubicación
               de los buses en tiempo real.
             </Text>
           </View>
 
           {/* Formulario */}
-          <View style={styles.card}>
+          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             {pendingTwoFactor ? (
               <>
-                <Text style={styles.title}>Verificación en dos pasos</Text>
+                <Text style={[styles.title, { color: colors.text }]}>Verificación en dos pasos</Text>
 
-                <Text style={styles.subtitle}>
+                <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
                   Ingresa el código de 6 dígitos de tu app de autenticación.
                 </Text>
 
-                <Text style={styles.label}>Código de 6 dígitos</Text>
+                <Text style={[styles.label, { color: colors.text }]}>Código de 6 dígitos</Text>
 
                 <TextInput
-                  style={styles.input}
+                  style={[
+                    styles.input,
+                    { color: colors.text, backgroundColor: colors.background, borderColor: colors.border },
+                  ]}
                   placeholder="000000"
-                  placeholderTextColor="#929DA2"
+                  placeholderTextColor={colors.textSecondary}
                   value={code}
                   onChangeText={(text) => setCode(text.replace(/\D/g, '').slice(0, 6))}
                   keyboardType="number-pad"
@@ -195,12 +205,13 @@ export default function LoginScreen() {
                 <Pressable
                   style={[
                     styles.loginButton,
+                    { backgroundColor: colors.primary },
                     (loading || !isCodeValid) && styles.buttonDisabled,
                   ]}
                   onPress={handleVerifyTwoFactor}
                   disabled={loading || !isCodeValid}
                 >
-                  <Text style={styles.loginButtonText}>
+                  <Text style={[styles.loginButtonText, { color: colors.onPrimary }]}>
                     {loading ? 'Verificando...' : 'Verificar'}
                   </Text>
                 </Pressable>
@@ -210,23 +221,26 @@ export default function LoginScreen() {
                   onPress={handleCancelTwoFactor}
                   disabled={loading}
                 >
-                  <Text style={styles.backLinkText}>Volver</Text>
+                  <Text style={[styles.backLinkText, { color: colors.textSecondary }]}>Volver</Text>
                 </Pressable>
               </>
             ) : (
               <>
-                <Text style={styles.title}>Bienvenido de nuevo</Text>
+                <Text style={[styles.title, { color: colors.text }]}>Bienvenido de nuevo</Text>
 
-                <Text style={styles.subtitle}>
+                <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
                   Inicia sesión para continuar explorando.
                 </Text>
 
-                <Text style={styles.label}>Correo o teléfono</Text>
+                <Text style={[styles.label, { color: colors.text }]}>Correo o teléfono</Text>
 
                 <TextInput
-                  style={styles.input}
+                  style={[
+                    styles.input,
+                    { color: colors.text, backgroundColor: colors.background, borderColor: colors.border },
+                  ]}
                   placeholder="correo@ejemplo.cl o 9 1234 5678"
-                  placeholderTextColor="#929DA2"
+                  placeholderTextColor={colors.textSecondary}
                   value={identifier}
                   onChangeText={setIdentifier}
                   keyboardType="default"
@@ -235,13 +249,18 @@ export default function LoginScreen() {
                   autoCorrect={false}
                 />
 
-                <Text style={styles.label}>Contraseña</Text>
+                <Text style={[styles.label, { color: colors.text }]}>Contraseña</Text>
 
-                <View style={styles.passwordContainer}>
+                <View
+                  style={[
+                    styles.passwordContainer,
+                    { backgroundColor: colors.background, borderColor: colors.border },
+                  ]}
+                >
                   <TextInput
-                    style={styles.passwordInput}
+                    style={[styles.passwordInput, { color: colors.text }]}
                     placeholder="Ingresa tu contraseña"
-                    placeholderTextColor="#929DA2"
+                    placeholderTextColor={colors.textSecondary}
                     value={password}
                     onChangeText={setPassword}
                     secureTextEntry={!showPassword}
@@ -250,7 +269,7 @@ export default function LoginScreen() {
                   <Pressable
                     onPress={() => setShowPassword(!showPassword)}
                   >
-                    <Text style={styles.showPassword}>
+                    <Text style={[styles.showPassword, { color: colors.textSecondary }]}>
                       {showPassword ? 'Ocultar' : 'Mostrar'}
                     </Text>
                   </Pressable>
@@ -259,27 +278,35 @@ export default function LoginScreen() {
                 {messageBanner}
 
                 <Pressable
-                  style={[styles.loginButton, loading && styles.buttonDisabled]}
+                  style={[
+                    styles.loginButton,
+                    { backgroundColor: colors.primary },
+                    loading && styles.buttonDisabled,
+                  ]}
                   onPress={handleLogin}
                   disabled={loading}
                 >
-                  <Text style={styles.loginButtonText}>
+                  <Text style={[styles.loginButtonText, { color: colors.onPrimary }]}>
                     {loading ? 'Ingresando...' : 'Iniciar sesión'}
                   </Text>
                 </Pressable>
 
                 <Pressable
-                  style={[styles.registerButton, loading && styles.buttonDisabled]}
+                  style={[
+                    styles.registerButton,
+                    { backgroundColor: colors.surface, borderColor: colors.border },
+                    loading && styles.buttonDisabled,
+                  ]}
                   onPress={() => router.push('/register')}
                   disabled={loading}
                 >
-                  <Text style={styles.registerButtonText}>
+                  <Text style={[styles.registerButtonText, { color: colors.text }]}>
                     Crear una cuenta
                   </Text>
                 </Pressable>
 
                 <View style={styles.guestContainer}>
-                  <Text style={styles.guestText}>
+                  <Text style={[styles.guestText, { color: colors.textSecondary }]}>
                     ¿Solo quieres explorar?
                   </Text>
 
@@ -287,7 +314,7 @@ export default function LoginScreen() {
                     onPress={handleGuest}
                     disabled={loading}
                   >
-                    <Text style={styles.guestButton}>
+                    <Text style={[styles.guestButton, { color: colors.textSecondary }]}>
                       Continuar como invitado
                     </Text>
                   </Pressable>
@@ -296,8 +323,8 @@ export default function LoginScreen() {
             )}
           </View>
 
-          <Text style={styles.footer}>
-            BuPPaP · Transporte público de Antofagasta
+          <Text style={[styles.footer, { color: colors.textSecondary }]}>
+            VoyBus · Transporte público de Antofagasta
           </Text>
 
         </View>
@@ -309,7 +336,6 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: '#F5F7F8',
   },
   scrollContent: {
     flexGrow: 1,
@@ -329,97 +355,79 @@ const styles = StyleSheet.create({
     width: 58,
     height: 58,
     borderRadius: 18,
-    backgroundColor: '#DCE9EC',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 12,
   },
   logoText: {
     fontSize: 32,
-    color: '#26343B',
   },
   brandName: {
     fontSize: 30,
     fontWeight: 'bold',
-    color: '#26343B',
   },
   tagline: {
     fontSize: 17,
     fontWeight: '600',
-    color: '#526C76',
     marginTop: 8,
     textAlign: 'center',
   },
   description: {
     fontSize: 14,
-    color: '#65747A',
     textAlign: 'center',
     marginTop: 8,
     lineHeight: 21,
   },
   card: {
-    backgroundColor: '#FFFFFF',
     padding: 24,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#DCE9EC',
   },
   title: {
     fontSize: 24,
     fontWeight: 'bold',
-    color: '#26343B',
   },
   subtitle: {
     fontSize: 14,
-    color: '#718087',
     marginTop: 7,
     marginBottom: 25,
   },
   label: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#26343B',
     marginBottom: 8,
   },
   input: {
     height: 50,
     borderWidth: 1,
-    borderColor: '#DCE9EC',
     borderRadius: 10,
     paddingHorizontal: 14,
     marginBottom: 20,
-    color: '#26343B',
-    backgroundColor: '#F5F7F8',
   },
   passwordContainer: {
     height: 50,
     borderWidth: 1,
-    borderColor: '#DCE9EC',
     borderRadius: 10,
     paddingHorizontal: 14,
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: 24,
-    backgroundColor: '#F5F7F8',
   },
   passwordInput: {
     flex: 1,
-    color: '#26343B',
   },
   showPassword: {
-    color: '#526C76',
     fontWeight: '600',
     fontSize: 12,
+    textDecorationLine: 'underline',
   },
   loginButton: {
     height: 50,
     borderRadius: 10,
-    backgroundColor: '#26343B',
     alignItems: 'center',
     justifyContent: 'center',
   },
   loginButtonText: {
-    color: '#F5F7F8',
     fontSize: 15,
     fontWeight: 'bold',
   },
@@ -427,14 +435,11 @@ const styles = StyleSheet.create({
     height: 50,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#C6D8DE',
-    backgroundColor: '#DCE9EC',
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 12,
   },
   registerButtonText: {
-    color: '#26343B',
     fontWeight: '600',
   },
   guestContainer: {
@@ -443,26 +448,24 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   guestText: {
-    color: '#718087',
     fontSize: 13,
   },
   guestButton: {
-    color: '#526C76',
     fontWeight: 'bold',
     fontSize: 14,
+    textDecorationLine: 'underline',
   },
   backLinkContainer: {
     alignItems: 'center',
     marginTop: 18,
   },
   backLinkText: {
-    color: '#526C76',
     fontWeight: 'bold',
     fontSize: 14,
+    textDecorationLine: 'underline',
   },
   footer: {
     textAlign: 'center',
-    color: '#929DA2',
     fontSize: 12,
     marginTop: 24,
   },
@@ -471,15 +474,11 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     padding: 12,
     borderRadius: 10,
+    borderWidth: 1,
     marginBottom: 16,
   },
   messageError: {
-    backgroundColor: '#FBE9E7',
-    color: '#8A2D1F',
-  },
-  messageInfo: {
-    backgroundColor: '#DCE9EC',
-    color: '#26343B',
+    borderLeftWidth: 4,
   },
   buttonDisabled: {
     opacity: 0.6,

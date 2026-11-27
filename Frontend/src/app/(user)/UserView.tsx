@@ -1,26 +1,31 @@
 import { useSignOut } from '@/hooks/use-sign-out';
+import { useTheme } from '@/hooks/use-theme';
 import { useSession } from '@/services/session';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 export default function UserView() {
   const { user } = useSession();
   const confirmSignOut = useSignOut();
+  const colors = useTheme();
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>BuPPaP</Text>
-      <Text style={styles.subtitle}>Usuario autenticado</Text>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <Text style={[styles.title, { color: colors.text }]}>VoyBus</Text>
+      <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Usuario autenticado</Text>
 
-      <Text style={styles.description}>
+      <Text style={[styles.description, { color: colors.text }]}>
         Bienvenido, {user?.name ?? 'pasajero'}.
       </Text>
 
-      <Text style={styles.info}>
+      <Text style={[styles.info, { color: colors.textSecondary }]}>
         Aquí podrás ver tus líneas favoritas, paraderos y avisos.
       </Text>
 
-      <Pressable style={styles.button} onPress={confirmSignOut}>
-        <Text style={styles.buttonText}>Cerrar sesión</Text>
+      <Pressable
+        style={[styles.button, { backgroundColor: colors.primary }]}
+        onPress={confirmSignOut}
+      >
+        <Text style={[styles.buttonText, { color: colors.onPrimary }]}>Cerrar sesión</Text>
       </Pressable>
     </View>
   );
@@ -32,34 +37,27 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,
-    backgroundColor: '#F2F5F0',
   },
   title: {
     fontSize: 32,
     fontWeight: 'bold',
-    color: '#263D39',
   },
   subtitle: {
     fontSize: 20,
-    color: '#496F5B',
     marginTop: 12,
   },
   description: {
     marginTop: 20,
-    color: '#34483C',
   },
   info: {
     marginVertical: 20,
     textAlign: 'center',
-    color: '#68746B',
   },
   button: {
-    backgroundColor: '#496F5B',
     padding: 16,
     borderRadius: 10,
   },
   buttonText: {
-    color: '#FFFFFF',
     fontWeight: 'bold',
   },
 });

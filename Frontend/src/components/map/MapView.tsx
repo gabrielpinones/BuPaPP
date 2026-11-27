@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, PixelRatio, Platform, StyleSheet, Text, View } from 'react-native';
 import WebView, { type WebViewMessageEvent } from 'react-native-webview';
 
+import { Colors, Palette } from '@/constants/theme';
+
+import { MAP_CSS, MAP_DARK_CLASS, MAP_ZOOM_LABELS_CLASS, TILE_DARK_FILTER } from './mapStyles';
 import {
   DEFAULT_CENTER,
   DEFAULT_ZOOM,
+  LABEL_MIN_ZOOM,
   type MapMarker,
   type MapPolyline,
   type MapViewProps,
@@ -14,9 +18,10 @@ const EMPTY_MARKERS: MapMarker[] = [];
 const EMPTY_POLYLINES: MapPolyline[] = [];
 
 // Construye el HTML estático del mapa una sola vez con Leaflet 1.9.4 y OpenStreetMap.
-function buildMapHtml(): string {
+// `dark` solo fija el aspecto inicial; los cambios posteriores llegan por window.__setDark.
+function buildMapHtml(dark: boolean): string {
   return `<!DOCTYPE html>
-<html lang="es">
+<html lang="es" class="${dark ? MAP_DARK_CLASS : ''}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
@@ -27,8 +32,11 @@ function buildMapHtml(): string {
       padding: 0;
       width: 100%;
       height: 100%;
-      background: #F2F5F0;
+      background: ${Colors.light.background};
     }
+    .${MAP_DARK_CLASS} body, .${MAP_DARK_CLASS} #map { background: ${Colors.dark.background}; }
+    .${MAP_DARK_CLASS} .leaflet-tile-pane { filter: ${TILE_DARK_FILTER}; }
+    ${MAP_CSS}
   </style>
 </head>
 <body>
@@ -63,13 +71,17 @@ function buildMapHtml(): string {
       var lineLayer = L.layerGroup().addTo(map);
       var markerLayer = L.layerGroup().addTo(map);
       var colorPattern = /^(#[0-9a-fA-F]{3,8}|[a-zA-Z]+|rgba?\\([\\d,\\s.%]+\\))$/;
+      var isDark = document.documentElement.classList.contains('${MAP_DARK_CLASS}');
+      var lastMarkers = [];
+      var lastPolylines = [];
 
+      // Sin color en los datos se usa el color de texto del tema.
       function sanitizeColor(value) {
         if (typeof value === 'string') {
           var trimmed = value.trim();
           if (colorPattern.test(trimmed)) return trimmed;
         }
-        return '#3F464D';
+        return isDark ? '${Palette.smoke}' : '${Palette.ink}';
       }
 
       function escapeHtml(value) {
@@ -83,16 +95,22 @@ function buildMapHtml(): string {
 
       var stopIcon = L.divIcon({
         className: '',
-        html: '<div style="width:16px;height:16px;border-radius:50%;background:#B7CBD3;border:3px solid #3F464D;box-shadow:0 2px 5px #0005;"></div>',
-        iconSize: [16, 16],
-        iconAnchor: [8, 8]
+        html: '<div class="vb-stop"></div>',
+        iconSize: [20, 20],
+        iconAnchor: [10, 10]
       });
+
+      function syncZoomLabels() {
+        map.getContainer().classList.toggle('${MAP_ZOOM_LABELS_CLASS}', map.getZoom() >= ${LABEL_MIN_ZOOM});
+      }
+      map.on('zoomend', syncZoomLabels);
+      syncZoomLabels();
 
       function createVehicleIcon(color) {
         var bg = sanitizeColor(color);
         return L.divIcon({
           className: '',
-          html: '<div style="width:30px;height:30px;border-radius:50%;background:' + bg + ';border:3px solid white;box-shadow:0 2px 6px #0005;display:flex;align-items:center;justify-content:center;color:white;font-size:15px;">🚌</div>',
+          html: '<div style="width:30px;height:30px;border-radius:50%;background:' + bg + ';border:3px solid ${Palette.smoke};box-shadow:0 2px 6px ${Palette.ink}55;display:flex;align-items:center;justify-content:center;color:${Palette.smoke};font-size:15px;">🚌</div>',
           iconSize: [30, 30],
           iconAnchor: [15, 15]
         });
@@ -101,6 +119,7 @@ function buildMapHtml(): string {
       window.__setMarkers = function (input) {
         var list = typeof input === 'string' ? JSON.parse(input) : input;
         if (!Array.isArray(list)) return;
+        lastMarkers = list;
 
         markerLayer.clearLayers();
 
@@ -112,9 +131,17 @@ function buildMapHtml(): string {
           var marker = L.marker([item.lat, item.lng], { icon: icon });
           var popupHtml = '<strong>' + escapeHtml(item.title) + '</strong>' +
             (item.subtitle
-              ? '<div style="margin-top:2px;font-size:12px;color:#526C76;">' + escapeHtml(item.subtitle) + '</div>'
+              ? '<div class="vb-popup-sub">' + escapeHtml(item.subtitle) + '</div>'
               : '');
           marker.bindPopup(popupHtml);
+          if (item.kind === 'stop' && item.label) {
+            marker.bindTooltip(escapeHtml(item.label), {
+              permanent: true,
+              direction: 'right',
+              offset: [12, 0],
+              className: item.labelAlways ? 'vb-label vb-label--always' : 'vb-label'
+            });
+          }
 
           (function (markerId) {
             marker.on('click', function () {
@@ -129,6 +156,7 @@ function buildMapHtml(): string {
       window.__setPolylines = function (input, fit) {
         var list = typeof input === 'string' ? JSON.parse(input) : input;
         if (!Array.isArray(list)) return;
+        lastPolylines = list;
 
         lineLayer.clearLayers();
         var bounds = [];
@@ -143,6 +171,16 @@ function buildMapHtml(): string {
         if (fit && bounds.length > 1) {
           map.fitBounds(bounds, { padding: [24, 24] });
         }
+      };
+
+      // Cambia el tema sin recargar la página; los elementos sin color propio se vuelven a dibujar.
+      window.__setDark = function (on) {
+        on = !!on;
+        if (on === isDark) return;
+        isDark = on;
+        document.documentElement.classList.toggle('${MAP_DARK_CLASS}', on);
+        window.__setMarkers(lastMarkers);
+        window.__setPolylines(lastPolylines, false);
       };
 
       window.__setView = function (lat, lng, zoom) {
@@ -169,14 +207,24 @@ export default function MapView({
   center = DEFAULT_CENTER,
   zoom = DEFAULT_ZOOM,
   onMarkerPress,
+  dark = false,
 }: MapViewProps) {
+  const colors = dark ? Colors.dark : Colors.light;
   // react-native-webview declara WebView<P = undefined>; con TS 6 eso deja las props en never.
   const webviewRef = useRef<WebView<object> | null>(null);
   const [loading, setLoading] = useState(true);
   const [ready, setReady] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const source = useMemo(() => ({ html: buildMapHtml() }), []);
+  // El HTML se arma una sola vez (con el tema inicial); los cambios de tema se inyectan sin recargar.
+  const [source] = useState(() => ({ html: buildMapHtml(dark) }));
+
+  useEffect(() => {
+    if (!ready) return;
+    webviewRef.current?.injectJavaScript(
+      `if (window.__setDark) { window.__setDark(${dark ? 'true' : 'false'}); } true;`,
+    );
+  }, [ready, dark]);
 
   // Sincroniza los marcadores al terminar de cargar y cada vez que cambian.
   useEffect(() => {
@@ -251,33 +299,35 @@ export default function MapView({
 
   if (loadError) {
     return (
-      <View style={styles.errorContainer}>
-        <View style={styles.errorCard}>
-          <Text style={styles.errorTitle}>No se pudo mostrar el mapa</Text>
-          <Text style={styles.errorDescription}>{loadError}</Text>
+      <View style={[styles.errorContainer, { backgroundColor: colors.background }]}>
+        <View style={[styles.errorCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <Text style={[styles.errorTitle, { color: colors.text }]}>No se pudo mostrar el mapa</Text>
+          <Text style={[styles.errorDescription, { color: colors.textSecondary }]}>{loadError}</Text>
         </View>
       </View>
     );
   }
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
       <WebView<object>
         ref={webviewRef}
         source={source}
         originWhitelist={['*']}
         javaScriptEnabled
         domStorageEnabled
+        // Android: los rótulos del mapa siguen el tamaño de texto del sistema.
+        textZoom={Platform.OS === 'android' ? Math.round(PixelRatio.getFontScale() * 100) : undefined}
         onLoad={handleLoad}
         onError={handleError}
         onMessage={handleMessage}
-        style={styles.webview}
+        style={[styles.webview, { backgroundColor: colors.background }]}
       />
 
       {loading ? (
-        <View style={styles.loadingOverlay}>
-          <ActivityIndicator size="large" color="#496F5B" />
-          <Text style={styles.loadingText}>Cargando mapa…</Text>
+        <View style={[styles.loadingOverlay, { backgroundColor: colors.background }]}>
+          <ActivityIndicator size="large" color={colors.text} />
+          <Text style={[styles.loadingText, { color: colors.text }]}>Cargando mapa…</Text>
         </View>
       ) : null}
     </View>
@@ -287,11 +337,11 @@ export default function MapView({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F2F5F0',
+    backgroundColor: Colors.light.background,
   },
   webview: {
     flex: 1,
-    backgroundColor: '#F2F5F0',
+    backgroundColor: Colors.light.background,
   },
   loadingOverlay: {
     position: 'absolute',
@@ -299,40 +349,40 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: '#F2F5F0',
+    backgroundColor: Colors.light.background,
     justifyContent: 'center',
     alignItems: 'center',
     gap: 10,
   },
   loadingText: {
-    color: '#3F464D',
+    color: Colors.light.text,
     fontSize: 14,
     fontWeight: '600',
   },
   errorContainer: {
     flex: 1,
-    backgroundColor: '#F2F5F0',
+    backgroundColor: Colors.light.background,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,
   },
   errorCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: Colors.light.surface,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#B7CBD3',
+    borderColor: Colors.light.border,
     padding: 20,
     width: '100%',
     maxWidth: 360,
   },
   errorTitle: {
-    color: '#3F464D',
+    color: Colors.light.text,
     fontSize: 16,
     fontWeight: 'bold',
     marginBottom: 8,
   },
   errorDescription: {
-    color: '#59636A',
+    color: Colors.light.textSecondary,
     fontSize: 13,
     lineHeight: 19,
   },

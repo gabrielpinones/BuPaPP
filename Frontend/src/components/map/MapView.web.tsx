@@ -2,9 +2,13 @@ import type * as Leaflet from 'leaflet';
 import type * as ReactLeaflet from 'react-leaflet';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { Palette } from '@/constants/theme';
+
+import { MAP_CSS, MAP_DARK_CLASS, MAP_ZOOM_LABELS_CLASS, TILE_DARK_FILTER } from './mapStyles';
 import {
   DEFAULT_CENTER,
   DEFAULT_ZOOM,
+  LABEL_MIN_ZOOM,
   type MapMarker,
   type MapPolyline,
   type MapViewProps,
@@ -19,6 +23,7 @@ interface LoadedMapModules {
   Marker: typeof ReactLeaflet.Marker;
   Popup: typeof ReactLeaflet.Popup;
   Polyline: typeof ReactLeaflet.Polyline;
+  Tooltip: typeof ReactLeaflet.Tooltip;
   L: typeof Leaflet;
   stopIcon: Leaflet.DivIcon;
 }
@@ -40,7 +45,10 @@ export default function MapView({
   center = DEFAULT_CENTER,
   zoom = DEFAULT_ZOOM,
   onMarkerPress,
+  dark = false,
 }: MapViewProps) {
+  // Color de trazo y de vehículo cuando los datos no traen uno: texto del tema.
+  const fallbackColor = dark ? Palette.smoke : Palette.ink;
   const [mapModules, setMapModules] = useState<LoadedMapModules | null>(null);
   const mapRef = useRef<Leaflet.Map | null>(null);
   // El mapa se crea después del primer render; se guarda también en estado para reaccionar.
@@ -64,6 +72,13 @@ export default function MapView({
           document.head.appendChild(link);
         }
 
+        if (!document.getElementById('voybus-map-css')) {
+          const style = document.createElement('style');
+          style.id = 'voybus-map-css';
+          style.textContent = MAP_CSS;
+          document.head.appendChild(style);
+        }
+
         const [reactLeaflet, leafletModule] = await Promise.all([
           import('react-leaflet'),
           import('leaflet'),
@@ -74,9 +89,9 @@ export default function MapView({
 
         const stopIcon = L.divIcon({
           className: '',
-          html: '<div style="width:16px;height:16px;border-radius:50%;background:#B7CBD3;border:3px solid #3F464D;box-shadow:0 2px 5px #0005;"></div>',
-          iconSize: [16, 16],
-          iconAnchor: [8, 8],
+          html: '<div class="vb-stop"></div>',
+          iconSize: [20, 20],
+          iconAnchor: [10, 10],
         });
 
         if (active) {
@@ -86,6 +101,7 @@ export default function MapView({
             Marker: reactLeaflet.Marker,
             Popup: reactLeaflet.Popup,
             Polyline: reactLeaflet.Polyline,
+            Tooltip: reactLeaflet.Tooltip,
             L,
             stopIcon,
           });
@@ -115,6 +131,27 @@ export default function MapView({
     mapInstance.fitBounds(mapModules.L.latLngBounds(points), { padding: [24, 24] });
   }, [fitToPolylines, polylines, mapInstance, mapModules]);
 
+  // Teselas invertidas y clase oscura en el contenedor (por DOM: React pisaría las clases de Leaflet).
+  useEffect(() => {
+    if (!mapInstance) return;
+    const tilePane = mapInstance.getPane('tilePane');
+    if (tilePane) tilePane.style.filter = dark ? TILE_DARK_FILTER : '';
+    mapInstance.getContainer().classList.toggle(MAP_DARK_CLASS, dark);
+  }, [mapInstance, dark]);
+
+  // Los rótulos de paradero aparecen desde LABEL_MIN_ZOOM.
+  useEffect(() => {
+    if (!mapInstance) return;
+    const container = mapInstance.getContainer();
+    const sync = () =>
+      container.classList.toggle(MAP_ZOOM_LABELS_CLASS, mapInstance.getZoom() >= LABEL_MIN_ZOOM);
+    sync();
+    mapInstance.on('zoomend', sync);
+    return () => {
+      mapInstance.off('zoomend', sync);
+    };
+  }, [mapInstance]);
+
   // Construye y reutiliza los íconos según tipo y color del marcador.
   const iconsByMarkerId = useMemo(() => {
     const result = new Map<string, Leaflet.DivIcon>();
@@ -127,12 +164,12 @@ export default function MapView({
         continue;
       }
 
-      const bg = sanitizeColor(marker.color, '#3F464D');
+      const bg = sanitizeColor(marker.color, fallbackColor);
       let icon = vehicleIconCache.get(bg);
       if (!icon) {
         icon = mapModules.L.divIcon({
           className: '',
-          html: `<div style="width:30px;height:30px;border-radius:50%;background:${bg};border:3px solid white;box-shadow:0 2px 6px #0005;display:flex;align-items:center;justify-content:center;color:white;font-size:15px;">🚌</div>`,
+          html: `<div style="width:30px;height:30px;border-radius:50%;background:${bg};border:3px solid ${Palette.smoke};box-shadow:0 2px 6px ${Palette.ink}55;display:flex;align-items:center;justify-content:center;color:${Palette.smoke};font-size:15px;">🚌</div>`,
           iconSize: [30, 30],
           iconAnchor: [15, 15],
         });
@@ -141,13 +178,13 @@ export default function MapView({
       result.set(marker.id, icon);
     }
     return result;
-  }, [mapModules, markers]);
+  }, [mapModules, markers, fallbackColor]);
 
   if (!mapModules) {
     return null;
   }
 
-  const { MapContainer, TileLayer, Marker, Popup, Polyline, stopIcon } = mapModules;
+  const { MapContainer, TileLayer, Marker, Popup, Polyline, Tooltip, stopIcon } = mapModules;
 
   return (
     <MapContainer
@@ -155,7 +192,8 @@ export default function MapView({
       center={[center.lat, center.lng]}
       zoom={zoom}
       scrollWheelZoom
-      style={{ width: '100%', height: '100%' }}
+      // zIndex 0 aísla los panes de Leaflet (z-index 400+): lo que se dibuje encima del mapa queda por delante.
+      style={{ width: '100%', height: '100%', zIndex: 0 }}
     >
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
@@ -166,7 +204,7 @@ export default function MapView({
         <Polyline
           key={line.id}
           positions={line.coords}
-          pathOptions={{ color: sanitizeColor(line.color, '#3F464D'), weight: 5, opacity: 0.85 }}
+          pathOptions={{ color: sanitizeColor(line.color, fallbackColor), weight: 5, opacity: 0.85 }}
         />
       ))}
 
@@ -186,13 +224,20 @@ export default function MapView({
           <Popup>
             <div>
               <strong>{marker.title}</strong>
-              {marker.subtitle ? (
-                <div style={{ marginTop: 2, fontSize: 12, color: '#526C76' }}>
-                  {marker.subtitle}
-                </div>
-              ) : null}
+              {marker.subtitle ? <div className="vb-popup-sub">{marker.subtitle}</div> : null}
             </div>
           </Popup>
+          {marker.kind === 'stop' && marker.label ? (
+            <Tooltip
+              key={marker.labelAlways ? 'fijo' : 'zoom'}
+              permanent
+              direction="right"
+              offset={[12, 0]}
+              className={marker.labelAlways ? 'vb-label vb-label--always' : 'vb-label'}
+            >
+              {marker.label}
+            </Tooltip>
+          ) : null}
         </Marker>
       ))}
     </MapContainer>
