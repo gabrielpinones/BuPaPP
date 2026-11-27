@@ -1,6 +1,6 @@
 import { setColorSchemeChoice, type ColorSchemeChoice } from '@/hooks/color-scheme-store';
 
-import { getPreferences, type ThemePreference } from './meService';
+import { getPreferences, updatePreferences, type ThemePreference } from './meService';
 import { readItem, saveItem } from './storage';
 
 const GUEST_THEME_KEY = 'voybus_guest_theme';
@@ -23,6 +23,19 @@ export function applyThemePreference(theme: ThemePreference) {
 export async function saveGuestThemePreference(theme: ThemePreference) {
   await saveItem(GUEST_THEME_KEY, theme);
   applyThemePreference(theme);
+}
+
+// Cambia el tema de la cuenta al instante y lo guarda en el servidor (PUT /me/preferences). No envía
+// notificationsByType, así que el servidor no toca los avisos. Si el guardado falla, vuelve al tema
+// anterior y deja pasar el error para que la pantalla avise.
+export async function saveAccountThemePreference(theme: ThemePreference, previous: ThemePreference) {
+  applyThemePreference(theme);
+  try {
+    return await updatePreferences({ theme });
+  } catch (error) {
+    applyThemePreference(previous);
+    throw error;
+  }
 }
 
 // Aplica el tema guardado: el de la cuenta (GET /me/preferences) o el del invitado.
