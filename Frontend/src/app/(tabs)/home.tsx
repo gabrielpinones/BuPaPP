@@ -1,5 +1,5 @@
 import { useIsFocused, useRouter } from 'expo-router';
-import { Route as RouteIcon, Star } from 'lucide-react-native';
+import { Bus, Route as RouteIcon, Star, User } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -7,8 +7,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import MapView from '@/components/map/MapView';
 import { DEFAULT_CENTER, type MapMarker, type MapPolyline } from '@/components/map/types';
 import { useFavorites } from '@/components/network/use-favorites';
-import { Button, ConfirmDialog } from '@/components/ui';
-import { Palette } from '@/constants/theme';
+import { ActiveTripCard } from '@/components/passenger/ActiveTripCard';
+import { useActiveTrip } from '@/components/passenger/use-active-trip';
+import { Button, ConfirmDialog, MapFab } from '@/components/ui';
+import { Border, Palette, Spacing } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/services/api';
@@ -63,7 +65,9 @@ export default function HomeScreen() {
   const focused = useIsFocused();
   const dark = useColorScheme() === 'dark';
   const favorites = useFavorites();
+  const activeTrip = useActiveTrip();
   const [guestDialog, setGuestDialog] = useState(false);
+  const [bottomPanelHeight, setBottomPanelHeight] = useState(220);
   const isGuest = status === 'guest';
 
   const [stops, setStops] = useState<Stop[]>([]);
@@ -387,12 +391,37 @@ export default function HomeScreen() {
             accessibilityRole="button"
             accessibilityLabel="Abrir mi perfil"
           >
-            <Text style={styles.profileIcon}>👤</Text>
+            <User size={20} color={colors.text} strokeWidth={2} aria-hidden />
           </Pressable>
         </View>
       </View>
 
+      {activeTrip.phase === 'active' && activeTrip.link?.trip ? (
+        <View style={[styles.tripCardFloating, { bottom: bottomPanelHeight + Spacing.three }]}>
+          <ActiveTripCard
+            trip={activeTrip.link.trip}
+            lineColor={activeTrip.lineDetail?.color ?? ''}
+            requests={activeTrip.link.requests}
+            onPress={() => router.push('/viaje')}
+          />
+        </View>
+      ) : activeTrip.phase === 'idle' || activeTrip.phase === 'closed' ? (
+        // Mientras el viaje carga o falló al cargar no se ofrece subir a otro bus.
+        <MapFab
+          onPress={() => router.push('/viaje/vincular')}
+          style={[
+            styles.mapFabFloating,
+            {
+              bottom: bottomPanelHeight + Spacing.three,
+              borderWidth: Border.strong,
+              borderColor: colors.onPrimary,
+            },
+          ]}
+        />
+      ) : null}
+
       <View
+        onLayout={(event) => setBottomPanelHeight(event.nativeEvent.layout.height)}
         style={[
           styles.bottomPanel,
           {
@@ -523,7 +552,7 @@ export default function HomeScreen() {
 
         <View style={styles.legend}>
           <View style={styles.legendItem}>
-            <Text style={styles.busIcon}>🚌</Text>
+            <Bus size={22} color={colors.text} strokeWidth={2} aria-hidden />
             <View style={styles.legendTextBox}>
               <Text style={[styles.legendTitle, { color: colors.text }]}>{busesLegendTitle}</Text>
               <Text style={[styles.legendDescription, { color: colors.textSecondary }]}>{busesLegendDescription}</Text>
@@ -609,8 +638,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  profileIcon: {
-    fontSize: 21,
+  mapFabFloating: {
+    position: 'absolute',
+    right: Spacing.three,
+    zIndex: 1000,
+  },
+  tripCardFloating: {
+    position: 'absolute',
+    left: Spacing.three,
+    right: Spacing.three,
+    zIndex: 1000,
   },
   bottomPanel: {
     position: 'absolute',
@@ -735,9 +772,6 @@ const styles = StyleSheet.create({
   },
   legendTextBox: {
     flex: 1,
-  },
-  busIcon: {
-    fontSize: 24,
   },
   // Mismo aspecto que el paradero del mapa (punto oscuro con borde).
   stopIcon: {
