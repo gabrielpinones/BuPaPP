@@ -1,16 +1,20 @@
 import { Redirect } from 'expo-router';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 
 import AppTabs from '@/components/app-tabs';
+import { getSessionKey } from '@/components/notices';
 import { setColorSchemeChoice } from '@/hooks/color-scheme-store';
 import { useTheme } from '@/hooks/use-theme';
+import { registerForPush } from '@/services/pushService';
 import { useSession } from '@/services/session';
 import { loadThemePreference } from '@/services/themePreference';
 
 export default function TabsLayout() {
-  const { status } = useSession();
+  const { status, user, guest } = useSession();
   const colors = useTheme();
+  const sessionKey = getSessionKey(status, user, guest);
+  const registeredSessionRef = useRef<string | null>(null);
 
   // Tema elegido por la persona; si no se puede leer, sigue el del sistema.
   // Al salir de la sesión se vuelve al del sistema.
@@ -19,6 +23,17 @@ export default function TabsLayout() {
     loadThemePreference(status).catch(() => {});
     return () => setColorSchemeChoice('auto');
   }, [status]);
+
+  // Registra el dispositivo para push una vez por sesión (en web o sin permiso responde skipped).
+  useEffect(() => {
+    if (!sessionKey) {
+      registeredSessionRef.current = null;
+      return;
+    }
+    if (registeredSessionRef.current === sessionKey) return;
+    registeredSessionRef.current = sessionKey;
+    registerForPush().catch(() => {});
+  }, [sessionKey]);
 
   if (status === 'restoring') {
     return (

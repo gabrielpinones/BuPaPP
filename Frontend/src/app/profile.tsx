@@ -1,5 +1,5 @@
 import { Redirect, useRouter } from 'expo-router';
-import { Bell, CircleAlert, KeyRound, LogOut, ShieldCheck, Star, SunMoon, UserPen } from 'lucide-react-native';
+import { Bell, CircleAlert, History, KeyRound, LogOut, ShieldCheck, Star, SunMoon, UserPen } from 'lucide-react-native';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
@@ -41,6 +41,12 @@ const CHOICE_TO_PREFERENCE: Record<ColorSchemeChoice, ThemePreference> = {
 // ninguna, la sección no se muestra.
 const ACTIVITY_ROWS: AccountRowProps[] = [
   { icon: Star, title: 'Favoritos', subtitle: 'Líneas y paraderos guardados', href: '/favoritos' },
+  {
+    icon: History,
+    title: 'Historial de viajes',
+    subtitle: 'Viajes y paradas solicitadas',
+    href: '/historial',
+  },
 ];
 
 function RowSection({ title, rows }: { title: string; rows: AccountRowProps[] }) {
