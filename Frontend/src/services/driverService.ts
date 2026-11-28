@@ -65,29 +65,33 @@ export interface IncidentPhoto {
 }
 
 // Envía la incidencia como multipart/form-data (JPG/PNG opcional, máx. 5 MB en el backend).
+export interface IncidentPhoto {
+  uri: string;
+  mimeType?: string | null;
+}
+
+async function appendPhoto(form: FormData, photo: IncidentPhoto) {
+  const type = photo.mimeType ?? 'image/jpeg';
+  const name = type === 'image/png' ? 'incidencia.png' : 'incidencia.jpg';
+  if (Platform.OS === 'web') {
+    const blob = await (await fetch(photo.uri)).blob();
+    form.append('photo', blob, name);
+  } else {
+    form.append('photo', { uri: photo.uri, name, type } as unknown as Blob);
+  }
+}
+
+// C61: la incidencia viaja como multipart (campos de texto y foto opcional JPG/PNG de hasta 5 MB).
 export async function reportIncident(data: {
   type: 'VEHICLE' | 'ROUTE';
   severity: 'LOW' | 'MEDIUM' | 'HIGH';
   description: string;
-  photo?: IncidentPhoto;
+  photo?: IncidentPhoto | null;
 }) {
   const form = new FormData();
   form.append('type', data.type);
   form.append('severity', data.severity);
   form.append('description', data.description);
-
-  if (data.photo) {
-    const type = data.photo.mimeType || 'image/jpeg';
-    const ext = type === 'image/png' ? 'png' : 'jpg';
-    const name = data.photo.fileName || `incidencia.${ext}`;
-
-    if (Platform.OS === 'web') {
-      const blob = await (await fetch(data.photo.uri)).blob();
-      form.append('photo', blob, name);
-    } else {
-      form.append('photo', { uri: data.photo.uri, name, type } as unknown as Blob);
-    }
-  }
-
+  if (data.photo) await appendPhoto(form, data.photo);
   return api.upload('/driver/incidents', form);
 }

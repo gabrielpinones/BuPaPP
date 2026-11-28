@@ -51,6 +51,7 @@ export default function DriverView() {
   const { user } = useSession();
   const confirmSignOut = useSignOut();
 
+  const [photo, setPhoto] = useState<ImagePicker.ImagePickerAsset | null>(null);
   const [shift, setShift] = useState<Shift | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -148,17 +149,25 @@ export default function DriverView() {
     });
   };
 
+  const pickPhoto = async () => {
+  const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
+  if (result.canceled) return;
+  const asset = result.assets[0];
+  if (asset.mimeType && !['image/jpeg', 'image/png'].includes(asset.mimeType)) {
+    return setMessage('La foto debe ser JPG o PNG.');
+  }
+  if (asset.fileSize && asset.fileSize > 5 * 1024 * 1024) {
+    return setMessage('La foto supera los 5 MB.');
+  }
+  setPhoto(asset);
+  };
+
   const handleIncident = () => {
     if (!incidentText.trim()) return setMessage('Escribe la descripción de la incidencia.');
     void run(async () => {
-      await reportIncident({
-        type: incidentType,
-        severity,
-        description: incidentText.trim(),
-        photo: incidentPhoto ?? undefined,
-      });
+      await reportIncident({ type: incidentType, severity, description: incidentText.trim(), photo });
       setIncidentText('');
-      setIncidentPhoto(null);
+      setPhoto(null);
     }, 'Incidencia enviada al administrador.');
   };
 
@@ -400,6 +409,14 @@ export default function DriverView() {
                     >
                       <Text style={styles.secondaryText}>Enviar al administrador</Text>
                     </Pressable>
+                    <Pressable style={styles.secondaryButton} onPress={pickPhoto} disabled={busy}>
+                      <Text style={styles.secondaryText}>{photo ? 'Cambiar foto' : 'Adjuntar foto (opcional)'}</Text>
+                    </Pressable>
+                    {photo && (
+                      <Pressable style={styles.secondaryButton} onPress={() => setPhoto(null)}>
+                        <Text style={styles.secondaryText}>Quitar foto ({photo.fileName ?? 'imagen'})</Text>
+                      </Pressable>
+                    )}
                   </View>
                 </>
               )}
