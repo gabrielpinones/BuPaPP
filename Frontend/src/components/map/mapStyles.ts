@@ -1,0 +1,57 @@
+import { Colors, Palette } from '@/constants/theme';
+
+import { LABEL_MIN_ZOOM } from './types';
+
+/**
+ * Estilos de Leaflet compartidos por la versión web y el WebView nativo. Todo sale de la paleta:
+ * el tema claro es el predeterminado y la clase `vb-dark` (en el contenedor del mapa o en <html>)
+ * activa el oscuro. La clase `vb-zoom-labels` muestra los rótulos de paradero desde LABEL_MIN_ZOOM.
+ */
+export const MAP_DARK_CLASS = 'vb-dark';
+export const MAP_ZOOM_LABELS_CLASS = 'vb-zoom-labels';
+export const TILE_DARK_FILTER = 'invert(1) hue-rotate(180deg)';
+
+const light = Colors.light;
+const dark = Colors.dark;
+// Sombra de elevación: ink con transparencia (único uso permitido de transparencia).
+const shadow = `0 1px 4px ${Palette.ink}55`;
+
+export const MAP_CSS = `
+.leaflet-container { background: ${light.background}; font-family: system-ui, sans-serif; }
+.vb-dark.leaflet-container, .vb-dark .leaflet-container { background: ${dark.background}; }
+
+/* Paradero: punto relleno del color de texto del tema con un halo de 2 px del fondo. */
+.vb-stop { box-sizing: border-box; width: 20px; height: 20px; border-radius: 50%;
+  background: ${light.text}; border: 2px solid ${light.background}; box-shadow: ${shadow}; }
+.vb-dark .vb-stop { background: ${dark.text}; border-color: ${dark.background}; }
+
+/* Rótulo fijo del paradero: oculto hasta el zoom ${LABEL_MIN_ZOOM}, salvo el seleccionado o los de la línea abierta. */
+.leaflet-tooltip.vb-label { background: ${light.noticeSurface}; color: ${light.text};
+  border: 1.5px solid ${light.border}; border-radius: 8px; box-shadow: none;
+  font: 600 0.84375rem/1.25 system-ui, sans-serif; padding: 2px 8px;
+  white-space: nowrap; max-width: 11rem; overflow: hidden; text-overflow: ellipsis;
+  opacity: 0; visibility: hidden; pointer-events: none; }
+.leaflet-tooltip.vb-label::before { display: none; }
+.${MAP_ZOOM_LABELS_CLASS} .leaflet-tooltip.vb-label, .leaflet-tooltip.vb-label.vb-label--always { opacity: 1; visibility: visible; }
+.vb-dark .leaflet-tooltip.vb-label { background: ${dark.background}; color: ${dark.text}; border-color: ${dark.border}; }
+
+/* Bus sin señal: relleno mist, borde discontinuo ink y un reloj; el rótulo «Sin señal» va aparte. */
+.vb-bus-stale { box-sizing: border-box; width: 30px; height: 30px; border-radius: 50%;
+  background: ${Palette.mist}; border: 3px dashed ${Palette.ink}; display: flex; align-items: center; justify-content: center; }
+
+/* Ventana del marcador y controles de Leaflet con la paleta. */
+.leaflet-popup-content-wrapper, .leaflet-popup-tip { background: ${light.noticeSurface}; color: ${light.text};
+  border: 1.5px solid ${light.border}; box-shadow: ${shadow}; }
+.vb-dark .leaflet-popup-content-wrapper, .vb-dark .leaflet-popup-tip { background: ${dark.background}; color: ${dark.text}; border-color: ${dark.border}; }
+.vb-popup-sub { margin-top: 2px; font-size: 0.8125rem; }
+.leaflet-bar a, .leaflet-bar a:hover { background-color: ${light.noticeSurface}; color: ${light.text}; border-bottom-color: ${light.border}; }
+.leaflet-bar { border: 1.5px solid ${light.border}; box-shadow: ${shadow}; }
+.vb-dark .leaflet-bar a, .vb-dark .leaflet-bar a:hover { background-color: ${dark.background}; color: ${dark.text}; border-bottom-color: ${dark.border}; }
+.vb-dark .leaflet-bar { border-color: ${dark.border}; }
+.leaflet-container .leaflet-control-attribution { background: ${light.noticeSurface}; color: ${light.text}; }
+.leaflet-control-attribution a { color: ${light.text}; text-decoration: underline; }
+.vb-dark .leaflet-control-attribution { background: ${dark.background}; color: ${dark.text}; }
+.vb-dark .leaflet-control-attribution a { color: ${dark.text}; }
+`;
+
+export const STALE_CLOCK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${Palette.ink}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`;
