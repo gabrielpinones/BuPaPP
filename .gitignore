@@ -1,0 +1,73 @@
+
+# ==========================================
+# DEPENDENCIAS Y EDITORES
+# ==========================================
+**/node_modules/
+**/.vscode/
+**/.claude/
+
+# ==========================================
+# VARIABLES DE ENTORNO Y SECRETOS
+# ==========================================
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.template
+
+# ==========================================
+# BACKEND
+# ==========================================
+Backend/data/
+Backend/coverage/
+Backend/uploads/*
+!Backend/uploads/.gitkeep
+
+# ==========================================
+# FRONTEND - EXPO
+# ==========================================
+Frontend/.expo/
+Frontend/dist/
+Frontend/web-build/
+Frontend/expo-env.d.ts
+
+# ==========================================
+# ARCHIVOS NATIVOS Y COMPILACIÓN
+# ==========================================
+**/.kotlin/
+Frontend/ios/
+Frontend/android/
+
+# ==========================================
+# METRO Y DEPURACIÓN
+# ==========================================
+**/.metro-health-check*
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# ==========================================
+# SISTEMA OPERATIVO
+# ==========================================
+.DS_Store
+**/.DS_Store
+
+# ==========================================
+# CERTIFICADOS Y CREDENCIALES
+# ==========================================
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.pem
+
+# ==========================================
+# TYPESCRIPT
+# ==========================================
+**/*.tsbuildinfo
+
+# ==========================================
+# ARCHIVOS LOCALES
+# ==========================================
+**/*.local
