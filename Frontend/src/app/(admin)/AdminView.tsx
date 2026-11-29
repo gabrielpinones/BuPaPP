@@ -1,9 +1,13 @@
 import { useRouter, type Href } from 'expo-router';
+import { ChevronRight } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { ADMIN_SECTIONS, type AdminSection } from '@/components/admin/sections';
 import MapPanelLayout from '@/components/MapPanelLayout';
+import { Banner, BANNER_ICONS, Card } from '@/components/ui';
+import { Spacing, Type } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { getAdminSummary } from '@/services/adminOpsService';
 import { ApiError } from '@/services/api';
 import { useSession } from '@/services/session';
@@ -12,6 +16,7 @@ type Summary = { drivers: number; vehicles: number; activeShifts: number };
 
 export default function AdminView() {
   const router = useRouter();
+  const theme = useTheme();
   const { user } = useSession();
 
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -34,8 +39,8 @@ export default function AdminView() {
       onProfile={() => router.push('/profile')}
       summary={
         <>
-          <Text style={styles.cardTitle}>Panel de administración</Text>
-          <Text style={styles.row}>
+          <Text style={[Type.heading, { color: theme.text }]}>Panel de administración</Text>
+          <Text style={[Type.body, { color: theme.text }]}>
             {summary
               ? `${summary.drivers} conductores · ${summary.vehicles} vehículos · ${summary.activeShifts} turnos en curso`
               : 'Cargando resumen…'}
@@ -44,72 +49,49 @@ export default function AdminView() {
       }
     >
       <View style={styles.container}>
-        {error && <Text style={styles.message}>{error}</Text>}
+        {error && (
+          <Banner
+            variant="error"
+            icon={BANNER_ICONS.error}
+            title="No se pudo cargar el resumen"
+            message={error}
+          />
+        )}
 
-        <Text style={styles.sectionTitle}>Gestión de la operación</Text>
+        <Text role="heading" style={[Type.heading, { color: theme.text }]}>
+          Gestión de la operación
+        </Text>
 
-        {ADMIN_SECTIONS.map((s) => (
-          <Pressable
-            key={s.id}
-            style={({ pressed }) => [styles.card, pressed && styles.pressed]}
-            onPress={() => router.push(`/(admin)/${s.id}` as Href)}
-            accessibilityRole="button"
-            accessibilityLabel={s.title}
-          >
-            <View style={styles.iconBox}>
-              <Text style={styles.icon}>{s.icon}</Text>
-            </View>
-            <View style={styles.info}>
-              <Text style={styles.title}>{s.title}</Text>
-              <Text style={styles.description}>{s.description}</Text>
-            </View>
-            <View style={styles.right}>
-              {countText(s) && <Text style={styles.count}>{countText(s)}</Text>}
-              <Text style={styles.arrow}>›</Text>
-            </View>
-          </Pressable>
-        ))}
+        {ADMIN_SECTIONS.map((s) => {
+          const Icon = s.icon;
+          const count = countText(s);
+          return (
+            <Card
+              key={s.id}
+              onPress={() => router.push(`/(admin)/${s.id}` as Href)}
+              accessibilityLabel={s.title}
+              style={styles.row}
+            >
+              <Icon size={26} color={theme.text} strokeWidth={2} aria-hidden />
+              <View style={styles.info}>
+                <Text style={[Type.bodyStrong, { color: theme.text }]}>{s.title}</Text>
+                <Text style={[Type.caption, { color: theme.text }]}>{s.description}</Text>
+              </View>
+              <View style={styles.right}>
+                {count ? <Text style={[Type.label, { color: theme.text }]}>{count}</Text> : null}
+                <ChevronRight size={22} color={theme.text} strokeWidth={2} aria-hidden />
+              </View>
+            </Card>
+          );
+        })}
       </View>
     </MapPanelLayout>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { width: '100%', maxWidth: 460, alignSelf: 'center', gap: 12 },
-  message: {
-    backgroundColor: '#FBE9E7',
-    color: '#8A2D1F',
-    padding: 12,
-    borderRadius: 10,
-    fontSize: 14,
-  },
-  sectionTitle: { fontSize: 15, fontWeight: 'bold', color: '#26343B' },
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#DCE9EC',
-    padding: 14,
-  },
-  pressed: { opacity: 0.65 },
-  iconBox: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: '#DCE9EC',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  icon: { fontSize: 22 },
-  info: { flex: 1 },
-  title: { fontSize: 15, fontWeight: 'bold', color: '#26343B' },
-  description: { fontSize: 12, color: '#718087', marginTop: 3 },
-  right: { alignItems: 'flex-end' },
-  count: { fontSize: 12, fontWeight: '600', color: '#526C76' },
-  arrow: { fontSize: 22, color: '#526C76' },
-  cardTitle: { fontSize: 17, fontWeight: 'bold', color: '#26343B' },
-  row: { fontSize: 14, color: '#26343B' },
+  container: { width: '100%', maxWidth: 460, alignSelf: 'center', gap: Spacing.three },
+  row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
+  info: { flex: 1, gap: Spacing.one },
+  right: { alignItems: 'flex-end', gap: Spacing.one },
 });

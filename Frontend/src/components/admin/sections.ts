@@ -1,8 +1,18 @@
+import {
+  Bus,
+  CalendarDays,
+  Route,
+  Settings,
+  TriangleAlert,
+  Users,
+  type LucideIcon,
+} from 'lucide-react-native';
+
 export type AdminSection = {
   id: string;
   title: string;
   req?: string;
-  icon: string;
+  icon: LucideIcon;
   description: string;
   count?: 'drivers' | 'vehicles' | 'activeShifts';
   countSuffix?: string;
@@ -14,7 +24,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     id: 'drivers',
     title: 'Conductores',
     req: 'ADM-02',
-    icon: '👥',
+    icon: Users,
     description: 'Cuentas y estado de los conductores.',
     count: 'drivers',
     countSuffix: 'registrados',
@@ -29,7 +39,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     id: 'vehicles',
     title: 'Vehículos',
     req: 'ADM-02',
-    icon: '🚌',
+    icon: Bus,
     description: 'Flota, patentes y estado operativo.',
     count: 'vehicles',
     countSuffix: 'registrados',
@@ -45,7 +55,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     id: 'shifts',
     title: 'Turnos y viajes',
     req: 'ADM-03',
-    icon: '🗓️',
+    icon: CalendarDays,
     description: 'Asignaciones y cumplimiento.',
     count: 'activeShifts',
     countSuffix: 'en curso',
@@ -61,7 +71,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     id: 'network',
     title: 'Líneas y paraderos',
     req: 'ADM-01',
-    icon: '🛣️',
+    icon: Route,
     description: 'Recorridos, horarios y paraderos.',
     planned: [
       'Líneas: crear, editar, suspender, desactivar y reactivar',
@@ -73,7 +83,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     id: 'incidents',
     title: 'Incidentes',
     req: 'ADM-02',
-    icon: '⚠️',
+    icon: TriangleAlert,
     description: 'Reportes de conductores y su revisión.',
     planned: [
       'Listado de incidencias',
@@ -86,7 +96,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     id: 'settings',
     title: 'Métricas y ajustes',
     req: 'ADM-03',
-    icon: '📊',
+    icon: Settings,
     description: 'Indicadores y parámetros de operación.',
     planned: [
       'Métricas de la operación',
