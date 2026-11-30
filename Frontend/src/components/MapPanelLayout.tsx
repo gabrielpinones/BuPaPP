@@ -146,4 +146,12 @@ const styles = StyleSheet.create({
   handleText: { ...Type.label, marginTop: Spacing.one },
 
   profileButton: {
-    minWidth:
+    minWidth: Touch.min,
+    minHeight: Touch.min,
+    borderRadius: Radius.pill,
+    borderWidth: Border.thin,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  profileIcon: { fontSize: 22 },
+});
