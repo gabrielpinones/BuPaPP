@@ -18,3 +18,19 @@ export async function getAdminSummary() {
     activeShifts: activeShifts.total,
   };
 }
+
+export interface LiveVehicle {
+  tripId: number;
+  line: { id: number; code: string; name: string };
+  direction: 'OUTBOUND' | 'INBOUND';
+  vehicleIdentifier: string;
+  latitude: number;
+  longitude: number;
+  at: string;
+  stale: boolean;
+  signalLost: boolean;
+}
+
+// ADM-04: vehículos con viaje en curso y su última ubicación.
+export const getLiveVehicles = () =>
+  api.get<{ items: LiveVehicle[]; total: number }>('/admin/live');
