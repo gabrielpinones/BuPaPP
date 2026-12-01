@@ -1,8 +1,9 @@
-import { useRouter, type Href } from 'expo-router';
-import { ChevronRight } from 'lucide-react-native';
+import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import ExpandableSection from '@/components/admin/ExpandableSection';
+import { SECTION_BODIES } from '@/components/admin/SectionBodies';
 import { ADMIN_SECTIONS, type AdminSection } from '@/components/admin/sections';
 import type { MapMarker } from '@/components/map/types';
 import MapPanelLayout from '@/components/MapPanelLayout';
@@ -28,6 +29,7 @@ export default function AdminView() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [vehicles, setVehicles] = useState<LiveVehicle[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
 
   useEffect(() => {
     getAdminSummary()
@@ -128,25 +130,19 @@ export default function AdminView() {
         </Text>
 
         {ADMIN_SECTIONS.map((s) => {
-          const Icon = s.icon;
-          const count = countText(s);
+          const Body = SECTION_BODIES[s.id];
           return (
-            <Card
+            <ExpandableSection
               key={s.id}
-              onPress={() => router.push(`/(admin)/${s.id}` as Href)}
-              accessibilityLabel={s.title}
-              style={styles.row}
+              icon={s.icon}
+              title={s.title}
+              description={s.description}
+              trailing={countText(s)}
+              expanded={open === s.id}
+              onToggle={() => setOpen(open === s.id ? null : s.id)}
             >
-              <Icon size={26} color={theme.text} strokeWidth={2} aria-hidden />
-              <View style={styles.info}>
-                <Text style={[Type.bodyStrong, { color: theme.text }]}>{s.title}</Text>
-                <Text style={[Type.caption, { color: theme.text }]}>{s.description}</Text>
-              </View>
-              <View style={styles.right}>
-                {count ? <Text style={[Type.label, { color: theme.text }]}>{count}</Text> : null}
-                <ChevronRight size={22} color={theme.text} strokeWidth={2} aria-hidden />
-              </View>
-            </Card>
+              <Body />
+            </ExpandableSection>
           );
         })}
       </View>
@@ -156,7 +152,4 @@ export default function AdminView() {
 
 const styles = StyleSheet.create({
   container: { width: '100%', maxWidth: 460, alignSelf: 'center', gap: Spacing.three },
-  row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
-  info: { flex: 1, gap: Spacing.one },
-  right: { alignItems: 'flex-end', gap: Spacing.one },
 });
