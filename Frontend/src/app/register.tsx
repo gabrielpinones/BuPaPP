@@ -9,6 +9,7 @@ import { describeError, type AuthErrorInfo } from '@/components/auth/errors';
 import { GoogleButton } from '@/components/auth/GoogleButton';
 import { MethodSwitch, type Method } from '@/components/auth/MethodSwitch';
 import { nextParams, safeNext } from '@/components/auth/safeNext';
+import '@/components/passenger/session-cleanup';
 import { TermsCheckbox } from '@/components/auth/TermsCheckbox';
 import { useCountdown } from '@/components/auth/useCountdown';
 import {

@@ -12,6 +12,7 @@ import {
   type AccountRowProps,
 } from '@/components/account';
 import { Banner, Button, Card, ConfirmDialog } from '@/components/ui';
+import '@/components/passenger/session-cleanup';
 import { Spacing, Type } from '@/constants/theme';
 import {
   getColorSchemeChoice,

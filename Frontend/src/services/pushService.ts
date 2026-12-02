@@ -8,6 +8,48 @@ export type RegisterForPushResult =
   | { status: 'registered'; token: string }
   | { status: 'skipped'; reason: string };
 
+export interface PushTapData {
+  relatedType?: string;
+  relatedId?: number;
+  type?: string;
+}
+
+let registeredPushToken: string | null = null;
+const handledResponseIds = new Set<string>();
+
+export function takeRegisteredPushToken(): string | null {
+  const token = registeredPushToken;
+  registeredPushToken = null;
+  return token;
+}
+
+function isPushEnvironmentSupported(): boolean {
+  if (Platform.OS === 'web') return false;
+  if (Platform.OS !== 'android' && Platform.OS !== 'ios') return false;
+  if (Platform.OS === 'android' && Constants.executionEnvironment === ExecutionEnvironment.StoreClient) {
+    return false;
+  }
+  return Device.isDevice;
+}
+
+function parseTapData(raw: Record<string, unknown> | undefined): PushTapData {
+  if (!raw || typeof raw !== 'object') return {};
+  const data: PushTapData = {};
+  if (typeof raw.relatedType === 'string' && raw.relatedType) {
+    data.relatedType = raw.relatedType;
+  }
+  if (typeof raw.relatedId === 'number' && Number.isFinite(raw.relatedId)) {
+    data.relatedId = raw.relatedId;
+  } else if (typeof raw.relatedId === 'string' && raw.relatedId.trim() !== '') {
+    const parsed = Number(raw.relatedId);
+    if (Number.isFinite(parsed)) data.relatedId = parsed;
+  }
+  if (typeof raw.type === 'string' && raw.type) {
+    data.type = raw.type;
+  }
+  return data;
+}
+
 // Registra el dispositivo para push; evita importar expo-notifications en Expo Go Android.
 export async function registerForPush(): Promise<RegisterForPushResult> {
   if (Platform.OS === 'web') {
@@ -74,6 +116,59 @@ export async function registerForPush(): Promise<RegisterForPushResult> {
   const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
   const pushPlatform: PushPlatform = Platform.OS === 'android' ? 'ANDROID' : 'IOS';
   await registerPushToken(token, pushPlatform);
+  registeredPushToken = token;
 
   return { status: 'registered', token };
+}
+
+export function subscribeToPushTaps(onTap: (data: PushTapData) => void): () => void {
+  if (!isPushEnvironmentSupported()) return () => {};
+
+  let cancelled = false;
+  let subscription: { remove: () => void } | null = null;
+
+  void (async () => {
+    const Notifications = await import('expo-notifications');
+    if (cancelled) return;
+
+    Notifications.setNotificationHandler({
+      handleNotification: async () => ({
+        shouldShowBanner: true,
+        shouldShowList: true,
+        shouldPlaySound: false,
+        shouldSetBadge: false,
+      }),
+    });
+
+    const handleResponse = (response: {
+      notification: {
+        request: {
+          identifier: string;
+          content: { data?: Record<string, unknown> };
+        };
+      };
+    }) => {
+      if (cancelled) return;
+      const id = response.notification.request.identifier;
+      if (id) {
+        if (handledResponseIds.has(id)) return;
+        handledResponseIds.add(id);
+      }
+      onTap(parseTapData(response.notification.request.content.data));
+    };
+
+    subscription = Notifications.addNotificationResponseReceivedListener(handleResponse);
+
+    const lastResponse = Notifications.getLastNotificationResponse();
+    if (lastResponse) {
+      handleResponse(lastResponse);
+      Notifications.clearLastNotificationResponse();
+    }
+  })().catch(() => {});
+
+  return () => {
+    cancelled = true;
+    subscription?.remove();
+    subscription = null;
+  };
 }

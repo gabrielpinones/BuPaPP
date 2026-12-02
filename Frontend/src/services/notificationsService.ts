@@ -1,4 +1,4 @@
-import { api, qs, type Paged } from './api';
+import { api, qs, type Paged, type RequestOptions } from './api';
 import type { NotificationRelatedType } from './realtime';
 
 export type PassengerNotificationType =
@@ -61,6 +61,6 @@ export function registerPushToken(token: string, platform: PushPlatform) {
 }
 
 // Codifica el token porque los Expo push tokens incluyen corchetes ([...]).
-export function unregisterPushToken(token: string) {
-  return api.delete<void>(`/push-tokens/${encodeURIComponent(token)}`);
+export function unregisterPushToken(token: string, options?: RequestOptions) {
+  return api.delete<void>(`/push-tokens/${encodeURIComponent(token)}`, options);
 }

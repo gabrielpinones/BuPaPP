@@ -1,4 +1,4 @@
-import { Redirect } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
 import { useEffect, useRef } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 
@@ -6,13 +6,14 @@ import AppTabs from '@/components/app-tabs';
 import { getSessionKey } from '@/components/notices';
 import { setColorSchemeChoice } from '@/hooks/color-scheme-store';
 import { useTheme } from '@/hooks/use-theme';
-import { registerForPush } from '@/services/pushService';
+import { registerForPush, subscribeToPushTaps } from '@/services/pushService';
 import { useSession } from '@/services/session';
 import { loadThemePreference } from '@/services/themePreference';
 
 export default function TabsLayout() {
   const { status, user, guest } = useSession();
   const colors = useTheme();
+  const router = useRouter();
   const sessionKey = getSessionKey(status, user, guest);
   const registeredSessionRef = useRef<string | null>(null);
 
@@ -34,6 +35,13 @@ export default function TabsLayout() {
     registeredSessionRef.current = sessionKey;
     registerForPush().catch(() => {});
   }, [sessionKey]);
+
+  useEffect(() => {
+    if (status !== 'user' && status !== 'guest') return;
+    return subscribeToPushTaps((data) => {
+      router.push(data.relatedType === 'trip' ? '/viaje' : '/avisos');
+    });
+  }, [status, router]);
 
   if (status === 'restoring') {
     return (

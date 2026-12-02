@@ -8,6 +8,7 @@ import { AuthScreen, TEXT_BUTTON_OFFSET } from '@/components/auth/AuthScreen';
 import { describeError, type AuthErrorInfo } from '@/components/auth/errors';
 import { GoogleButton } from '@/components/auth/GoogleButton';
 import { nextParams, safeNext } from '@/components/auth/safeNext';
+import '@/components/passenger/session-cleanup';
 import { identifierProblem, useFieldState } from '@/components/auth/validation';
 import { Button, CodeField, TextField } from '@/components/ui';
 import { Spacing, Type } from '@/constants/theme';
