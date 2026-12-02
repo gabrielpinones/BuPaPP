@@ -33,7 +33,19 @@ export const MAP_CSS = `
   opacity: 0; visibility: hidden; pointer-events: none; }
 .leaflet-tooltip.vb-label::before { display: none; }
 .${MAP_ZOOM_LABELS_CLASS} .leaflet-tooltip.vb-label, .leaflet-tooltip.vb-label.vb-label--always { opacity: 1; visibility: visible; }
+.${MAP_ZOOM_LABELS_CLASS} .leaflet-tooltip.vb-label.vb-label--hidden,
+.leaflet-tooltip.vb-label.vb-label--always.vb-label--hidden,
+.leaflet-tooltip.vb-label.vb-label--hidden { opacity: 0; visibility: hidden; }
 .vb-dark .leaflet-tooltip.vb-label { background: ${dark.background}; color: ${dark.text}; border-color: ${dark.border}; }
+
+/* Bus activo: círculo del color de texto con ícono del color de fondo y punto del color de línea. */
+.vb-bus { position: relative; box-sizing: border-box; width: 30px; height: 30px; border-radius: 50%;
+  background: ${light.text}; color: ${light.background}; border: 3px solid ${light.background};
+  box-shadow: 0 2px 6px ${Palette.ink}55; display: flex; align-items: center; justify-content: center; }
+.vb-dark .vb-bus { background: ${dark.text}; color: ${dark.background}; border-color: ${dark.background}; }
+.vb-bus-dot { position: absolute; top: -4px; right: -4px; box-sizing: border-box; width: 12px; height: 12px;
+  border-radius: 50%; border: 2px solid ${light.background}; }
+.vb-dark .vb-bus-dot { border-color: ${dark.background}; }
 
 /* Bus sin señal: relleno mist, borde discontinuo ink y un reloj; el rótulo «Sin señal» va aparte. */
 .vb-bus-stale { box-sizing: border-box; width: 30px; height: 30px; border-radius: 50%;
@@ -53,5 +65,8 @@ export const MAP_CSS = `
 .vb-dark .leaflet-control-attribution { background: ${dark.background}; color: ${dark.text}; }
 .vb-dark .leaflet-control-attribution a { color: ${dark.text}; }
 `;
+
+export const BUS_ICON_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6v6"/><path d="M15 6v6"/><path d="M2 12h19.6"/><path d="M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3"/><circle cx="7" cy="18" r="2"/><path d="M9 18h5"/><circle cx="16" cy="18" r="2"/></svg>';
 
 export const STALE_CLOCK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${Palette.ink}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`;
