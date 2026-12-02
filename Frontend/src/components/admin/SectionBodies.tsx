@@ -13,12 +13,12 @@ import {
   listShifts,
   listStops,
   listVehicles,
-} from '@/services/adminOpsService';
+} from '@/services/admin';
 import { ApiError } from '@/services/api';
+import DriversPanel from './DriversPanel';
 
 // ---------- etiquetas en español ----------
 
-const ACCOUNT_STATUS: Record<string, string> = { ACTIVE: 'Activa', DISABLED: 'Deshabilitada' };
 const VEHICLE_STATUS: Record<string, string> = {
   OPERATIONAL: 'Operativo',
   OPERATIONAL_WITH_OBSERVATIONS: 'Con observaciones',
@@ -129,34 +129,6 @@ function Subtitle({ text }: { text: string }) {
   );
 }
 
-// ---------- contenido de cada sección ----------
-
-function DriversBody() {
-  const state = useLoad(listDrivers);
-  return (
-    <Async state={state}>
-      {(page) =>
-        page.items.length === 0 ? (
-          <Empty text="No hay conductores registrados." />
-        ) : (
-          page.items.map((d) => (
-            <Row
-              key={d.driverId}
-              title={d.name}
-              lines={[
-                d.email,
-                `RUT ${d.rut} · Cuenta ${(ACCOUNT_STATUS[d.accountStatus] ?? d.accountStatus).toLowerCase()}`,
-                d.twoFactorEnabled
-                  ? 'Verificación en dos pasos activa'
-                  : 'Sin verificación en dos pasos',
-              ]}
-            />
-          ))
-        )
-      }
-    </Async>
-  );
-}
 
 function VehiclesBody() {
   const state = useLoad(listVehicles);
@@ -324,7 +296,7 @@ function SettingsBody() {
 }
 
 export const SECTION_BODIES: Record<string, () => ReactElement> = {
-  drivers: DriversBody,
+  drivers: DriversPanel,
   vehicles: VehiclesBody,
   shifts: ShiftsBody,
   network: NetworkBody,

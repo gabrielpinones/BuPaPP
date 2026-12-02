@@ -10,7 +10,7 @@ import MapPanelLayout from '@/components/MapPanelLayout';
 import { Banner, BANNER_ICONS, Card } from '@/components/ui';
 import { Spacing, Type } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { getAdminSummary, getLiveVehicles, type LiveVehicle } from '@/services/adminOpsService';
+import { getAdminSummary, getLiveVehicles, type LiveVehicle } from '@/services/admin';
 import { ApiError } from '@/services/api';
 import { useSession } from '@/services/session';
 
