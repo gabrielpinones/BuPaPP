@@ -155,7 +155,9 @@ async function request<T>(
     const code = data?.error?.code || data?.code;
     const sessionEnded =
       code === 'SESSION_EXPIRED' ? endpoint !== '/auth/logout' : !CREDENTIAL_ENDPOINTS.has(endpoint);
-    if (response.status === 401 && (authToken || guestToken) && sessionEnded) {
+    const hasCustomAuth =
+      options?.headers?.Authorization !== undefined || options?.headers?.authorization !== undefined;
+    if (response.status === 401 && !hasCustomAuth && (authToken || guestToken) && sessionEnded) {
       onSessionExpired?.();
     }
     throw new ApiError(
