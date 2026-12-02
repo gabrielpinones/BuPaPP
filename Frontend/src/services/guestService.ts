@@ -23,7 +23,7 @@ export async function startGuestSession() {
   return info;
 }
 
-// Restaura la sesion de invitado guardada, sin red; devuelve null si falta algo.
+// Restaura la sesion de invitado guardada, sin red; devuelve null si falta algo o ya vencio.
 export async function restoreGuestSession() {
   const token = await getStoredGuestToken();
   const raw = await readItem(GUEST_INFO_KEY);
@@ -33,7 +33,8 @@ export async function restoreGuestSession() {
   } catch {
     info = null;
   }
-  if (!token || !info?.guestSessionId || !info.expiresAt) {
+  const expiresAtMs = info?.expiresAt ? Date.parse(info.expiresAt) : Number.NaN;
+  if (!token || !info?.guestSessionId || Number.isNaN(expiresAtMs) || expiresAtMs <= Date.now()) {
     await endGuestSession();
     return null;
   }
