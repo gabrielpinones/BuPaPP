@@ -45,7 +45,7 @@ export default function RegisterScreen() {
   const router = useRouter();
   const theme = useTheme();
   const params = useLocalSearchParams<{ next?: string | string[]; verificar?: string | string[] }>();
-  const { status, signIn } = useSession();
+  const { status, signIn, continueAsGuest } = useSession();
 
   const next = safeNext(params.next);
   // `verificar` viene del login con una cuenta sin verificar: se abre directo el paso del código.
@@ -69,7 +69,9 @@ export default function RegisterScreen() {
   const [identifierError, setIdentifierError] = useState<string | null>(null);
   const [message, setMessage] = useState<AuthErrorInfo | null>(null);
   const [resent, setResent] = useState(false);
-  const [phase, setPhase] = useState<'idle' | 'registering' | 'verifying' | 'entering' | 'resending'>('idle');
+  const [phase, setPhase] = useState<'idle' | 'registering' | 'verifying' | 'entering' | 'resending' | 'guest'>(
+    'idle',
+  );
   const busy = useRef(false);
   const fields = useFieldState<FieldName>();
   const countdown = useCountdown();
@@ -221,6 +223,22 @@ export default function RegisterScreen() {
     }
   };
 
+  const handleGuest = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setPhase('guest');
+    setMessage(null);
+    try {
+      await continueAsGuest();
+      router.replace(next as Href);
+    } catch (error) {
+      setMessage(describeError(error, 'verify'));
+    } finally {
+      busy.current = false;
+      setPhase('idle');
+    }
+  };
+
   const showSummary = fields.attempted && hasProblems;
   const passwordProps = {
     secureTextEntry: !showPassword,
@@ -295,6 +313,7 @@ export default function RegisterScreen() {
           disabled={loading}
           onPress={backToForm}
         />
+        <Button variant="text" label="Continuar sin cuenta" disabled={loading} onPress={handleGuest} />
       </AuthScreen>
     );
   }
