@@ -152,6 +152,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   // Cierre voluntario: revoca la sesión de cuenta en el backend.
   const signOut = useCallback(async () => {
+    // Evita que un 401 o 'unauthorized' durante la limpieza dispare el flujo de sesión expirada.
+    setSessionExpiredHandler(null);
+    setRealtimeAuthLostHandler(null);
     disconnectRealtime();
     const isAccount = status === 'user' || status === 'driver' || status === 'admin';
     const token = getBearerToken();
