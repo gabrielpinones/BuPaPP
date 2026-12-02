@@ -287,7 +287,7 @@ export default function LoginScreen() {
         <Text style={[Type.caption, styles.center, { color: theme.textSecondary }]}>
           ¿Solo quieres explorar?
         </Text>
-        <Button variant="text" label="Continuar como invitado" disabled={loading} onPress={handleGuest} />
+        <Button variant="text" label="Continuar sin cuenta" disabled={loading} onPress={handleGuest} />
       </View>
     </AuthScreen>
   );
