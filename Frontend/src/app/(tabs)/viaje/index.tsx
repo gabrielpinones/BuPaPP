@@ -144,6 +144,7 @@ export default function ViajeScreen() {
       subtitle: stop.code,
       label: stop.name,
       labelAlways: stop.stopId === highlightedStopId,
+      ...(stop.stopId === highlightedStopId ? { labelPriority: 2 } : {}),
     }));
 
     if (!trip.position) return stopMarkers;

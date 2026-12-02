@@ -99,6 +99,7 @@ export default function StopDetailScreen() {
               subtitle: stop.code,
               label: stop.name,
               labelAlways: true,
+              labelPriority: 2,
             },
           ]
         : [],
