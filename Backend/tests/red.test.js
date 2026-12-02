@@ -118,7 +118,7 @@ describe('consulta de líneas (RED-01, C34)', () => {
     expect(monday).toMatchObject({ startTime: '06:30', endTime: '22:30' });
     expect(outbound.stops).toHaveLength(6);
     expect(outbound.stops.map((entry) => entry.stopOrder)).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(outbound.geometryStatus).toBe('PENDING');
+    expect(outbound.geometryStatus).toBe('READY');
 
     await agent().get('/api/v1/lines/999999').expect(404);
   });
@@ -276,6 +276,12 @@ describe('suspensión y reactivación de líneas (C37)', () => {
 describe('trazado del recorrido (C35)', () => {
   it('sin ORS_API_KEY responde 503 y la geometría queda PENDING', async () => {
     const route = await Route.findOne();
+    await route.update({
+      geometry: null,
+      distanceM: null,
+      estimatedDurationS: null,
+      geometryStatus: 'PENDING',
+    });
     const response = await agent()
       .post(`/api/v1/admin/routes/${route.id}/recalculate`)
       .set('Authorization', `Bearer ${adminToken}`)
@@ -308,9 +314,15 @@ describe('trazado del recorrido (C35)', () => {
 
     const line101 = await Line.findOne({ where: { code: '101' } });
     const route = await Route.findOne({
-      where: { lineId: line101.id, direction: 'OUTBOUND', geometryStatus: 'PENDING' },
+      where: { lineId: line101.id, direction: 'OUTBOUND' },
     });
     expect(route).not.toBeNull();
+    await route.update({
+      geometry: null,
+      distanceM: null,
+      estimatedDurationS: null,
+      geometryStatus: 'PENDING',
+    });
     const response = await agent()
       .post(`/api/v1/admin/routes/${route.id}/recalculate`)
       .set('Authorization', `Bearer ${adminToken}`)
