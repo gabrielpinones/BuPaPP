@@ -4,7 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Palette } from '@/constants/theme';
 
+import { DECLUTTER_JS } from './declutter';
 import {
+  BUS_ICON_SVG,
   MAP_CSS,
   MAP_DARK_CLASS,
   MAP_ZOOM_LABELS_CLASS,
@@ -38,10 +40,19 @@ type LeafletImport = typeof Leaflet & { default?: typeof Leaflet };
 
 const COLOR_PATTERN = /^(#[0-9a-fA-F]{3,8}|[a-zA-Z]+|rgba?\([\d,\s.%]+\))$/;
 
+const runDeclutter = new Function('root', DECLUTTER_JS + '\nvbDeclutter(root);') as (
+  root: HTMLElement,
+) => void;
+
 function sanitizeColor(color: string | undefined, fallback: string): string {
   if (!color) return fallback;
   const trimmed = color.trim();
   return COLOR_PATTERN.test(trimmed) ? trimmed : fallback;
+}
+
+function clampLabelPriority(priority: number | undefined): number {
+  if (typeof priority !== 'number' || !Number.isFinite(priority)) return 0;
+  return Math.max(0, Math.min(9, Math.round(priority)));
 }
 
 export default function MapView({
@@ -145,18 +156,50 @@ export default function MapView({
     mapInstance.getContainer().classList.toggle(MAP_DARK_CLASS, dark);
   }, [mapInstance, dark]);
 
-  // Los rótulos de paradero aparecen desde LABEL_MIN_ZOOM.
+  const declutterRafRef = useRef<number | null>(null);
+  const scheduleDeclutter = useCallback((map: Leaflet.Map) => {
+    if (declutterRafRef.current !== null) return;
+    declutterRafRef.current = window.requestAnimationFrame(() => {
+      declutterRafRef.current = null;
+      runDeclutter(map.getContainer());
+    });
+  }, []);
+
+  // Los rótulos de paradero aparecen desde LABEL_MIN_ZOOM y se ocultan si se solapan.
   useEffect(() => {
     if (!mapInstance) return;
     const container = mapInstance.getContainer();
-    const sync = () =>
+    const onDeclutter = () => scheduleDeclutter(mapInstance);
+    const onZoomEnd = () => {
       container.classList.toggle(MAP_ZOOM_LABELS_CLASS, mapInstance.getZoom() >= LABEL_MIN_ZOOM);
-    sync();
-    mapInstance.on('zoomend', sync);
-    return () => {
-      mapInstance.off('zoomend', sync);
+      scheduleDeclutter(mapInstance);
     };
-  }, [mapInstance]);
+    onZoomEnd();
+    mapInstance.on('zoomend', onZoomEnd);
+    mapInstance.on('moveend', onDeclutter);
+    mapInstance.on('resize', onDeclutter);
+    return () => {
+      mapInstance.off('zoomend', onZoomEnd);
+      mapInstance.off('moveend', onDeclutter);
+      mapInstance.off('resize', onDeclutter);
+      if (declutterRafRef.current !== null) {
+        window.cancelAnimationFrame(declutterRafRef.current);
+        declutterRafRef.current = null;
+      }
+    };
+  }, [mapInstance, scheduleDeclutter]);
+
+  // react-leaflet monta los tooltips después del render; el rAF espera a que existan en el DOM.
+  useEffect(() => {
+    if (!mapInstance) return;
+    scheduleDeclutter(mapInstance);
+    return () => {
+      if (declutterRafRef.current !== null) {
+        window.cancelAnimationFrame(declutterRafRef.current);
+        declutterRafRef.current = null;
+      }
+    };
+  }, [mapInstance, markers, dark, scheduleDeclutter]);
 
   // Construye y reutiliza los íconos según tipo y color del marcador.
   const iconsByMarkerId = useMemo(() => {
@@ -185,16 +228,16 @@ export default function MapView({
         continue;
       }
 
-      const bg = sanitizeColor(marker.color, fallbackColor);
-      let icon = vehicleIconCache.get(bg);
+      const dotColor = sanitizeColor(marker.color, fallbackColor);
+      let icon = vehicleIconCache.get(dotColor);
       if (!icon) {
         icon = mapModules.L.divIcon({
           className: '',
-          html: `<div style="width:30px;height:30px;border-radius:50%;background:${bg};border:3px solid ${Palette.smoke};box-shadow:0 2px 6px ${Palette.ink}55;display:flex;align-items:center;justify-content:center;color:${Palette.smoke};font-size:15px;">🚌</div>`,
+          html: `<div class="vb-bus">${BUS_ICON_SVG}<span class="vb-bus-dot" style="background:${dotColor}"></span></div>`,
           iconSize: [30, 30],
           iconAnchor: [15, 15],
         });
-        vehicleIconCache.set(bg, icon);
+        vehicleIconCache.set(dotColor, icon);
       }
       result.set(marker.id, icon);
     }
@@ -229,46 +272,54 @@ export default function MapView({
         />
       ))}
 
-      {markers.map((marker) => (
-        <Marker
-          key={marker.id}
-          position={[marker.lat, marker.lng]}
-          icon={iconsByMarkerId.get(marker.id) ?? stopIcon}
-          eventHandlers={
-            onMarkerPress
-              ? {
-                  click: () => onMarkerPress(marker),
-                }
-              : undefined
-          }
-        >
-          <Popup>
-            <div>
-              <strong>{marker.title}</strong>
-              {marker.subtitle ? <div className="vb-popup-sub">{marker.subtitle}</div> : null}
-              {marker.kind === 'vehicle' && marker.stale ? (
-                <div className="vb-popup-sub">Sin señal</div>
-              ) : null}
-            </div>
-          </Popup>
-          {marker.kind === 'stop' && marker.label ? (
-            <Tooltip
-              key={marker.labelAlways ? 'fijo' : 'zoom'}
-              permanent
-              direction="right"
-              offset={[12, 0]}
-              className={marker.labelAlways ? 'vb-label vb-label--always' : 'vb-label'}
-            >
-              {marker.label}
-            </Tooltip>
-          ) : null}
-          {marker.kind === 'vehicle' && marker.stale ? (
-            <Tooltip permanent direction="right" offset={[18, 0]} className="vb-label vb-label--always">
-              Sin señal
-            </Tooltip>
-          ) : null}
-        </Marker>
-      ))}
+      {markers.map((marker) => {
+        const prio = clampLabelPriority(marker.labelPriority);
+        return (
+          <Marker
+            key={marker.id}
+            position={[marker.lat, marker.lng]}
+            icon={iconsByMarkerId.get(marker.id) ?? stopIcon}
+            eventHandlers={
+              onMarkerPress
+                ? {
+                    click: () => onMarkerPress(marker),
+                  }
+                : undefined
+            }
+          >
+            <Popup>
+              <div>
+                <strong>{marker.title}</strong>
+                {marker.subtitle ? <div className="vb-popup-sub">{marker.subtitle}</div> : null}
+                {marker.kind === 'vehicle' && marker.stale ? (
+                  <div className="vb-popup-sub">Sin señal</div>
+                ) : null}
+              </div>
+            </Popup>
+            {marker.kind === 'stop' && marker.label ? (
+              <Tooltip
+                key={`${marker.labelAlways ? 'fijo' : 'zoom'}-${prio}`}
+                permanent
+                direction="right"
+                offset={[12, 0]}
+                className={`${marker.labelAlways ? 'vb-label vb-label--always' : 'vb-label'} vb-prio-${prio}`}
+              >
+                {marker.label}
+              </Tooltip>
+            ) : null}
+            {marker.kind === 'vehicle' && marker.stale ? (
+              <Tooltip
+                permanent
+                direction="right"
+                offset={[18, 0]}
+                className="vb-label vb-label--always vb-prio-9"
+              >
+                Sin señal
+              </Tooltip>
+            ) : null}
+          </Marker>
+        );
+      })}
     </MapContainer>
   );
 }
