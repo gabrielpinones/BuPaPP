@@ -8,5 +8,6 @@ export { isPasswordValid, PasswordRequirements } from './PasswordRequirements';
 export { PhotoSection, type PhotoSectionProps } from './PhotoSection';
 export { ReauthPasswordField, type ReauthPasswordFieldProps } from './ReauthPasswordField';
 export { SectionTitle } from './SectionTitle';
+export { SetupStep, type SetupStepProps } from './SetupStep';
 export { Switch, type SwitchProps } from './Switch';
 export { ThemeChoice, type ThemeChoiceProps } from './ThemeChoice';

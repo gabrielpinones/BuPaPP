@@ -1,24 +1,17 @@
-import * as Clipboard from 'expo-clipboard';
-import {
-  Check,
-  ChevronDown,
-  ChevronUp,
-  CircleAlert,
-  CircleCheck,
-  Copy,
-  ExternalLink,
-  Info,
-  ShieldCheck,
-  ShieldOff,
-} from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import QRCode from 'react-native-qrcode-svg';
+import { Info, ShieldCheck, ShieldOff } from 'lucide-react-native';
+import { useState } from 'react';
+import { AccessibilityInfo, Linking, StyleSheet, Text, View } from 'react-native';
 
-import { accountErrorMessage, AccountScreen } from '@/components/account';
-import { Banner, Button, Card, CodeField, TextField } from '@/components/ui';
-import { Fonts, Palette, Radius, Spacing, Touch, Type } from '@/constants/theme';
-import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
+import {
+  accountErrorMessage,
+  AccountScreen,
+  ReauthPasswordField,
+  SetupStep,
+  type AccountAction,
+} from '@/components/account';
+import { Banner, BANNER_ICONS, Button, Card, CodeField } from '@/components/ui';
+import { Spacing, Type } from '@/constants/theme';
+import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard';
 import { useTheme } from '@/hooks/use-theme';
 import { isCode } from '@/lib/forms/validation';
 import { ApiError } from '@/services/api';
@@ -32,14 +25,6 @@ import { useSession } from '@/services/session';
 
 type Step = 'idle' | 'password' | 'setup' | 'disabling';
 
-// «ABCDEFGHIJKLMNOP...» → «ABCD EFGH IJKL MNOP» en dos líneas de cuatro grupos.
-function groupSecret(secret: string) {
-  const groups = secret.replace(/\s/g, '').match(/.{1,4}/g) ?? [];
-  const lines: string[] = [];
-  for (let index = 0; index < groups.length; index += 4) lines.push(groups.slice(index, index + 4).join(' '));
-  return lines.join('\n');
-}
-
 export default function SecurityScreen() {
   const theme = useTheme();
   const { user, refreshUser } = useSession();
@@ -52,37 +37,35 @@ export default function SecurityScreen() {
   const [codeError, setCodeError] = useState<string>();
   const [banner, setBanner] = useState<{ kind: 'success' | 'error'; title: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [showQr, setShowQr] = useState(Platform.OS === 'web');
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const qrFocus = useKeyboardFocusRing();
+  const clipboard = useCopyToClipboard();
 
   const enabled = user?.twoFactorEnabled === true;
   const usesGoogle = user?.authProvider === 'GOOGLE';
 
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-    };
-  }, []);
-
-  function clearCopyFeedback() {
-    if (copyTimerRef.current) {
-      clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = null;
-    }
-    setCopied(false);
-  }
-
   function reset(next: Step = 'idle') {
-    clearCopyFeedback();
-    setShowQr(Platform.OS === 'web');
+    clipboard.reset();
     setStep(next);
     setPassword('');
     setPasswordError(undefined);
     setSetup(null);
     setCode('');
     setCodeError(undefined);
+  }
+
+  // 409: la verificación ya estaba activada o desactivada, o la configuración se perdió: se lee el
+  // estado real y se vuelve al inicio. 401: el dato escrito no sirve, salvo la cuenta de Google.
+  async function handleTwoFactorError(error: unknown, action: AccountAction, showFieldError: (message: string) => void) {
+    const message = accountErrorMessage(error, action);
+    if (error instanceof ApiError && error.status === 409) {
+      await refreshUser().catch(() => {});
+      reset();
+      const alreadyOn = action === 'twoFactorConfirm' && error.message.includes('ya está activada');
+      setBanner({ kind: alreadyOn ? 'success' : 'error', title: message });
+    } else if (error instanceof ApiError && error.status === 401 && !message.includes('Google')) {
+      showFieldError(message);
+    } else {
+      setBanner({ kind: 'error', title: message });
+    }
   }
 
   async function handleStart() {
@@ -98,16 +81,7 @@ export default function SecurityScreen() {
       setPassword('');
       setStep('setup');
     } catch (error) {
-      const message = accountErrorMessage(error, 'twoFactorEnable');
-      if (error instanceof ApiError && error.status === 409) {
-        await refreshUser().catch(() => {});
-        reset();
-        setBanner({ kind: 'error', title: message });
-      } else if (error instanceof ApiError && error.status === 401 && !message.includes('Google')) {
-        setPasswordError(message);
-      } else {
-        setBanner({ kind: 'error', title: message });
-      }
+      await handleTwoFactorError(error, 'twoFactorEnable', setPasswordError);
     } finally {
       setBusy(false);
     }
@@ -127,18 +101,10 @@ export default function SecurityScreen() {
 
   async function handleCopySecret() {
     if (!setup) return;
-    try {
-      const ok = await Clipboard.setStringAsync(setup.secret.replace(/\s/g, ''));
-      if (!ok) throw new Error('clipboard');
+    if (await clipboard.copy(setup.secret.replace(/\s/g, ''))) {
       setBanner(null);
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-      setCopied(true);
       AccessibilityInfo.announceForAccessibility('Clave de configuración copiada.');
-      copyTimerRef.current = setTimeout(() => {
-        copyTimerRef.current = null;
-        setCopied(false);
-      }, 2000);
-    } catch {
+    } else {
       setBanner({
         kind: 'error',
         title: 'No pudimos copiar la clave. Selecciónala y cópiala a mano.',
@@ -163,17 +129,7 @@ export default function SecurityScreen() {
         title: 'Verificación en dos pasos activada. Desde ahora te pediremos un código al iniciar sesión.',
       });
     } catch (error) {
-      const message = accountErrorMessage(error, 'twoFactorConfirm');
-      if (error instanceof ApiError && error.status === 409) {
-        // Ya estaba activada, o la configuración se perdió: se lee el estado real y se vuelve al inicio.
-        await refreshUser().catch(() => {});
-        reset();
-        setBanner({ kind: error.message.includes('ya está activada') ? 'success' : 'error', title: message });
-      } else if (error instanceof ApiError && error.status === 401) {
-        setCodeError(message);
-      } else {
-        setBanner({ kind: 'error', title: message });
-      }
+      await handleTwoFactorError(error, 'twoFactorConfirm', setCodeError);
     } finally {
       setBusy(false);
     }
@@ -193,13 +149,7 @@ export default function SecurityScreen() {
       reset();
       setBanner({ kind: 'success', title: 'Verificación en dos pasos desactivada.' });
     } catch (error) {
-      const message = accountErrorMessage(error, 'twoFactorDisable');
-      if (error instanceof ApiError && error.status === 401) setCodeError(message);
-      else if (error instanceof ApiError && error.status === 409) {
-        await refreshUser().catch(() => {});
-        reset();
-        setBanner({ kind: 'error', title: message });
-      } else setBanner({ kind: 'error', title: message });
+      await handleTwoFactorError(error, 'twoFactorDisable', setCodeError);
     } finally {
       setBusy(false);
     }
@@ -209,13 +159,7 @@ export default function SecurityScreen() {
 
   return (
     <AccountScreen title="Verificación en dos pasos">
-      {banner ? (
-        <Banner
-          variant={banner.kind}
-          icon={banner.kind === 'success' ? CircleCheck : CircleAlert}
-          title={banner.title}
-        />
-      ) : null}
+      {banner ? <Banner variant={banner.kind} icon={BANNER_ICONS[banner.kind]} title={banner.title} /> : null}
 
       <Card>
         <View style={styles.state}>
@@ -246,19 +190,13 @@ export default function SecurityScreen() {
 
       {step === 'password' && !enabled ? (
         <View style={styles.block}>
-          <TextField
-            label="Tu contraseña"
-            help="La pedimos para confirmar que eres tú."
+          <ReauthPasswordField
             value={password}
             onChangeText={(value) => {
               setPassword(value);
               setPasswordError(undefined);
             }}
             error={passwordError}
-            secureTextEntry
-            autoCapitalize="none"
-            autoComplete="current-password"
-            textContentType="password"
             autoFocus
           />
           <Button label="Continuar" loading={busy} loadingLabel="Preparando…" onPress={handleStart} />
@@ -267,97 +205,22 @@ export default function SecurityScreen() {
       ) : null}
 
       {step === 'setup' && setup && !enabled ? (
-        <View style={styles.block}>
-          <Text role="heading" aria-level={2} style={[Type.heading, { color: theme.text }]}>
-            Paso 1: agrega VoyBus a tu app de autenticación
-          </Text>
-          {Platform.OS === 'web' ? null : (
-            <Button label="Abrir en mi app de autenticación" icon={ExternalLink} onPress={handleOpenApp} />
-          )}
-          <Text style={[Type.body, { color: theme.text }]}>
-            {Platform.OS === 'web' ? 'Ingresa' : 'Si no se abre, ingresa'} esta clave a mano en tu app.
-            Elige «Ingresar clave de configuración» y el tipo «Basada en tiempo».
-          </Text>
-          <Card>
-            <Text style={[Type.label, { color: theme.textSecondary }]}>Clave de configuración</Text>
-            <Text selectable style={[Type.heading, styles.secret, { color: theme.text }]}>
-              {groupSecret(setup.secret)}
-            </Text>
-          </Card>
-          <Button
-            variant="secondary"
-            label={copied ? 'Clave copiada' : 'Copiar clave'}
-            icon={copied ? Check : Copy}
-            onPress={handleCopySecret}
-          />
-          <View style={styles.qrSection}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ expanded: showQr }}
-              onPress={() => setShowQr((open) => !open)}
-              {...qrFocus.handlers}
-              style={({ pressed }) => [
-                styles.qrToggle,
-                pressed && styles.qrTogglePressed,
-                qrFocus.ringStyle,
-              ]}
-            >
-              <Text style={[Type.bodyStrong, styles.flex, { color: theme.text }]}>
-                ¿Usas otro dispositivo?
-              </Text>
-              {showQr ? (
-                <ChevronUp size={20} color={theme.text} strokeWidth={2} aria-hidden />
-              ) : (
-                <ChevronDown size={20} color={theme.text} strokeWidth={2} aria-hidden />
-              )}
-            </Pressable>
-            {showQr ? (
-              <Card>
-                <Text style={[Type.body, { color: theme.text }]}>
-                  Escanéalo con la app de autenticación de tu otro teléfono.
-                </Text>
-                {/* El QR mantiene contraste fijo (ink sobre smoke) en ambos temas para escanearse sin fallos. */}
-                <View style={styles.qrFrame}>
-                  <View
-                    accessible
-                    accessibilityRole="image"
-                    accessibilityLabel="Código QR de configuración para tu app de autenticación"
-                    style={styles.qrBox}
-                  >
-                    <QRCode
-                      value={setup.keyUri}
-                      size={200}
-                      color={Palette.ink}
-                      backgroundColor={Palette.smoke}
-                      quietZone={12}
-                    />
-                  </View>
-                </View>
-              </Card>
-            ) : null}
-          </View>
-          <Text role="heading" aria-level={2} style={[Type.heading, { color: theme.text }]}>
-            Paso 2: escribe el código que muestra la app
-          </Text>
-          <CodeField
-            label="Código de 6 dígitos"
-            value={code}
-            onChangeText={(value) => {
-              setCode(value);
-              setCodeError(undefined);
-            }}
-            onComplete={handleConfirm}
-            error={codeError}
-            disabled={busy}
-          />
-          <Button
-            label="Activar verificación"
-            loading={busy}
-            loadingLabel="Activando…"
-            onPress={() => handleConfirm(code)}
-          />
-          <Button label="Cancelar" variant="text" disabled={busy} onPress={() => reset()} />
-        </View>
+        <SetupStep
+          secret={setup.secret}
+          keyUri={setup.keyUri}
+          copied={clipboard.copied}
+          code={code}
+          codeError={codeError}
+          busy={busy}
+          onOpenApp={handleOpenApp}
+          onCopySecret={handleCopySecret}
+          onCodeChange={(value) => {
+            setCode(value);
+            setCodeError(undefined);
+          }}
+          onConfirm={handleConfirm}
+          onCancel={() => reset()}
+        />
       ) : null}
 
       {enabled && step === 'idle' ? (
@@ -397,19 +260,4 @@ const styles = StyleSheet.create({
   state: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
   flex: { flex: 1 },
   block: { gap: Spacing.three },
-  secret: { fontFamily: Fonts.mono, letterSpacing: 1 },
-  qrSection: { gap: Spacing.two },
-  qrToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.two,
-    minHeight: Touch.min,
-    paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.one,
-    borderRadius: Radius.sm,
-  },
-  qrTogglePressed: { transform: [{ scale: 0.99 }] },
-  qrFrame: { alignItems: 'center', paddingVertical: Spacing.two },
-  qrBox: { backgroundColor: Palette.smoke, borderRadius: Radius.sm, overflow: 'hidden' },
 });
