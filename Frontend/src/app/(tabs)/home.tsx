@@ -5,6 +5,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import MapView from '@/components/map/MapView';
+import { routePolyline, stopMarker, vehicleMarker } from '@/components/map/markers';
 import { DEFAULT_CENTER, type MapMarker, type MapPolyline } from '@/components/map/types';
 import { useFavorites } from '@/components/network/use-favorites';
 import { ActiveTripCard } from '@/components/passenger/ActiveTripCard';
@@ -19,7 +20,6 @@ import {
   getLine,
   getLines,
   getStops,
-  routeToCoords,
   type LineDetail,
   type LineSummary,
   type Stop,
@@ -302,33 +302,18 @@ export default function HomeScreen() {
       ...stops.filter((stop) => !openStopIds.has(stop.id)),
       ...Array.from(new Map(lineStops.map((stop) => [stop.id, stop])).values()),
     ];
-    const stopMarkers: MapMarker[] = allStops.map((stop) => ({
-      id: `stop-${stop.id}`,
-      kind: 'stop',
-      lat: stop.latitude,
-      lng: stop.longitude,
-      title: stop.name,
-      subtitle: stop.code,
-      label: stop.name,
-      labelAlways: openStopIds.has(stop.id),
-      ...(favorites.hasStop(stop.id) ? { labelPriority: 1 } : {}),
-    }));
+    const stopMarkers = allStops.map((stop) =>
+      stopMarker(stop, openStopIds.has(stop.id), favorites.hasStop(stop.id) ? 1 : undefined),
+    );
 
     if (selectedLineId === null) return stopMarkers;
 
     const lineSubtitle = selectedLine ? `Línea ${selectedLine.code}` : 'Bus en servicio';
     const lineColor = selectedLine?.color;
 
-    const vehicleMarkers: MapMarker[] = vehicles.map((vehicle) => ({
-      id: `vehicle-${vehicle.tripId}`,
-      kind: 'vehicle',
-      lat: vehicle.latitude,
-      lng: vehicle.longitude,
-      title: vehicle.vehicleIdentifier,
-      subtitle: lineSubtitle,
-      color: lineColor,
-      stale: vehicle.stale,
-    }));
+    const vehicleMarkers = vehicles.map((vehicle) =>
+      vehicleMarker(`vehicle-${vehicle.tripId}`, vehicle, vehicle.vehicleIdentifier, lineSubtitle, lineColor),
+    );
 
     return [...stopMarkers, ...vehicleMarkers];
   }, [stops, vehicles, selectedLine, selectedLineId, openLine, favorites]);
@@ -337,8 +322,7 @@ export default function HomeScreen() {
     () =>
       (openLine?.routes ?? [])
         .filter((route) => route.isActive)
-        .map((route) => ({ id: `route-${route.id}`, coords: routeToCoords(route), color: openLine?.color }))
-        .filter((line) => line.coords.length >= 2),
+        .flatMap((route) => routePolyline(`route-${route.id}`, route, openLine?.color)),
     [openLine],
   );
 

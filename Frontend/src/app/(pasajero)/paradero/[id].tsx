@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import MapView from '@/components/map/MapView';
+import { stopMarker } from '@/components/map/markers';
 import type { MapMarker } from '@/components/map/types';
 import { FavoriteButton } from '@/components/network/FavoriteButton';
 import { LineCode } from '@/components/network/LineCode';
@@ -86,25 +87,7 @@ export default function StopDetailScreen() {
   }, [stopId, validId, attempt]);
 
   const lines = useMemo(() => (stop ? groupLines(stop) : []), [stop]);
-  const markers = useMemo<MapMarker[]>(
-    () =>
-      stop
-        ? [
-            {
-              id: `stop-${stop.id}`,
-              kind: 'stop',
-              lat: stop.latitude,
-              lng: stop.longitude,
-              title: stop.name,
-              subtitle: stop.code,
-              label: stop.name,
-              labelAlways: true,
-              labelPriority: 2,
-            },
-          ]
-        : [],
-    [stop],
-  );
+  const markers = useMemo<MapMarker[]>(() => (stop ? [stopMarker(stop, true, 2)] : []), [stop]);
 
   const goBack = () => {
     if (router.canGoBack()) router.back();

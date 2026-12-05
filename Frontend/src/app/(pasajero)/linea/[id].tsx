@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import MapView from '@/components/map/MapView';
+import { routePolyline, stopMarker, vehicleMarker } from '@/components/map/markers';
 import type { MapMarker, MapPolyline } from '@/components/map/types';
 import { DirectionTabs } from '@/components/network/DirectionTabs';
 import { FavoriteButton } from '@/components/network/FavoriteButton';
@@ -19,7 +20,7 @@ import { Banner, BANNER_ICONS, Button, ConfirmDialog } from '@/components/ui';
 import { Spacing, Type } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
-import { getLine, routeToCoords, type LineDetail, type RouteDirection } from '@/services/networkService';
+import { getLine, type LineDetail, type RouteDirection } from '@/services/networkService';
 
 function formatResume(iso: string): string {
   const date = new Date(iso);
@@ -81,8 +82,7 @@ export default function LineDetailScreen() {
 
   const polylines = useMemo<MapPolyline[]>(() => {
     if (!route || !line) return [];
-    const coords = routeToCoords(route);
-    return coords.length >= 2 ? [{ id: `route-${route.id}`, coords, color: line.color }] : [];
+    return routePolyline(`route-${route.id}`, route, line.color);
   }, [route, line]);
 
   const buses = useMemo(
@@ -92,32 +92,10 @@ export default function LineDetailScreen() {
 
   const markers = useMemo<MapMarker[]>(() => {
     if (!route || !line) return [];
-    const stopMarkers: MapMarker[] = route.stops.flatMap((entry) =>
-      entry.stop
-        ? [
-            {
-              id: `stop-${entry.stop.id}`,
-              kind: 'stop' as const,
-              lat: entry.stop.latitude,
-              lng: entry.stop.longitude,
-              title: entry.stop.name,
-              subtitle: entry.stop.code,
-              label: entry.stop.name,
-              labelAlways: true,
-            },
-          ]
-        : [],
+    const stopMarkers = route.stops.flatMap((entry) => (entry.stop ? [stopMarker(entry.stop, true)] : []));
+    const busMarkers = buses.map((bus) =>
+      vehicleMarker(`bus-${bus.tripId}`, bus, bus.vehicleIdentifier, `Línea ${line.code}`, line.color),
     );
-    const busMarkers: MapMarker[] = buses.map((bus) => ({
-      id: `bus-${bus.tripId}`,
-      kind: 'vehicle',
-      lat: bus.latitude,
-      lng: bus.longitude,
-      title: bus.vehicleIdentifier,
-      subtitle: `Línea ${line.code}`,
-      color: line.color,
-      stale: bus.stale,
-    }));
     return [...stopMarkers, ...busMarkers];
   }, [route, line, buses]);
 

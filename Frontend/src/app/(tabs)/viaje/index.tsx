@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ACCOUNT_MAX_WIDTH } from '@/components/account/AccountScreen';
 import { useFocusRing } from '@/components/account/useFocusRing';
 import MapView from '@/components/map/MapView';
+import { routePolyline, stopMarker, vehicleMarker } from '@/components/map/markers';
 import { DEFAULT_CENTER, type MapMarker, type MapPolyline } from '@/components/map/types';
 import { LineCode } from '@/components/network/LineCode';
 import {
@@ -49,7 +50,6 @@ import {
   requestStop,
   type LinkState,
 } from '@/services/linksService';
-import { routeToCoords } from '@/services/networkService';
 
 const DESKTOP_BREAKPOINT = 900;
 const DESKTOP_PANEL_WIDTH = 420;
@@ -123,44 +123,35 @@ export default function ViajeScreen() {
     );
   }, [lineDetail, trip]);
 
-  const polylines = useMemo<MapPolyline[]>(() => {
-    if (!activeRoute) return [];
-    const coords = routeToCoords(activeRoute);
-    return coords.length >= 2
-      ? [{ id: `trip-route-${activeRoute.id}`, coords, color: lineDetail?.color }]
-      : [];
-  }, [activeRoute, lineDetail?.color]);
+  const polylines = useMemo<MapPolyline[]>(
+    () => (activeRoute ? routePolyline(`trip-route-${activeRoute.id}`, activeRoute, lineDetail?.color) : []),
+    [activeRoute, lineDetail?.color],
+  );
 
   const highlightedStopId = openRequest ? openRequest.stopId : (selectedStop?.stopId ?? null);
 
   const markers = useMemo<MapMarker[]>(() => {
     if (!link || !trip) return [];
-    const stopMarkers: MapMarker[] = link.stops.map((stop) => ({
-      id: `stop-${stop.stopId}`,
-      kind: 'stop',
-      lat: stop.latitude,
-      lng: stop.longitude,
-      title: stop.name,
-      subtitle: stop.code,
-      label: stop.name,
-      labelAlways: stop.stopId === highlightedStopId,
-      ...(stop.stopId === highlightedStopId ? { labelPriority: 2 } : {}),
-    }));
+    const stopMarkers = link.stops.map((stop) =>
+      stopMarker(
+        { ...stop, id: stop.stopId },
+        stop.stopId === highlightedStopId,
+        stop.stopId === highlightedStopId ? 2 : undefined,
+      ),
+    );
 
     if (!trip.position) return stopMarkers;
 
-    const vehicleMarker: MapMarker = {
-      id: `trip-vehicle-${trip.id}`,
-      kind: 'vehicle',
-      lat: trip.position.latitude,
-      lng: trip.position.longitude,
-      title: formatVehicleLabel(trip.vehicleIdentifier),
-      subtitle: `Línea ${trip.line.code}`,
-      color: lineDetail?.color,
-      stale: trip.position.stale,
-    };
-
-    return [...stopMarkers, vehicleMarker];
+    return [
+      ...stopMarkers,
+      vehicleMarker(
+        `trip-vehicle-${trip.id}`,
+        trip.position,
+        formatVehicleLabel(trip.vehicleIdentifier),
+        `Línea ${trip.line.code}`,
+        lineDetail?.color,
+      ),
+    ];
   }, [link, trip, highlightedStopId, lineDetail?.color]);
 
   // Sin useMemo: MapView solo reacciona a lat/lng, y el React Compiler memoiza este cálculo.
