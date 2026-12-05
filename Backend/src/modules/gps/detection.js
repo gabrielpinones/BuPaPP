@@ -1,3 +1,4 @@
+import { GPS_ACCURACY_MAX_M, GPS_CLOCK_SKEW_SECONDS } from '../../config/constants.js';
 import { segmentToPointM } from '../../shared/geo.js';
 
 // Detección de paraderos superados (C03, C51), función pura para poder
@@ -47,4 +48,36 @@ export function detectPasses({ readings, pendingStops, radiusM, maxSegmentSecond
   });
 
   return { passed, unregistered };
+}
+
+// Distancia mínima (m) de un punto a una polilínea GeoJSON (coordenadas [lon, lat]).
+export function distanceToLineM(coordinates, point) {
+  let minDistance = Infinity;
+  for (let index = 1; index < coordinates.length; index += 1) {
+    const from = { latitude: coordinates[index - 1][1], longitude: coordinates[index - 1][0] };
+    const to = { latitude: coordinates[index][1], longitude: coordinates[index][0] };
+    minDistance = Math.min(minDistance, segmentToPointM(from, to, point));
+  }
+  return minDistance;
+}
+
+// Lecturas del lote ordenadas por hora, sin las futuras ni las imprecisas.
+// Una hora futura (reloj del teléfono mal puesto, o falseada) fijaría la última
+// señal del viaje por delante del reloj: la posición dejaría de avanzar hasta
+// alcanzarla y la pérdida de señal no se detectaría. Se descarta como las
+// lecturas imprecisas, y la respuesta lo cuenta para que la app avise de la hora.
+export function filterReadings(locations, nowMs) {
+  const readings = locations
+    .map((location) => ({ ...location, recordedAt: new Date(location.recordedAt) }))
+    .sort((a, b) => a.recordedAt - b.recordedAt);
+  const latestAllowed = nowMs + GPS_CLOCK_SKEW_SECONDS * 1000;
+  const notFuture = readings.filter((reading) => reading.recordedAt.getTime() <= latestAllowed);
+  const kept = notFuture.filter(
+    (reading) => !reading.accuracyM || reading.accuracyM <= GPS_ACCURACY_MAX_M,
+  );
+  return {
+    kept,
+    discardedAccuracy: notFuture.length - kept.length,
+    discardedFuture: readings.length - notFuture.length,
+  };
 }

@@ -1,6 +1,5 @@
 import { Op } from 'sequelize';
 import { Shift, Trip } from '../../db/models/index.js';
-import { publishToTripRoom } from '../../realtime/index.js';
 import { AppError } from '../../shared/errors.js';
 
 const affectedShift = (shift) => ({
@@ -59,10 +58,4 @@ export async function cancelShiftsCascade(shiftIds, { transaction }) {
     await shift.update({ status: 'CANCELLED' }, { transaction });
   }
   return shifts;
-}
-
-export function publishRequestEvents(events) {
-  for (const event of events) {
-    publishToTripRoom(event.tripId, 'request:status', event);
-  }
 }

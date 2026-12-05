@@ -1,7 +1,7 @@
 import cron from 'node-cron';
 import { BUSINESS_TIMEZONE } from '../config/constants.js';
 import { logger } from '../config/logger.js';
-import { autoCloseTrips, markShiftsNotPerformed } from '../modules/veh/service.js';
+import { autoCloseTrips, markShiftsNotPerformed } from '../modules/veh/jobs.js';
 import { purgeUnverifiedAccounts } from '../modules/acc/jobs.service.js';
 import {
   detectLostLocation,

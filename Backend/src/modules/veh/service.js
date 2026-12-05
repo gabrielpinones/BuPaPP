@@ -3,7 +3,6 @@ import { Op } from 'sequelize';
 import {
   Incident,
   Route,
-  RouteStop,
   Shift,
   Stop,
   Trip,
@@ -12,77 +11,21 @@ import {
   VehicleStatusChange,
 } from '../../db/models/index.js';
 import { sequelize } from '../../db/connection.js';
-import {
-  AUTO_CLOSE_TERMINAL_MINUTES,
-  EARLY_START,
-  INCIDENT_PHOTO,
-  JUSTIFICATION_WINDOW_HOURS,
-  SHIFT_NOT_PERFORMED_MINUTES,
-} from '../../config/constants.js';
+import { OPERATIONAL_STATUSES } from '../../db/enums.js';
+import { EARLY_START, INCIDENT_PHOTO, JUSTIFICATION_WINDOW_HOURS } from '../../config/constants.js';
 import { AppError, NotFoundError, ValidationError } from '../../shared/errors.js';
 import { loadSettings } from '../../shared/settings.js';
 import { parsePagination, toPagedList } from '../../shared/pagination.js';
 import { writePhoto } from '../../shared/uploads.js';
-import { publishToTripRoom } from '../../realtime/index.js';
-import { announceTripEnded } from '../gps/service.js';
-import { closeTripContext } from '../via/service.js';
 import { notifyAdmins } from '../ntf/service.js';
-import { notifyTripEnded } from '../ntf/events.js';
+import { serializeIncident, serializeShift, serializeTripBrief } from './serializers.js';
+import { finishInProgressTrip, publishTripEnd } from './tripEnd.js';
+import { copyRouteStops } from './tripStops.js';
 
 // Conductor: turnos, viajes, estado del vehículo e incidencias (VEH-01,
 // VEH-03, C53 a C64). Las máquinas de estado son las de la sección «Ciclos
 // de vida» del README. Solo el admin cancela viajes (C55) y devuelve un
 // vehículo a operativo (C59): eso llega en la Fase 7.
-
-// ---------- serialización ----------
-
-export function serializeTripBrief(trip) {
-  return {
-    id: trip.id,
-    sequence: trip.sequence,
-    routeId: trip.routeId,
-    scheduledStart: trip.scheduledStart,
-    actualStart: trip.actualStart,
-    actualEnd: trip.actualEnd,
-    status: trip.status,
-    endReason: trip.endReason,
-    cancelReason: trip.cancelReason,
-    reasonNote: trip.reasonNote,
-    startDelayMin: trip.startDelayMin,
-  };
-}
-
-export function serializeShift(shift, { withJustification = false } = {}) {
-  return {
-    id: shift.id,
-    status: shift.status,
-    scheduledStart: shift.scheduledStart,
-    scheduledEnd: shift.scheduledEnd,
-    actualStart: shift.actualStart,
-    actualEnd: shift.actualEnd,
-    startDelayMin: shift.startDelayMin,
-    endedEarly: shift.endedEarly,
-    vehicle: shift.Vehicle
-      ? { id: shift.Vehicle.id, identifier: shift.Vehicle.identifier, status: shift.Vehicle.status }
-      : null,
-    ...(withJustification ? { justification: shift.justification } : {}),
-    trips: (shift.Trips ?? []).map(serializeTripBrief),
-  };
-}
-
-export function serializeIncident(incident) {
-  return {
-    id: incident.id,
-    type: incident.type,
-    severity: incident.severity,
-    description: incident.description,
-    photoUrl: incident.photoUrl,
-    status: incident.status,
-    tripId: incident.tripId,
-    vehicleId: incident.vehicleId,
-    reportedAt: incident.reportedAt,
-  };
-}
 
 // ---------- acceso y reglas comunes ----------
 
@@ -107,9 +50,6 @@ async function ownedTrip(driverId, tripId) {
   }
   return trip;
 }
-
-// Estados con los que un vehículo puede salir a circular (C59, C60).
-const OPERATIONAL_STATUSES = ['OPERATIONAL', 'OPERATIONAL_WITH_OBSERVATIONS'];
 
 function assertVehicleOperational(vehicle) {
   if (!OPERATIONAL_STATUSES.includes(vehicle.status)) {
@@ -137,27 +77,13 @@ function assertDriverMaySet(vehicle, nextStatus) {
 
 const delayMinutes = (actual, scheduled) => Math.round((actual - scheduled) / 60000);
 
-// Copia los paraderos del recorrido al viaje que inicia (C65: los viajes en
-// curso no cambian cuando se edita el recorrido).
+// Copia los paraderos del recorrido al viaje que inicia (C65), si aún no los tiene.
 async function copyTripStops(trip, transaction) {
   const existing = await TripStop.count({ where: { tripId: trip.id }, transaction });
   if (existing > 0) return;
-  const routeStops = await RouteStop.findAll({
-    where: { routeId: trip.routeId },
-    order: [['stopOrder', 'ASC']],
-    transaction,
-  });
-  if (routeStops.length === 0) {
+  if ((await copyRouteStops(trip, transaction)) === 0) {
     throw new AppError(409, 'ROUTE_WITHOUT_STOPS', 'El recorrido del viaje no tiene paraderos');
   }
-  await TripStop.bulkCreate(
-    routeStops.map((routeStop) => ({
-      tripId: trip.id,
-      stopId: routeStop.stopId,
-      stopOrder: routeStop.stopOrder,
-    })),
-    { transaction },
-  );
 }
 
 // ---------- turnos (VEH-03) ----------
@@ -330,24 +256,15 @@ export async function setVehicleStatus(driverId, shiftId, { status, reason }) {
       transaction,
     });
     if (status === 'OUT_OF_SERVICE' && trip) {
-      const [finished] = await Trip.update(
-        {
-          status: 'FINISHED',
-          endReason: 'VEHICLE_OUT_OF_SERVICE',
-          actualEnd: changedAt,
-          reasonNote: reason,
-        },
-        { where: { id: trip.id, status: 'IN_PROGRESS' }, transaction },
+      const events = await finishInProgressTrip(
+        trip.id,
+        { endReason: 'VEHICLE_OUT_OF_SERVICE', actualEnd: changedAt, reasonNote: reason },
+        transaction,
       );
-      if (finished === 0) {
+      if (events === null) {
         throw new AppError(409, 'TRIP_NOT_IN_PROGRESS', 'El viaje ya no está en curso');
       }
-      const closed = await closeTripContext({
-        tripId: trip.id,
-        reason: 'TRIP_FINISHED',
-        transaction,
-      });
-      closedEvents = closed.events;
+      closedEvents = events;
       finishedTripId = trip.id;
     }
     await vehicle.update({ status }, { transaction });
@@ -366,15 +283,12 @@ export async function setVehicleStatus(driverId, shiftId, { status, reason }) {
   });
 
   if (finishedTripId) {
-    for (const event of closedEvents) {
-      publishToTripRoom(finishedTripId, 'request:status', { tripId: finishedTripId, ...event });
-    }
-    await announceTripEnded(finishedTripId);
     // C60: los pasajeros con solicitud saben que el viaje terminó antes.
-    await notifyTripEnded(
-      closedEvents.map((event) => ({ tripId: finishedTripId, ...event })),
-      { kind: 'TRIP_ENDED_EARLY' },
-    );
+    await publishTripEnd({
+      tripId: finishedTripId,
+      events: closedEvents,
+      notifyKind: 'TRIP_ENDED_EARLY',
+    });
   }
   if (status === 'OUT_OF_SERVICE') {
     await notifyAdmins({
@@ -540,11 +454,10 @@ export async function finishTrip(driverId, tripId, { reasonNote }) {
   const endReason = reachedTerminal ? 'TERMINAL_REACHED' : 'EARLY_FINISH';
   const actualEnd = new Date();
 
-  let closedEvents = [];
-  await sequelize.transaction(async (transaction) => {
-    const [finished] = await Trip.update(
+  const closedEvents = await sequelize.transaction(async (transaction) => {
+    const events = await finishInProgressTrip(
+      trip.id,
       {
-        status: 'FINISHED',
         endReason,
         actualEnd,
         reasonNote: reasonNote ?? null,
@@ -552,29 +465,19 @@ export async function finishTrip(driverId, tripId, { reasonNote }) {
           ? { arrivedTerminalAt: lastStop.passedAt ?? actualEnd }
           : {}),
       },
-      { where: { id: trip.id, status: 'IN_PROGRESS' }, transaction },
+      transaction,
     );
-    if (finished === 0) {
+    if (events === null) {
       throw new AppError(409, 'TRIP_NOT_IN_PROGRESS', 'El viaje no está en curso');
     }
-    const closed = await closeTripContext({
-      tripId: trip.id,
-      reason: 'TRIP_FINISHED',
-      transaction,
-    });
-    closedEvents = closed.events;
+    return events;
   });
-  for (const event of closedEvents) {
-    publishToTripRoom(trip.id, 'request:status', { tripId: trip.id, ...event });
-  }
-  await announceTripEnded(trip.id);
-  // C55: solo el término anticipado avisa; llegar al terminal no.
-  if (endReason === 'EARLY_FINISH') {
-    await notifyTripEnded(
-      closedEvents.map((event) => ({ tripId: trip.id, ...event })),
-      { kind: 'TRIP_ENDED_EARLY' },
-    );
-  }
+  await publishTripEnd({
+    tripId: trip.id,
+    events: closedEvents,
+    // C55: solo el término anticipado avisa; llegar al terminal no.
+    notifyKind: endReason === 'EARLY_FINISH' ? 'TRIP_ENDED_EARLY' : null,
+  });
   return serializeTripBrief(await Trip.findByPk(trip.id));
 }
 
@@ -649,70 +552,4 @@ export async function createIncident(driverId, { type, severity, description, ph
     dedupKey: `NEW_INCIDENT:${incident.id}`,
   });
   return serializeIncident(incident);
-}
-
-// ---------- tareas programadas (C55, C64) ----------
-
-// Cierre automático en el terminal: viajes IN_PROGRESS cuyo último paradero
-// fue superado hace más de 15 min (C55). Devuelve cuántos viajes cerró.
-export async function autoCloseTrips(now = new Date()) {
-  const trips = await Trip.findAll({
-    where: { status: 'IN_PROGRESS', arrivedTerminalAt: { [Op.ne]: null } },
-  });
-  let closed = 0;
-  for (const trip of trips) {
-    const deadline = new Date(
-      trip.arrivedTerminalAt.getTime() + AUTO_CLOSE_TERMINAL_MINUTES * 60000,
-    );
-    if (now <= deadline) continue;
-    let closedEvents = [];
-    let finished = 0;
-    await sequelize.transaction(async (transaction) => {
-      [finished] = await Trip.update(
-        { status: 'FINISHED', endReason: 'AUTO_CLOSED', actualEnd: now },
-        { where: { id: trip.id, status: 'IN_PROGRESS' }, transaction },
-      );
-      // Lo cerró el conductor mientras tanto: no hay nada que cerrar ni que publicar.
-      if (finished === 0) return;
-      const closedContext = await closeTripContext({
-        tripId: trip.id,
-        reason: 'TRIP_FINISHED',
-        transaction,
-      });
-      closedEvents = closedContext.events;
-    });
-    if (finished === 0) continue;
-    for (const event of closedEvents) {
-      publishToTripRoom(trip.id, 'request:status', { tripId: trip.id, ...event });
-    }
-    await announceTripEnded(trip.id);
-    closed += 1;
-  }
-  return closed;
-}
-
-// Turnos que nunca se iniciaron: NOT_PERFORMED 1 h después de su término
-// previsto (C64); sus viajes programados quedan CANCELLED con NOT_PERFORMED.
-export async function markShiftsNotPerformed(now = new Date()) {
-  const deadline = new Date(now.getTime() - SHIFT_NOT_PERFORMED_MINUTES * 60000);
-  const shifts = await Shift.findAll({
-    where: { status: 'SCHEDULED', scheduledEnd: { [Op.lte]: deadline } },
-  });
-  let marked = 0;
-  for (const shift of shifts) {
-    await sequelize.transaction(async (transaction) => {
-      // Condicional: si el conductor inició el turno mientras tanto, no se marca.
-      const [updated] = await Shift.update(
-        { status: 'NOT_PERFORMED' },
-        { where: { id: shift.id, status: 'SCHEDULED' }, transaction },
-      );
-      if (updated === 0) return;
-      await Trip.update(
-        { status: 'CANCELLED', cancelReason: 'NOT_PERFORMED', actualEnd: now },
-        { where: { shiftId: shift.id, status: 'SCHEDULED' }, transaction },
-      );
-      marked += 1;
-    });
-  }
-  return marked;
 }

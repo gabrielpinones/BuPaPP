@@ -3,12 +3,12 @@ import { Driver, Line, Route, Shift, Trip, User, Vehicle } from '../../db/models
 import { sequelize } from '../../db/connection.js';
 import { AppError, ConflictError, NotFoundError } from '../../shared/errors.js';
 import { parsePagination, toPagedList } from '../../shared/pagination.js';
-import { closeTripContext } from '../via/service.js';
-import { announceTripEnded } from '../gps/service.js';
+import { OPERATIONAL_STATUSES } from '../../db/enums.js';
+import { closeTripContext } from '../via/stopRequestLifecycle.js';
+import { publishTripEnd } from '../veh/tripEnd.js';
 import { notifyUsers } from '../ntf/service.js';
-import { formatBusinessDateTime, notifyTripEnded } from '../ntf/events.js';
-import { serializeShift, serializeTripBrief } from '../veh/service.js';
-import { publishRequestEvents } from './shared.service.js';
+import { formatBusinessDateTime } from '../ntf/events.js';
+import { serializeShift, serializeTripBrief } from '../veh/serializers.js';
 import { leaveTripRoom } from '../../realtime/index.js';
 
 // Turnos y viajes desde administración (ADM-01, ADM-03; C55, C75, C76). Los
@@ -38,7 +38,7 @@ async function loadAssignableVehicle(vehicleId) {
   if (!vehicle.isEnabled) {
     throw new AppError(409, 'VEHICLE_DISABLED', 'El vehículo está deshabilitado (C70)');
   }
-  if (!['OPERATIONAL', 'OPERATIONAL_WITH_OBSERVATIONS'].includes(vehicle.status)) {
+  if (!OPERATIONAL_STATUSES.includes(vehicle.status)) {
     throw new AppError(
       409,
       'VEHICLE_NOT_OPERATIONAL',
@@ -501,10 +501,13 @@ export async function cancelTrip(tripId, _adminUser) {
       events = closed.events;
     }
   });
-  publishRequestEvents(events);
-  if (wasInProgress) await announceTripEnded(trip.id);
   // C55: los pasajeros con solicitud reciben el aviso de cancelación.
-  await notifyTripEnded(events, { kind: 'TRIP_CANCELLED' });
+  await publishTripEnd({
+    tripId: trip.id,
+    events,
+    announce: wasInProgress,
+    notifyKind: 'TRIP_CANCELLED',
+  });
   await notifyDriverChange(trip.Shift, `viaje ${trip.sequence} cancelado por el administrador`);
   return serializeTripBrief(await Trip.findByPk(trip.id));
 }

@@ -18,41 +18,7 @@ import { loadSettings } from '../../shared/settings.js';
 import { haversineM } from '../../shared/geo.js';
 import { leaveTripRoom, publishToTripRoom } from '../../realtime/index.js';
 import { notifyStopNext } from '../ntf/events.js';
-
-// Cierra el contexto VIA de un viaje que termina o se cancela (ciclos de
-// vida): las vinculaciones activas quedan con endReason TRIP_FINISHED o
-// TRIP_CANCELLED y las solicitudes abiertas con el mismo closeReason. Corre
-// dentro de la transacción del evento (cierre de viaje y desvinculación);
-// devuelve los eventos para publicarlos tras el commit, como
-// advanceStopRequests. Con linkageId cierra solo esa vinculación (UNLINKED).
-export async function closeTripContext({ tripId, reason, linkageId, transaction }) {
-  const closedAt = new Date();
-  const linkages = await Linkage.findAll({
-    where: { tripId, unlinkedAt: null, ...(linkageId ? { id: linkageId } : {}) },
-    transaction,
-  });
-  const events = [];
-  for (const linkage of linkages) {
-    await linkage.update({ unlinkedAt: closedAt, endReason: reason }, { transaction });
-    const open = await StopRequest.findAll({
-      where: { linkageId: linkage.id, status: { [Op.ne]: 'CLOSED' } },
-      include: [{ model: Stop }],
-      transaction,
-    });
-    for (const request of open) {
-      await request.update({ status: 'CLOSED', closeReason: reason, closedAt }, { transaction });
-      events.push({
-        tripId,
-        requestId: request.id,
-        linkageId: linkage.id,
-        status: 'CLOSED',
-        closeReason: reason,
-        stop: { code: request.Stop.code, name: request.Stop.name },
-      });
-    }
-  }
-  return { closedAt, events };
-}
+import { closeTripContext, publishRequestEvents, requestEvent } from './stopRequestLifecycle.js';
 
 // Vínculo y solicitud de parada (VIA-01 a VIA-03, C45 a C52). El CEO definió
 // el 13-10-2026: vincular solo exige un viaje en curso del vehículo (C46, sin
@@ -218,9 +184,7 @@ export async function unlink({ auth, linkageId }) {
     });
   });
 
-  for (const event of closed.events) {
-    publishToTripRoom(linkage.tripId, 'request:status', { tripId: linkage.tripId, ...event });
-  }
+  publishRequestEvents(closed.events);
   // Sin vinculación ya no tiene derecho a la sala: se saca a sus sockets.
   leaveTripRoom(linkage, linkage.tripId);
   return {
@@ -273,10 +237,7 @@ export async function getLinkageState({ auth, linkageId }) {
     unlinkedAt: linkage.unlinkedAt,
     trip: trip
       ? {
-          id: trip.id,
-          line: { id: trip.Route.Line.id, code: trip.Route.Line.code, name: trip.Route.Line.name },
-          direction: trip.Route.direction,
-          vehicleIdentifier: trip.Shift.Vehicle.identifier,
+          ...serializeLinkTrip(trip, trip.Shift.Vehicle),
           position: linkage.unlinkedAt === null ? await lastPosition(trip) : null,
         }
       : null,
@@ -394,15 +355,7 @@ export async function createStopRequest({ auth, linkageId, stopId, idempotencyKe
   });
   // C52 + C81: si nació PRÓXIMA, el destino ya es el siguiente y se avisa.
   if (created.status === 'NEXT') {
-    await notifyStopNext([
-      {
-        tripId: linkage.tripId,
-        requestId: created.id,
-        linkageId: linkage.id,
-        status: 'NEXT',
-        stop: { code: created.Stop.code, name: created.Stop.name },
-      },
-    ]);
+    await notifyStopNext([requestEvent(linkage.tripId, created, 'NEXT')]);
   }
   return { request: serializeRequest(created), duplicated: false };
 }
@@ -432,60 +385,4 @@ export async function cancelStopRequest({ auth, linkageId, requestId }) {
     closeReason: 'CANCELLED_BY_PASSENGER',
   });
   return serializeRequest(request);
-}
-
-// Transiciones de las solicitudes al procesar un lote de GPS (ciclos de
-// vida): cierre por paradero superado o saltado, y paso a PRÓXIMA cuando el
-// destino pasa a ser el siguiente paradero. Corre dentro de la transacción
-// del lote; devuelve los eventos para publicarlos tras el commit.
-export async function advanceStopRequests({ tripId, transaction }) {
-  const tripStops = await TripStop.findAll({
-    where: { tripId },
-    order: [['stopOrder', 'ASC']],
-    transaction,
-  });
-  const nextPending = tripStops.find((tripStop) => tripStop.passStatus === 'PENDING') ?? null;
-  const requests = await StopRequest.findAll({
-    where: { status: { [Op.in]: ['SENT', 'NEXT'] } },
-    include: [
-      { model: Linkage, required: true, where: { tripId, unlinkedAt: null } },
-      { model: Stop },
-    ],
-    transaction,
-  });
-
-  const events = [];
-  const now = new Date();
-  for (const request of requests) {
-    const destination = tripStops.find((tripStop) => tripStop.stopId === request.stopId);
-    if (!destination) continue;
-    if (destination.passStatus === 'PASSED' || destination.passStatus === 'UNREGISTERED') {
-      // El vehículo superó el destino (o lo saltó sin registro): la
-      // solicitud se cierra; no existe un estado «atendida» (VIA-03).
-      const closeReason = destination.passStatus === 'PASSED' ? 'STOP_PASSED' : 'UNREGISTERED_PASS';
-      await request.update({ status: 'CLOSED', closeReason, closedAt: now }, { transaction });
-      events.push({
-        tripId,
-        requestId: request.id,
-        linkageId: request.linkageId,
-        status: 'CLOSED',
-        closeReason,
-        stop: { code: request.Stop.code, name: request.Stop.name },
-      });
-    } else if (
-      request.status === 'SENT' &&
-      nextPending !== null &&
-      nextPending.stopId === request.stopId
-    ) {
-      await request.update({ status: 'NEXT' }, { transaction });
-      events.push({
-        tripId,
-        requestId: request.id,
-        linkageId: request.linkageId,
-        status: 'NEXT',
-        stop: { code: request.Stop.code, name: request.Stop.name },
-      });
-    }
-  }
-  return events;
 }

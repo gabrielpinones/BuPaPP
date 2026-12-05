@@ -26,6 +26,8 @@ export const VEHICLE_STATUS = [
   'MAINTENANCE',
   'OUT_OF_SERVICE',
 ];
+// Estados con los que un vehículo puede salir a circular (C59, C60).
+export const OPERATIONAL_STATUSES = ['OPERATIONAL', 'OPERATIONAL_WITH_OBSERVATIONS'];
 export const SHIFT_STATUS = ['SCHEDULED', 'IN_PROGRESS', 'FINISHED', 'CANCELLED', 'NOT_PERFORMED'];
 export const TRIP_STATUS = ['SCHEDULED', 'IN_PROGRESS', 'FINISHED', 'CANCELLED'];
 export const TRIP_END_REASON = [

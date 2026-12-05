@@ -2,7 +2,6 @@ import { Op } from 'sequelize';
 import {
   Line,
   Route,
-  RouteStop,
   Shift,
   Stop,
   Trip,
@@ -11,22 +10,13 @@ import {
   Vehicle,
 } from '../../db/models/index.js';
 import { sequelize } from '../../db/connection.js';
-import {
-  GPS_ACCURACY_MAX_M,
-  GPS_CLOCK_SKEW_SECONDS,
-  HIDE_VEHICLE_AFTER_SECONDS,
-  ROUTE_DEVIATION,
-} from '../../config/constants.js';
+import { ROUTE_DEVIATION } from '../../config/constants.js';
 import { AppError, ConflictError } from '../../shared/errors.js';
-import { segmentToPointM } from '../../shared/geo.js';
 import { loadSettings } from '../../shared/settings.js';
-import {
-  publishToTripRoom,
-  publishTripEnded,
-  publishVehiclePosition,
-} from '../../realtime/index.js';
-import { detectPasses } from './detection.js';
-import { advanceStopRequests } from '../via/service.js';
+import { publishVehiclePosition } from '../../realtime/index.js';
+import { detectPasses, distanceToLineM, filterReadings } from './detection.js';
+import { advanceStopRequests, publishRequestEvents } from '../via/stopRequestLifecycle.js';
+import { copyRouteStops } from '../veh/tripStops.js';
 import { notifyStopNext } from '../ntf/events.js';
 
 // GPS del conductor en viaje (C79, C03, C51). El lote solo se acepta con un
@@ -47,25 +37,11 @@ async function loadTripStops(trip, transaction) {
   const existing = await TripStop.findAll(query);
   if (existing.length > 0) return existing;
 
-  const routeStops = await RouteStop.findAll({
-    where: { routeId: trip.routeId },
-    order: [['stopOrder', 'ASC']],
-    include: [{ model: Stop, required: true }],
-    transaction,
-  });
-  if (routeStops.length === 0) {
+  if ((await copyRouteStops(trip, transaction)) === 0) {
     throw new ConflictError(
       'El recorrido del viaje no tiene paraderos; no se puede registrar el GPS',
     );
   }
-  await TripStop.bulkCreate(
-    routeStops.map((routeStop) => ({
-      tripId: trip.id,
-      stopId: routeStop.stopId,
-      stopOrder: routeStop.stopOrder,
-    })),
-    { transaction },
-  );
   return TripStop.findAll(query);
 }
 
@@ -80,14 +56,9 @@ async function trackDeviation({ trip, newest, transaction }) {
   const coordinates = geometry.coordinates;
   if (!Array.isArray(coordinates) || coordinates.length < 2) return null;
 
-  const point = { latitude: newest.latitude, longitude: newest.longitude };
-  let minDistance = Infinity;
-  for (let index = 1; index < coordinates.length; index += 1) {
-    const from = { latitude: coordinates[index - 1][1], longitude: coordinates[index - 1][0] };
-    const to = { latitude: coordinates[index][1], longitude: coordinates[index][0] };
-    minDistance = Math.min(minDistance, segmentToPointM(from, to, point));
-  }
-  const distanceM = Math.round(minDistance);
+  const distanceM = Math.round(
+    distanceToLineM(coordinates, { latitude: newest.latitude, longitude: newest.longitude }),
+  );
   const offRoute = distanceM > ROUTE_DEVIATION.DISTANCE_M;
   const open = await TripDeviation.findOne({
     where: { tripId: trip.id, endedAt: null },
@@ -142,18 +113,7 @@ export async function submitLocations({ user, tripId, locations }) {
   }
 
   const settings = await loadSettings();
-  const readings = locations
-    .map((location) => ({ ...location, recordedAt: new Date(location.recordedAt) }))
-    .sort((a, b) => a.recordedAt - b.recordedAt);
-  // Una hora futura (reloj del teléfono mal puesto, o falseada) fijaría la última
-  // señal del viaje por delante del reloj: la posición dejaría de avanzar hasta
-  // alcanzarla y la pérdida de señal no se detectaría. Se descarta como las
-  // lecturas imprecisas, y la respuesta lo cuenta para que la app avise de la hora.
-  const latestAllowed = Date.now() + GPS_CLOCK_SKEW_SECONDS * 1000;
-  const notFuture = readings.filter((reading) => reading.recordedAt.getTime() <= latestAllowed);
-  const kept = notFuture.filter(
-    (reading) => !reading.accuracyM || reading.accuracyM <= GPS_ACCURACY_MAX_M,
-  );
+  const { kept, discardedAccuracy, discardedFuture } = filterReadings(locations, Date.now());
 
   let passed = [];
   let unregistered = [];
@@ -229,8 +189,8 @@ export async function submitLocations({ user, tripId, locations }) {
     // recorrido, se fija arrivedTerminalAt para el cierre automático a los
     // 15 min (job de la Fase 6).
     const lastStop = tripStops[tripStops.length - 1];
-    if (lastStop && detection.passed.some((hit) => hit.tripStopId === lastStop.id)) {
-      const arrival = detection.passed.find((hit) => hit.tripStopId === lastStop.id);
+    const arrival = lastStop && detection.passed.find((hit) => hit.tripStopId === lastStop.id);
+    if (arrival) {
       await Trip.update(
         { arrivedTerminalAt: arrival.passedAt },
         { where: { id: trip.id, arrivedTerminalAt: null }, transaction },
@@ -289,116 +249,19 @@ export async function submitLocations({ user, tripId, locations }) {
       ...advancedPosition,
     });
   }
-  for (const event of requestEvents) {
-    publishToTripRoom(trip.id, 'request:status', event);
-  }
+  publishRequestEvents(requestEvents);
   // C81: la solicitud que pasa a PRÓXIMA genera el aviso STOP_NEXT.
   await notifyStopNext(requestEvents);
 
   return {
     received: locations.length,
     accepted: kept.length,
-    discardedAccuracy: notFuture.length - kept.length,
-    discardedFuture: readings.length - notFuture.length,
+    discardedAccuracy,
+    discardedFuture,
     lastPosition: advancedPosition,
     arrivedTerminal,
     passed,
     unregistered,
     deviation,
   };
-}
-
-export function serializeLiveTrip(trip, settings, nowMs) {
-  const ageSeconds = trip.lastLocationAt
-    ? Math.round((nowMs - trip.lastLocationAt.getTime()) / 1000)
-    : null;
-  return {
-    tripId: trip.id,
-    line: trip.Route
-      ? { id: trip.Route.Line.id, code: trip.Route.Line.code, name: trip.Route.Line.name }
-      : null,
-    direction: trip.Route?.direction ?? null,
-    vehicleIdentifier: trip.Shift?.Vehicle?.identifier ?? null,
-    latitude: trip.lastLatitude,
-    longitude: trip.lastLongitude,
-    at: trip.lastLocationAt,
-    // Entre stale_location_seconds y HIDE_VEHICLE_AFTER_SECONDS el vehículo
-    // se muestra «en gris» (stale) con la hora de su última señal (C43).
-    stale: ageSeconds !== null && ageSeconds > settings.staleLocationSeconds,
-    // Solo para el monitoreo del admin: sin señal desde lost_location_seconds.
-    signalLost: ageSeconds === null || ageSeconds > settings.lostLocationSeconds,
-  };
-}
-
-// Viajes en curso de una línea cuya última posición no supera maxAgeSeconds
-// (los que el público aún puede ver, C43). La línea se filtra en SQL: así una
-// lectura pública no carga los viajes de toda la red.
-async function tripsWithPosition(maxAgeSeconds, lineId) {
-  const settings = await loadSettings();
-  const cutoff = new Date(Date.now() - maxAgeSeconds * 1000);
-  const trips = await Trip.findAll({
-    where: { status: 'IN_PROGRESS', lastLocationAt: { [Op.gte]: cutoff } },
-    include: [
-      {
-        model: Route,
-        required: true,
-        where: { lineId },
-        include: [{ model: Line, required: true }],
-      },
-      { model: Shift, required: true, include: [{ model: Vehicle, required: true }] },
-    ],
-    order: [['id', 'ASC']],
-  });
-  return { settings, trips };
-}
-
-// RED-03*: vehículos en servicio de una línea ahora. El pasajero/invitado ve
-// los de menos de HIDE_VEHICLE_AFTER_SECONDS (10 min) sin datos; los de más
-// de stale_location_seconds (30 s) van «en gris», con la hora de su última
-// señal. Los de más de 10 min sin datos se ocultan (C43).
-export async function lineLive(lineId) {
-  const line = await Line.findByPk(lineId);
-  if (!line) throw new AppError(404, 'LINE_NOT_FOUND', 'La línea no existe');
-  const { settings, trips } = await tripsWithPosition(HIDE_VEHICLE_AFTER_SECONDS, line.id);
-  const vehicles = trips.map((trip) => serializeLiveTrip(trip, settings, Date.now()));
-  return {
-    line: { id: line.id, code: line.code, name: line.name, color: line.color },
-    vehicles,
-  };
-}
-
-// ADM-04: monitoreo global de la operación en curso. El admin sigue viendo
-// los vehículos ocultos al público, marcados como signalLost (C43).
-export async function operationLive() {
-  const settings = await loadSettings();
-  const trips = await Trip.findAll({
-    where: { status: 'IN_PROGRESS' },
-    include: [
-      { model: Route, required: true, include: [{ model: Line, required: true }] },
-      { model: Shift, required: true, include: [{ model: Vehicle, required: true }] },
-    ],
-    order: [['id', 'ASC']],
-  });
-  const nowMs = Date.now();
-  return {
-    items: trips.map((trip) => serializeLiveTrip(trip, settings, nowMs)),
-    total: trips.length,
-  };
-}
-
-// Publica trip:ended para un viaje finalizado o cancelado, para que los mapas
-// quiten el vehículo. Si el viaje no existe o sigue abierto, no emite nada.
-export async function announceTripEnded(tripId) {
-  const trip = await Trip.findByPk(tripId, {
-    attributes: ['id', 'status', 'endReason', 'cancelReason', 'actualEnd'],
-    include: [{ model: Route, required: true, attributes: ['lineId'] }],
-  });
-  if (!trip || !['FINISHED', 'CANCELLED'].includes(trip.status)) return;
-  publishTripEnded({
-    tripId: trip.id,
-    lineId: trip.Route.lineId,
-    status: trip.status,
-    endReason: trip.endReason ?? trip.cancelReason ?? null,
-    endedAt: trip.actualEnd,
-  });
 }
