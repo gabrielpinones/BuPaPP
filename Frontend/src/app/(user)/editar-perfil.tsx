@@ -1,30 +1,19 @@
-import * as ImagePicker from 'expo-image-picker';
 import { usePreventRemove, useRouter } from 'expo-router';
-import { Camera, CircleAlert, CircleCheck, LogOut, Mail, Trash2 } from 'lucide-react-native';
+import { LogOut } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
-import { accountErrorMessage, AccountScreen, Avatar, SectionTitle } from '@/components/account';
-import { Banner, Button, CodeField, ConfirmDialog, TextField } from '@/components/ui';
-import { Spacing, Type } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
-import { RESEND_SECONDS, useCountdown } from '@/lib/forms/useCountdown';
-import { isCode, isEmail, nameIssue } from '@/lib/forms/validation';
+import { accountErrorMessage, AccountScreen, EmailChangeSection, PhotoSection } from '@/components/account';
+import { Banner, BANNER_ICONS, Button, ConfirmDialog, TextField } from '@/components/ui';
+import { Spacing } from '@/constants/theme';
+import { nameIssue } from '@/lib/forms/validation';
 import { ApiError } from '@/services/api';
-import {
-  deletePhoto,
-  requestEmailChange,
-  updateProfile,
-  uploadPhoto,
-  verifyEmailChange,
-} from '@/services/meService';
+import { updateProfile } from '@/services/meService';
 import { useSession } from '@/services/session';
 
-const PHOTO_MAX_BYTES = 2 * 1024 * 1024;
 const ALIAS_RE = /^[A-Za-z0-9]{1,15}$/;
 
 type Notice = { kind: 'success' | 'error'; title: string };
-type EmailStep = 'idle' | 'form' | 'code';
 
 function validateName(value: string) {
   const issue = nameIssue(value);
@@ -42,7 +31,6 @@ function validateAlias(value: string) {
 }
 
 export default function EditProfileScreen() {
-  const theme = useTheme();
   const router = useRouter();
   const { user, refreshUser } = useSession();
 
@@ -53,22 +41,7 @@ export default function EditProfileScreen() {
   const [aliasError, setAliasError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
-
-  const [photoBusy, setPhotoBusy] = useState<'upload' | 'remove' | null>(null);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [photoError, setPhotoError] = useState<string>();
-  const [removingPhoto, setRemovingPhoto] = useState(false);
-
-  const [emailStep, setEmailStep] = useState<EmailStep>('idle');
   const [newEmail, setNewEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [code, setCode] = useState('');
-  const [emailBusy, setEmailBusy] = useState(false);
-  const [emailFieldError, setEmailFieldError] = useState<string>();
-  const [passwordError, setPasswordError] = useState<string>();
-  const [codeError, setCodeError] = useState<string>();
-  const [emailBanner, setEmailBanner] = useState<string>();
-  const countdown = useCountdown();
 
   const [discarded, setDiscarded] = useState(false);
   const [leaveRepeat, setLeaveRepeat] = useState<(() => void) | null>(null);
@@ -78,7 +51,6 @@ export default function EditProfileScreen() {
   const savedAlias = saved.alias.trim();
   const changed = name.trim() !== savedName || alias.trim() !== savedAlias;
   const dirty = changed || newEmail !== '';
-  const usesGoogle = user?.authProvider === 'GOOGLE';
 
   usePreventRemove(dirty && !discarded, ({ repeat }) => setLeaveRepeat(() => repeat));
 
@@ -93,76 +65,6 @@ export default function EditProfileScreen() {
   // Un nombre que ya estaba guardado no se vuelve a validar (puede venir de antes de las reglas actuales).
   function nameProblem(value: string) {
     return value.trim() === savedName ? undefined : validateName(value);
-  }
-
-  function resetEmailFlow() {
-    setEmailStep('idle');
-    setNewEmail('');
-    setPassword('');
-    setCode('');
-    setEmailFieldError(undefined);
-    setPasswordError(undefined);
-    setCodeError(undefined);
-    setEmailBanner(undefined);
-    countdown.start(0);
-  }
-
-  async function handlePickPhoto() {
-    setPhotoError(undefined);
-    setNotice(null);
-    let result: ImagePicker.ImagePickerResult;
-    setPickerOpen(true);
-    try {
-      result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        allowsEditing: true,
-        aspect: [1, 1],
-        quality: 0.8,
-      });
-    } catch {
-      setPhotoError('No se pudo abrir la foto. Elige otra imagen JPG o PNG, o revisa el permiso de fotos de la app.');
-      return;
-    } finally {
-      setPickerOpen(false);
-    }
-    if (result.canceled || result.assets.length === 0) return;
-
-    const asset = result.assets[0];
-    if (asset.mimeType && !['image/jpeg', 'image/jpg', 'image/png'].includes(asset.mimeType)) {
-      setPhotoError('Elige una foto JPG o PNG.');
-      return;
-    }
-    if (asset.fileSize && asset.fileSize > PHOTO_MAX_BYTES) {
-      setPhotoError('La foto pesa más de 2 MB. Elige otra más liviana.');
-      return;
-    }
-
-    setPhotoBusy('upload');
-    try {
-      await uploadPhoto({ uri: asset.uri, mimeType: asset.mimeType, fileName: asset.fileName });
-      await refreshUser();
-      setNotice({ kind: 'success', title: 'Foto actualizada' });
-    } catch (error) {
-      setPhotoError(accountErrorMessage(error, 'photo'));
-    } finally {
-      setPhotoBusy(null);
-    }
-  }
-
-  async function handleRemovePhoto() {
-    setPhotoBusy('remove');
-    setPhotoError(undefined);
-    try {
-      await deletePhoto();
-      await refreshUser();
-      setRemovingPhoto(false);
-      setNotice({ kind: 'success', title: 'Foto quitada' });
-    } catch (error) {
-      setRemovingPhoto(false);
-      setPhotoError(accountErrorMessage(error, 'photo'));
-    } finally {
-      setPhotoBusy(null);
-    }
   }
 
   async function handleSave() {
@@ -197,106 +99,11 @@ export default function EditProfileScreen() {
     }
   }
 
-  async function handleRequestCode(resend = false) {
-    const email = newEmail.trim().toLowerCase();
-    setEmailBanner(undefined);
-    if (!resend) {
-      const emailProblem = !isEmail(email)
-        ? 'Ingresa un correo válido.'
-        : email === user?.email
-          ? 'El correo nuevo es igual al actual.'
-          : undefined;
-      const passwordProblem = password === '' ? 'Ingresa tu contraseña.' : undefined;
-      setEmailFieldError(emailProblem);
-      setPasswordError(passwordProblem);
-      if (emailProblem || passwordProblem) return;
-    }
-
-    setEmailBusy(true);
-    try {
-      await requestEmailChange({ newEmail: email, password });
-      setNewEmail(email);
-      setCode('');
-      setCodeError(undefined);
-      countdown.start(RESEND_SECONDS);
-      setEmailStep('code');
-    } catch (error) {
-      const message = accountErrorMessage(error, 'emailRequest');
-      if (resend) setEmailBanner(message);
-      else if (error instanceof ApiError && error.status === 401) setPasswordError(message);
-      else if (error instanceof ApiError && (error.status === 409 || error.status === 400)) {
-        setEmailFieldError(message);
-      } else setEmailBanner(message);
-    } finally {
-      setEmailBusy(false);
-    }
-  }
-
-  async function handleVerifyCode(value: string) {
-    if (emailBusy) return;
-    if (!isCode(value)) {
-      setCodeError('Escribe el código de 6 dígitos.');
-      return;
-    }
-    setCodeError(undefined);
-    setEmailBusy(true);
-    const confirmedEmail = newEmail;
-    try {
-      await verifyEmailChange(value);
-      await refreshUser();
-      resetEmailFlow();
-      setNotice({ kind: 'success', title: `Tu correo ahora es ${confirmedEmail}` });
-    } catch (error) {
-      const message = accountErrorMessage(error, 'emailVerify');
-      if (error instanceof ApiError && error.status === 401) setCodeError(message);
-      else setEmailBanner(message);
-    } finally {
-      setEmailBusy(false);
-    }
-  }
-
-  const resendHint =
-    countdown.seconds > 0 ? `Podrás pedir otro código en ${countdown.seconds} s.` : undefined;
-
   return (
     <AccountScreen title="Editar perfil">
-      {notice ? (
-        <Banner
-          variant={notice.kind}
-          icon={notice.kind === 'success' ? CircleCheck : CircleAlert}
-          title={notice.title}
-        />
-      ) : null}
+      {notice ? <Banner variant={notice.kind} icon={BANNER_ICONS[notice.kind]} title={notice.title} /> : null}
 
-      <View style={styles.photo}>
-        <Avatar name={user?.name} photoUrl={user?.photoUrl} size={96} />
-        <View style={styles.photoActions}>
-          <Button
-            label="Elegir foto"
-            icon={Camera}
-            variant="secondary"
-            fullWidth={false}
-            loading={photoBusy === 'upload'}
-            loadingLabel="Subiendo…"
-            disabled={photoBusy === 'remove' || pickerOpen}
-            onPress={handlePickPhoto}
-          />
-          {user?.photoUrl ? (
-            <Button
-              label="Quitar foto"
-              icon={Trash2}
-              variant="text"
-              fullWidth={false}
-              disabled={photoBusy !== null}
-              onPress={() => setRemovingPhoto(true)}
-            />
-          ) : null}
-        </View>
-        <Text style={[Type.caption, styles.center, { color: theme.textSecondary }]}>
-          La foto se guarda al elegirla. Usa una imagen JPG o PNG de hasta 2 MB.
-        </Text>
-        {photoError ? <Banner variant="error" icon={CircleAlert} title={photoError} /> : null}
-      </View>
+      <PhotoSection onNotice={setNotice} />
 
       <View style={styles.fields}>
         <TextField
@@ -340,123 +147,7 @@ export default function EditProfileScreen() {
         />
       </View>
 
-      <View style={styles.fields}>
-        <SectionTitle>Correo</SectionTitle>
-        <Text style={[Type.body, { color: theme.text }]}>{user?.email ?? 'Sin correo'}</Text>
-
-        {usesGoogle ? (
-          <Text style={[Type.body, { color: theme.textSecondary }]}>
-            Tu correo viene de tu cuenta de Google. No se puede cambiar aquí.
-          </Text>
-        ) : null}
-
-        {!usesGoogle && emailStep === 'idle' ? (
-          <Button
-            label={user?.email ? 'Cambiar correo' : 'Agregar correo'}
-            icon={Mail}
-            variant="secondary"
-            onPress={() => setEmailStep('form')}
-          />
-        ) : null}
-
-        {!usesGoogle && emailStep === 'form' ? (
-          <>
-            <TextField
-              label="Correo nuevo"
-              value={newEmail}
-              onChangeText={(value) => {
-                setNewEmail(value);
-                setEmailFieldError(undefined);
-              }}
-              error={emailFieldError}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoComplete="email"
-              autoCorrect={false}
-              textContentType="emailAddress"
-            />
-            <TextField
-              label="Tu contraseña"
-              help="La pedimos para confirmar que eres tú."
-              value={password}
-              onChangeText={(value) => {
-                setPassword(value);
-                setPasswordError(undefined);
-              }}
-              error={passwordError}
-              secureTextEntry
-              autoCapitalize="none"
-              autoComplete="current-password"
-              textContentType="password"
-            />
-            {emailBanner ? <Banner variant="error" icon={CircleAlert} title={emailBanner} /> : null}
-            <Button
-              label="Enviar código"
-              loading={emailBusy}
-              loadingLabel="Enviando…"
-              onPress={() => handleRequestCode()}
-            />
-            <Button label="Cancelar" variant="text" disabled={emailBusy} onPress={resetEmailFlow} />
-          </>
-        ) : null}
-
-        {!usesGoogle && emailStep === 'code' ? (
-          <>
-            <Text style={[Type.body, { color: theme.text }]}>
-              Enviamos un código de 6 dígitos a {newEmail}. Vence en 15 minutos.
-            </Text>
-            <CodeField
-              label="Código de verificación"
-              value={code}
-              onChangeText={(value) => {
-                setCode(value);
-                setCodeError(undefined);
-              }}
-              onComplete={handleVerifyCode}
-              error={codeError}
-              disabled={emailBusy}
-              autoFocus
-            />
-            {emailBanner ? <Banner variant="error" icon={CircleAlert} title={emailBanner} /> : null}
-            <Button
-              label="Confirmar correo"
-              loading={emailBusy}
-              loadingLabel="Confirmando…"
-              onPress={() => handleVerifyCode(code)}
-            />
-            <Button
-              label="Reenviar código"
-              variant="secondary"
-              disabled={countdown.seconds > 0 || emailBusy}
-              hint={resendHint}
-              onPress={() => handleRequestCode(true)}
-            />
-            <Button
-              label="Usar otro correo"
-              variant="text"
-              disabled={emailBusy}
-              onPress={() => {
-                setCode('');
-                setCodeError(undefined);
-                setEmailBanner(undefined);
-                setEmailStep('form');
-              }}
-            />
-          </>
-        ) : null}
-      </View>
-
-      <ConfirmDialog
-        visible={removingPhoto}
-        destructive
-        icon={Trash2}
-        title="¿Quitar tu foto?"
-        message="Volverás a ver tus iniciales."
-        confirmLabel="Quitar foto"
-        loading={photoBusy === 'remove'}
-        onConfirm={handleRemovePhoto}
-        onCancel={() => setRemovingPhoto(false)}
-      />
+      <EmailChangeSection newEmail={newEmail} onNewEmailChange={setNewEmail} onNotice={setNotice} />
 
       <ConfirmDialog
         visible={leaveRepeat !== null}
@@ -479,8 +170,5 @@ export default function EditProfileScreen() {
 }
 
 const styles = StyleSheet.create({
-  photo: { alignItems: 'center', gap: Spacing.three },
-  photoActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: Spacing.two },
-  center: { textAlign: 'center' },
   fields: { gap: Spacing.three },
 });
