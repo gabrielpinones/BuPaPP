@@ -2,7 +2,6 @@ import { useRouter } from 'expo-router';
 import { BellRing, Bus, LogOut, ScanLine } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -40,7 +39,7 @@ import {
   syncActiveLink,
   useActiveTrip,
 } from '@/components/passenger/use-active-trip';
-import { BANNER_ICONS, Banner, Button, Card, ConfirmDialog } from '@/components/ui';
+import { BANNER_ICONS, Banner, Button, Card, ConfirmDialog, ScreenState } from '@/components/ui';
 import { Border, Radius, Spacing, Touch, Type } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
@@ -292,14 +291,11 @@ export default function ViajeScreen() {
 
   if (activeTrip.phase === 'loading') {
     return (
-      <View style={[styles.centerScreen, { backgroundColor: theme.background }]}>
-        <ActivityIndicator
-          size="large"
-          color={theme.primary}
-          accessibilityLabel="Cargando tu viaje"
-        />
-        <Text style={[Type.body, { color: theme.text }]}>Cargando tu viaje…</Text>
-      </View>
+      <ScreenState
+        status="loading"
+        label="Cargando tu viaje…"
+        accessibilityLabel="Cargando tu viaje"
+      />
     );
   }
 

@@ -1,7 +1,7 @@
-import { Check } from 'lucide-react-native';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
-import { Border, Radius, Touch, Type } from '@/constants/theme';
+import { TabButton } from '@/components/ui';
+import { Border, Radius, Touch } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { RouteDirection } from '@/services/networkService';
 
@@ -26,25 +26,19 @@ export function DirectionTabs({ directions, value, onChange }: DirectionTabsProp
       {directions.map((direction, index) => {
         const selected = direction === value;
         return (
-          <Pressable
+          <TabButton
             key={direction}
-            role="tab"
-            aria-selected={selected}
-            accessibilityState={{ selected }}
-            accessibilityLabel={LABELS[direction]}
+            label={LABELS[direction]}
+            selected={selected}
             onPress={() => onChange(direction)}
+            color={selected ? theme.textSelected : theme.text}
             style={({ pressed }) => [
               styles.tab,
               index > 0 && { borderLeftWidth: Border.thin, borderLeftColor: theme.border },
               { backgroundColor: selected ? theme.backgroundSelected : theme.background },
               pressed && styles.pressed,
             ]}
-          >
-            {selected ? <Check size={20} color={theme.textSelected} strokeWidth={2.5} aria-hidden /> : null}
-            <Text style={[Type.bodyStrong, { color: selected ? theme.textSelected : theme.text }]}>
-              {LABELS[direction]}
-            </Text>
-          </Pressable>
+          />
         );
       })}
     </View>

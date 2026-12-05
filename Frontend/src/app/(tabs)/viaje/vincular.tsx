@@ -1,11 +1,10 @@
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
-import { Bus, Check, Keyboard, ScanLine, type LucideIcon } from 'lucide-react-native';
+import { Bus, Keyboard, ScanLine, type LucideIcon } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,8 +13,6 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ACCOUNT_MAX_WIDTH } from '@/components/account/AccountScreen';
-import { useFocusRing } from '@/components/account/useFocusRing';
-import { keyActivation } from '@/components/account/useKeyActivation';
 import { LineCode } from '@/components/network/LineCode';
 import {
   describeLinkLookupError,
@@ -34,7 +31,16 @@ import {
   unlinkConflictingLink,
   useLineDetailCached,
 } from '@/components/passenger/use-active-trip';
-import { BANNER_ICONS, Banner, Button, Card, ConfirmDialog, ScreenHeader, TextField } from '@/components/ui';
+import {
+  BANNER_ICONS,
+  Banner,
+  Button,
+  Card,
+  ConfirmDialog,
+  ScreenHeader,
+  TabButton,
+  TextField,
+} from '@/components/ui';
 import { Border, Radius, Spacing, Touch, Type } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
@@ -518,7 +524,7 @@ export default function VincularBusScreen() {
 
 function ModeTabButton({
   label,
-  icon: Icon,
+  icon,
   selected,
   hasLeftDivider,
   onPress,
@@ -530,18 +536,16 @@ function ModeTabButton({
   onPress: () => void;
 }) {
   const theme = useTheme();
-  const { handlers, ringStyle } = useFocusRing();
-  const textColor = selected ? theme.textSelected : theme.text;
 
   return (
-    <Pressable
-      role="tab"
-      aria-selected={selected}
-      accessibilityState={{ selected }}
-      accessibilityLabel={label}
+    <TabButton
+      label={label}
+      selected={selected}
       onPress={onPress}
-      {...keyActivation(onPress)}
-      {...handlers}
+      color={selected ? theme.textSelected : theme.text}
+      icon={icon}
+      iconSize={18}
+      labelStyle={styles.modeTabLabel}
       style={({ pressed }) => [
         styles.modeTab,
         hasLeftDivider && {
@@ -552,16 +556,8 @@ function ModeTabButton({
           backgroundColor: selected ? theme.backgroundSelected : theme.background,
         },
         pressed && styles.tabPressed,
-        ringStyle,
       ]}
-    >
-      {selected ? (
-        <Check size={18} color={textColor} strokeWidth={2.5} aria-hidden />
-      ) : (
-        <Icon size={18} color={textColor} strokeWidth={2} aria-hidden />
-      )}
-      <Text style={[Type.bodyStrong, styles.modeTabLabel, { color: textColor }]}>{label}</Text>
-    </Pressable>
+    />
   );
 }
 

@@ -1,7 +1,7 @@
-import { Check } from 'lucide-react-native';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
-import { Border, Radius, Spacing, Touch, Type } from '@/constants/theme';
+import { TabButton } from '@/components/ui';
+import { Border, Radius, Spacing, Touch } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export type Method = 'email' | 'phone';
@@ -26,17 +26,16 @@ export function MethodSwitch({ label, value, onChange, disabled = false }: Metho
     <View role="tablist" accessibilityLabel={label} style={styles.row}>
       {OPTIONS.map((option) => {
         const selected = option.id === value;
-        const foreground = selected ? theme.onPrimary : theme.text;
         return (
-          <Pressable
+          <TabButton
             key={option.id}
-            role="tab"
-            aria-selected={selected}
-            accessibilityState={{ selected, disabled }}
+            label={option.label}
+            selected={selected}
             disabled={disabled}
             onPress={() => {
               if (!selected) onChange(option.id);
             }}
+            color={selected ? theme.onPrimary : theme.text}
             style={({ pressed }) => [
               styles.segment,
               {
@@ -45,10 +44,7 @@ export function MethodSwitch({ label, value, onChange, disabled = false }: Metho
               },
               pressed && styles.pressed,
             ]}
-          >
-            {selected ? <Check size={20} color={foreground} strokeWidth={2.5} aria-hidden /> : null}
-            <Text style={[Type.bodyStrong, { color: foreground }]}>{option.label}</Text>
-          </Pressable>
+          />
         );
       })}
     </View>

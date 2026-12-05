@@ -1,10 +1,7 @@
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Bell, Check, CircleAlert, CircleCheck, X } from 'lucide-react-native';
+import { Bell, CircleAlert, CircleCheck, X } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
-  AccessibilityInfo,
-  ActivityIndicator,
-  findNodeHandle,
   FlatList,
   Platform,
   Pressable,
@@ -17,7 +14,6 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/account';
-import { keyActivation } from '@/components/account/useKeyActivation';
 import {
   adjustUnread,
   applyUnreadTotal,
@@ -32,9 +28,18 @@ import {
   useUnreadCount,
   type ScreenErrorCopy,
 } from '@/components/notices';
-import { Banner, Button, ScreenHeader } from '@/components/ui';
+import {
+  Banner,
+  Button,
+  EmptyState,
+  ListFooter,
+  ScreenHeader,
+  ScreenState,
+  TabButton,
+} from '@/components/ui';
 import { Border, MaxContentWidth, Radius, Spacing, Touch, Type } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { focusNode } from '@/lib/a11y';
 import { ApiError } from '@/services/api';
 import {
   deleteNotification,
@@ -54,16 +59,6 @@ interface PendingDelete {
 
 const PAGE_SIZE = 20;
 
-function focusNode(node: ComponentRef<typeof Pressable> | ComponentRef<typeof View> | null) {
-  if (!node) return;
-  if (Platform.OS === 'web') {
-    (node as unknown as { focus?: () => void }).focus?.();
-  } else {
-    const handle = findNodeHandle(node);
-    if (handle) AccessibilityInfo.setAccessibilityFocus(handle);
-  }
-}
-
 function FilterTab({
   label,
   selected,
@@ -74,17 +69,16 @@ function FilterTab({
   onPress: () => void;
 }) {
   const theme = useTheme();
-  const { handlers, ringStyle } = useKeyboardFocusRing();
 
   return (
-    <Pressable
-      role="tab"
-      aria-selected={selected}
-      accessibilityState={{ selected }}
-      accessibilityLabel={label}
+    <TabButton
+      label={label}
+      selected={selected}
       onPress={onPress}
-      {...keyActivation(onPress)}
-      {...handlers}
+      color={theme.text}
+      iconSize={18}
+      numberOfLines={1}
+      labelStyle={[Type.label, { fontWeight: selected ? '700' : '400' }]}
       style={({ pressed }) => [
         styles.filterTab,
         {
@@ -92,20 +86,8 @@ function FilterTab({
           borderColor: selected ? theme.border : 'transparent',
         },
         pressed && styles.pressed,
-        ringStyle,
       ]}
-    >
-      {selected ? <Check size={18} color={theme.text} strokeWidth={2.5} aria-hidden /> : null}
-      <Text
-        numberOfLines={1}
-        style={[
-          Type.label,
-          { color: theme.text, fontWeight: selected ? '700' : '400' },
-        ]}
-      >
-        {label}
-      </Text>
-    </Pressable>
+    />
   );
 }
 
@@ -484,82 +466,46 @@ export default function AvisosScreen() {
 
   const emptyBlock =
     filter === 'unread' ? (
-      <View style={styles.empty}>
-        <CircleCheck size={40} color={theme.text} strokeWidth={2} aria-hidden />
-        <Text
-          role="heading"
-          aria-level={2}
-          style={[Type.title, styles.centerText, { color: theme.text }]}
-        >
-          Estás al día
-        </Text>
-        <Text style={[Type.body, styles.centerText, { color: theme.textSecondary }]}>
-          No tienes avisos sin leer.
-        </Text>
-        <Button
-          label="Ver todos los avisos"
-          variant="secondary"
-          fullWidth={false}
-          style={styles.centerButton}
-          onPress={() => handleFilterChange('all')}
-        />
-      </View>
-    ) : (
-      <View style={styles.empty}>
-        <Bell size={40} color={theme.text} strokeWidth={2} aria-hidden />
-        <Text
-          role="heading"
-          aria-level={2}
-          style={[Type.title, styles.centerText, { color: theme.text }]}
-        >
-          Aún no tienes avisos
-        </Text>
-        <Text style={[Type.body, styles.centerText, { color: theme.textSecondary }]}>
-          {isGuest
-            ? 'Sube a un bus para recibir avisos durante tu viaje.'
-            : 'Sube a un bus o guarda tus líneas favoritas para recibir avisos aquí.'}
-        </Text>
-        <Button
-          label="Subir al bus"
-          fullWidth={false}
-          style={styles.centerButton}
-          onPress={() => {
-            void commitPendingDelete();
-            router.push('/viaje');
-          }}
-        />
-      </View>
-    );
-
-  const listFooter = loadingMore ? (
-    <View style={styles.footer}>
-      <ActivityIndicator
-        size="small"
-        color={theme.primary}
-        accessibilityLabel="Cargando más avisos"
-      />
-      <Text style={[Type.caption, { color: theme.textSecondary }]}>Cargando más avisos…</Text>
-    </View>
-  ) : moreError ? (
-    <View style={styles.footerError}>
-      <Banner
-        variant="error"
-        icon={CircleAlert}
-        title={moreError.title}
-        message={moreError.message}
-      />
-      <Button
-        label="Reintentar"
-        variant="secondary"
-        fullWidth={false}
-        style={styles.centerButton}
-        onPress={() => {
-          setMoreError(null);
-          void loadNextPage();
+      <EmptyState
+        icon={CircleCheck}
+        title="Estás al día"
+        message="No tienes avisos sin leer."
+        action={{
+          label: 'Ver todos los avisos',
+          variant: 'secondary',
+          onPress: () => handleFilterChange('all'),
         }}
       />
-    </View>
-  ) : undefined;
+    ) : (
+      <EmptyState
+        icon={Bell}
+        title="Aún no tienes avisos"
+        message={
+          isGuest
+            ? 'Sube a un bus para recibir avisos durante tu viaje.'
+            : 'Sube a un bus o guarda tus líneas favoritas para recibir avisos aquí.'
+        }
+        action={{
+          label: 'Subir al bus',
+          onPress: () => {
+            void commitPendingDelete();
+            router.push('/viaje');
+          },
+        }}
+      />
+    );
+
+  const listFooter = (
+    <ListFooter
+      loading={loadingMore}
+      loadingLabel="Cargando más avisos"
+      error={moreError}
+      onRetry={() => {
+        setMoreError(null);
+        void loadNextPage();
+      }}
+    />
+  );
 
   return (
     <GestureHandlerRootView style={[styles.screen, { backgroundColor: theme.background }]}>
@@ -654,27 +600,18 @@ export default function AvisosScreen() {
         </View>
 
         {loading ? (
-          <View style={styles.center}>
-            <ActivityIndicator
-              size="large"
-              color={theme.primary}
-              accessibilityLabel="Cargando avisos"
-            />
-            <Text style={[Type.body, { color: theme.text }]}>Cargando avisos…</Text>
-          </View>
+          <ScreenState
+            status="loading"
+            label="Cargando avisos…"
+            accessibilityLabel="Cargando avisos"
+          />
         ) : loadError ? (
-          <View style={styles.errorState}>
-            <Banner
-              variant="error"
-              icon={CircleAlert}
-              title={loadError.title}
-              message={loadError.message}
-            />
+          <ScreenState status="error" title={loadError.title} message={loadError.message}>
             <Button
               label="Reintentar"
               onPress={() => void loadFirstPage(filter, 'initial')}
             />
-          </View>
+          </ScreenState>
         ) : (
           <FlatList
             data={items}
@@ -798,45 +735,6 @@ const styles = StyleSheet.create({
   listEmptyContent: {
     flexGrow: 1,
     justifyContent: 'center',
-  },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.three,
-    padding: Spacing.four,
-  },
-  errorState: {
-    width: '100%',
-    maxWidth: MaxContentWidth,
-    alignSelf: 'center',
-    gap: Spacing.three,
-    padding: Spacing.four,
-  },
-  empty: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.three,
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.five,
-  },
-  centerText: {
-    textAlign: 'center',
-  },
-  centerButton: {
-    alignSelf: 'center',
-  },
-  footer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.two,
-    paddingVertical: Spacing.four,
-  },
-  footerError: {
-    alignItems: 'center',
-    gap: Spacing.two,
-    padding: Spacing.three,
   },
   pressed: {
     transform: [{ scale: 0.98 }],

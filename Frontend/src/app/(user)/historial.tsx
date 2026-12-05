@@ -3,12 +3,10 @@ import {
   Calendar,
   ChevronDown,
   ChevronUp,
-  CircleAlert,
   History,
 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -38,7 +36,7 @@ import {
   type ScreenErrorCopy,
 } from '@/components/notices';
 import { historyCopy } from '@/components/passenger/stopRequestCopy';
-import { Banner, Button, ScreenHeader } from '@/components/ui';
+import { Button, EmptyState, ListFooter, ScreenHeader, ScreenState } from '@/components/ui';
 import { Border, MaxContentWidth, Radius, Spacing, Touch, Type } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { getHistory, type HistoryItem, type HistoryStopRequest } from '@/services/meService';
@@ -523,74 +521,29 @@ export default function HistorialScreen() {
   const hasActiveFilters = datePreset !== 'all' || selectedLineId !== null;
 
   const emptyBlock = hasActiveFilters ? (
-    <View style={styles.empty}>
-      <History size={40} color={theme.text} strokeWidth={2} aria-hidden />
-      <Text
-        role="heading"
-        aria-level={2}
-        style={[Type.title, styles.centerText, { color: theme.text }]}
-      >
-        No hay viajes con estos filtros
-      </Text>
-      <Text style={[Type.body, styles.centerText, { color: theme.textSecondary }]}>
-        Prueba con otro rango de fechas o con todas las líneas.
-      </Text>
-      <Button
-        label="Quitar filtros"
-        variant="secondary"
-        fullWidth={false}
-        style={styles.centerButton}
-        onPress={handleClearFilters}
-      />
-    </View>
+    <EmptyState
+      icon={History}
+      title="No hay viajes con estos filtros"
+      message="Prueba con otro rango de fechas o con todas las líneas."
+      action={{ label: 'Quitar filtros', variant: 'secondary', onPress: handleClearFilters }}
+    />
   ) : (
-    <View style={styles.empty}>
-      <History size={40} color={theme.text} strokeWidth={2} aria-hidden />
-      <Text
-        role="heading"
-        aria-level={2}
-        style={[Type.title, styles.centerText, { color: theme.text }]}
-      >
-        Aún no tienes viajes
-      </Text>
-      <Text style={[Type.body, styles.centerText, { color: theme.textSecondary }]}>
-        Cuando subas a un bus con tu cuenta, tus viajes aparecerán aquí.
-      </Text>
-      <Button
-        label="Subir al bus"
-        fullWidth={false}
-        style={styles.centerButton}
-        onPress={() => router.push('/viaje')}
-      />
-    </View>
+    <EmptyState
+      icon={History}
+      title="Aún no tienes viajes"
+      message="Cuando subas a un bus con tu cuenta, tus viajes aparecerán aquí."
+      action={{ label: 'Subir al bus', onPress: () => router.push('/viaje') }}
+    />
   );
 
-  const listFooter = loadingMore ? (
-    <View style={styles.footer}>
-      <ActivityIndicator
-        size="small"
-        color={theme.primary}
-        accessibilityLabel="Cargando más viajes"
-      />
-      <Text style={[Type.caption, { color: theme.textSecondary }]}>Cargando más viajes…</Text>
-    </View>
-  ) : moreError ? (
-    <View style={styles.footerError}>
-      <Banner
-        variant="error"
-        icon={CircleAlert}
-        title={moreError.title}
-        message={moreError.message}
-      />
-      <Button
-        label="Reintentar"
-        variant="secondary"
-        fullWidth={false}
-        style={styles.centerButton}
-        onPress={() => void loadNextPage()}
-      />
-    </View>
-  ) : undefined;
+  const listFooter = (
+    <ListFooter
+      loading={loadingMore}
+      loadingLabel="Cargando más viajes"
+      error={moreError}
+      onRetry={() => void loadNextPage()}
+    />
+  );
 
   return (
     <SafeAreaView
@@ -623,22 +576,13 @@ export default function HistorialScreen() {
       </View>
 
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator
-            size="large"
-            color={theme.primary}
-            accessibilityLabel="Cargando tu historial de viajes"
-          />
-          <Text style={[Type.body, { color: theme.text }]}>Cargando tu historial…</Text>
-        </View>
+        <ScreenState
+          status="loading"
+          label="Cargando tu historial…"
+          accessibilityLabel="Cargando tu historial de viajes"
+        />
       ) : loadError ? (
-        <View style={styles.errorState}>
-          <Banner
-            variant="error"
-            icon={CircleAlert}
-            title={loadError.title}
-            message={loadError.message}
-          />
+        <ScreenState status="error" title={loadError.title} message={loadError.message}>
           {loadError.kind === 'forbidden' ? (
             <Button label="Iniciar sesión" onPress={() => router.push('/login')} />
           ) : loadError.kind === 'validation' ? (
@@ -646,7 +590,7 @@ export default function HistorialScreen() {
           ) : (
             <Button label="Reintentar" onPress={() => setAttempt((n) => n + 1)} />
           )}
-        </View>
+        </ScreenState>
       ) : (
         <SectionList
           sections={sections}
@@ -810,45 +754,6 @@ const styles = StyleSheet.create({
   },
   detailAction: {
     paddingTop: Spacing.one,
-  },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.three,
-    padding: Spacing.four,
-  },
-  errorState: {
-    width: '100%',
-    maxWidth: MaxContentWidth,
-    alignSelf: 'center',
-    gap: Spacing.three,
-    padding: Spacing.four,
-  },
-  empty: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.three,
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.five,
-  },
-  centerText: {
-    textAlign: 'center',
-  },
-  centerButton: {
-    alignSelf: 'center',
-  },
-  footer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.two,
-    paddingVertical: Spacing.four,
-  },
-  footerError: {
-    alignItems: 'center',
-    gap: Spacing.two,
-    padding: Spacing.three,
   },
   pressed: {
     transform: [{ scale: 0.98 }],
