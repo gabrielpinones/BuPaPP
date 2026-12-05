@@ -186,6 +186,18 @@ export async function deactivateLine(lineId, { force }, adminUser) {
   return lineSummary(await Line.findByPk(line.id));
 }
 
+export async function deleteLine(lineId) {
+  const line = await loadLine(lineId);
+  const routes = await Route.count({ where: { lineId: line.id } });
+  if (routes > 0) {
+    throw new AppError(409, 'IN_USE', 'La línea tiene recorridos; solo se desactiva (C69)', {
+      routes,
+    });
+  }
+  await line.destroy();
+  return { deleted: true };
+}
+
 // ---------- paraderos ----------
 
 export async function createStop({ code, name, latitude, longitude }) {
@@ -336,11 +348,11 @@ export async function createRoute({ lineId, direction, stops, schedules }, admin
 // vigente al iniciar.
 export async function updateRoute(routeId, { stops, schedules }, adminUser) {
   const route = await loadRouteWithDetails(routeId);
+  const stopIds = stops?.map((entry) => entry.stopId);
+  if (stopIds) await loadStopsByIds(stopIds);
   let stopsChanged = false;
   await sequelize.transaction(async (transaction) => {
-    if (stops) {
-      const stopIds = stops.map((entry) => entry.stopId);
-      await loadStopsByIds(stopIds);
+    if (stopIds) {
       const current = route.RouteStops.slice()
         .sort((a, b) => a.stopOrder - b.stopOrder)
         .map((routeStop) => routeStop.stopId);
@@ -442,17 +454,5 @@ export async function deleteRoute(routeId) {
     await route.destroy({ transaction });
   });
   logger.info(`Recorrido ${route.id} eliminado por admin (C69: nunca usado)`);
-  return { deleted: true };
-}
-
-export async function deleteLine(lineId) {
-  const line = await loadLine(lineId);
-  const routes = await Route.count({ where: { lineId: line.id } });
-  if (routes > 0) {
-    throw new AppError(409, 'IN_USE', 'La línea tiene recorridos; solo se desactiva (C69)', {
-      routes,
-    });
-  }
-  await line.destroy();
   return { deleted: true };
 }
