@@ -6,28 +6,20 @@ import {
   VERIFICATION_CODE,
 } from '../../config/constants.js';
 import { Line, Preference, Stop, User, VerificationToken } from '../../db/models/index.js';
-import {
-  AppError,
-  ConflictError,
-  NotFoundError,
-  UnauthorizedError,
-  ValidationError,
-} from '../../shared/errors.js';
+import { AppError, ConflictError, NotFoundError, ValidationError } from '../../shared/errors.js';
 import { sendVerificationCodeEmail } from '../../shared/mailer.js';
 import { removePhoto, writePhoto } from '../../shared/uploads.js';
 import { configurableTypes, LOCKED_TYPES } from '../ntf/preferences.js';
 import { toPublicUser } from './serializers.js';
-import { randomInt } from 'node:crypto';
 import { Op } from 'sequelize';
 import {
-  assertCodeValid,
-  assertNotLocked,
-  clearFailedAttempts,
-  failAttempt,
-  invalidateResetLinks,
-  reserveAttempt,
+  consumeValidCode,
+  deactivatePreviousTokens,
+  findActiveToken,
+  generateNumericCode,
   sha256,
-} from './auth.service.js';
+  verifyCredential,
+} from './credentials.js';
 
 // Perfil, foto, correo y preferencias (ACC-05, ACC-06, C22, C23, C24).
 
@@ -104,19 +96,16 @@ export async function removeProfilePhoto(user) {
 
 export async function requestEmailChange(user, { newEmail, password }) {
   // La contraseña actual cuenta en el mismo contador y bloqueo que el ingreso (C14, C18).
-  assertNotLocked(user);
-  const attempt = await reserveAttempt(user.id);
-  if (!user.passwordHash || !(await bcrypt.compare(password, user.passwordHash))) {
-    await failAttempt(user.id, attempt);
-    throw new UnauthorizedError('La contraseña no es correcta');
-  }
-  await clearFailedAttempts(user.id);
+  await verifyCredential(
+    user,
+    () => user.passwordHash && bcrypt.compare(password, user.passwordHash),
+    'La contraseña no es correcta',
+  );
 
-  const normalized = newEmail.trim().toLowerCase();
-  if (normalized === user.email) {
+  if (newEmail === user.email) {
     throw new ValidationError('El correo nuevo es igual al actual');
   }
-  const taken = await User.findOne({ where: { email: normalized } });
+  const taken = await User.findOne({ where: { email: newEmail } });
   if (taken && taken.id !== user.id) {
     throw new ConflictError('Ya existe una cuenta con ese correo');
   }
@@ -127,7 +116,7 @@ export async function requestEmailChange(user, { newEmail, password }) {
   const sentToday = await VerificationToken.count({
     where: {
       type: 'EMAIL_CHANGE',
-      pendingValue: normalized,
+      pendingValue: newEmail,
       createdAt: { [Op.gt]: new Date(Date.now() - 24 * 60 * 60 * 1000) },
     },
   });
@@ -159,36 +148,27 @@ export async function requestEmailChange(user, { newEmail, password }) {
     );
   }
 
-  await VerificationToken.update(
-    { usedAt: new Date() },
-    { where: { userId: user.id, type: 'EMAIL_CHANGE', usedAt: null } },
-  );
-  const code = String(randomInt(0, 10 ** VERIFICATION_CODE.LENGTH)).padStart(
-    VERIFICATION_CODE.LENGTH,
-    '0',
-  );
+  await deactivatePreviousTokens(user.id, 'EMAIL_CHANGE');
+  const code = generateNumericCode(VERIFICATION_CODE.LENGTH);
   await VerificationToken.create({
     userId: user.id,
     type: 'EMAIL_CHANGE',
     channel: 'EMAIL',
     tokenHash: sha256(code),
-    pendingValue: normalized,
+    pendingValue: newEmail,
     expiresAt: new Date(Date.now() + VERIFICATION_CODE.TTL_MINUTES * 60 * 1000),
   });
-  await sendVerificationCodeEmail({ to: normalized, code, purpose: 'EMAIL_CHANGE' });
+  await sendVerificationCodeEmail({ to: newEmail, code, purpose: 'EMAIL_CHANGE' });
   return { sent: true };
 }
 
 export async function confirmEmailChange(user, { code }) {
-  const record = await VerificationToken.findOne({
-    where: { userId: user.id, type: 'EMAIL_CHANGE', usedAt: null },
-    order: [['id', 'DESC']],
-  });
+  const record = await findActiveToken(user.id, 'EMAIL_CHANGE');
   // Mismo control que la verificación de la cuenta: vigencia, tope de intentos y un solo uso.
-  await assertCodeValid(record, code, { maxAttempts: VERIFICATION_CODE.MAX_ATTEMPTS });
+  await consumeValidCode(record, code, { maxAttempts: VERIFICATION_CODE.MAX_ATTEMPTS });
   user.email = record.pendingValue; // el nuevo correo ya quedó verificado
   await user.save();
-  await invalidateResetLinks(user.id); // un enlace de recuperación viejo no vale con el correo nuevo
+  await deactivatePreviousTokens(user.id, 'PASSWORD_RESET'); // un enlace de recuperación viejo no vale con el correo nuevo
   return profileOf(user);
 }
 

@@ -7,6 +7,7 @@ import { verifyGoogleIdToken } from './google.js';
 import { schemas } from './schemas.js';
 import { renderTokenPage, TOKEN_FORM_SCRIPT } from './tokenPage.js';
 import * as authService from './auth.service.js';
+import * as twoFactorService from './twoFactor.service.js';
 
 // Autenticación y acceso (ACC-01 a ACC-04). Las rutas sensibles llevan
 // límite por IP (convención de seguridad). Los mensajes de ingreso y
@@ -251,7 +252,7 @@ authRouter.post(
   validate({ body: schemas.twoFactorEnable }),
   async (req, res, next) => {
     try {
-      const result = await authService.enableTwoFactor(req.auth.user, {
+      const result = await twoFactorService.enableTwoFactor(req.auth.user, {
         ...req.validated.body,
         verifyGoogleIdToken,
       });
@@ -270,7 +271,7 @@ authRouter.post(
   validate({ body: schemas.twoFactorConfirm }),
   async (req, res, next) => {
     try {
-      const result = await authService.confirmTwoFactor(req.auth.user, req.validated.body);
+      const result = await twoFactorService.confirmTwoFactor(req.auth.user, req.validated.body);
       res.json(result);
     } catch (err) {
       next(err);
@@ -286,7 +287,7 @@ authRouter.post(
   validate({ body: schemas.twoFactorConfirm }),
   async (req, res, next) => {
     try {
-      const result = await authService.disableTwoFactor(req.auth.user, req.validated.body);
+      const result = await twoFactorService.disableTwoFactor(req.auth.user, req.validated.body);
       res.json(result);
     } catch (err) {
       next(err);

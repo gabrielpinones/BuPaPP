@@ -3,12 +3,9 @@ import { sequelize } from '../../db/connection.js';
 import { logger } from '../../config/logger.js';
 import { AppError, ConflictError, NotFoundError } from '../../shared/errors.js';
 import { parsePagination, toPagedList } from '../../shared/pagination.js';
-import {
-  createDriverActivation,
-  invalidateResetLinks,
-  normalizeEmail,
-  revokeAllSessions,
-} from '../acc/auth.service.js';
+import { createDriverActivation, revokeAllSessions } from '../acc/auth.service.js';
+import { deactivatePreviousTokens } from '../acc/credentials.js';
+import { normalizeEmail } from '../acc/schemas.js';
 import {
   assertNoShiftInProgress,
   cancelShiftsCascade,
@@ -179,7 +176,7 @@ export async function resetTwoFactor(targetUserId, adminUser) {
     throw new ConflictError('La cuenta no tiene verificación en dos pasos activada');
   }
   await user.update({ twoFactorEnabled: false, twoFactorSecret: null });
-  await invalidateResetLinks(user.id);
+  await deactivatePreviousTokens(user.id, 'PASSWORD_RESET');
   logger.info(`2FA restablecida por admin ${adminUser.id} a la cuenta ${user.id} (C13)`);
   return { id: user.id, twoFactorEnabled: false };
 }

@@ -25,7 +25,9 @@ export const withConfirmedPassword = (shape) =>
       path: ['confirmPassword'],
     });
 
-const email = z.string().email('El correo no es válido').max(254);
+export const normalizeEmail = (value) => value.trim().toLowerCase();
+
+const email = z.string().email('El correo no es válido').max(254).transform(normalizeEmail);
 const phone = z
   .string()
   .regex(/^\+[1-9]\d{7,14}$/, 'El teléfono debe estar en formato E.164 (+569...)');
@@ -66,7 +68,14 @@ export const schemas = {
       message: 'Envía exactamente uno: email o phone',
       path: ['email'],
     }),
-  login: z.object({ identifier, password: z.string().min(1, 'La contraseña es obligatoria') }),
+  // El identificador es un correo si tiene @; si no, un teléfono.
+  login: z
+    .object({ identifier, password: z.string().min(1, 'La contraseña es obligatoria') })
+    .transform(({ identifier, password }) =>
+      identifier.includes('@')
+        ? { email: normalizeEmail(identifier), password }
+        : { phone: identifier.trim(), password },
+    ),
   twoFactorLogin: z.object({ pendingToken: token, code: code6 }),
   forgotPassword: z.object({ email }),
   resetPassword: withConfirmedPassword({ token }),
