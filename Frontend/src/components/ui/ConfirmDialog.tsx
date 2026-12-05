@@ -1,9 +1,10 @@
 import { CircleAlert, type LucideIcon } from 'lucide-react-native';
 import { useEffect, useRef, type ComponentRef } from 'react';
-import { AccessibilityInfo, findNodeHandle, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Border, Elevation, Radius, ScrimColor, Type } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { focusNode } from '@/lib/a11y';
 
 import { Banner } from './Banner';
 import { Button } from './Button';
@@ -45,16 +46,7 @@ export function ConfirmDialog({
   // Foco inicial en la acción segura.
   useEffect(() => {
     if (!visible) return;
-    const timer = setTimeout(() => {
-      const node = safeRef.current;
-      if (!node) return;
-      if (Platform.OS === 'web') {
-        (node as unknown as { focus?: () => void }).focus?.();
-      } else {
-        const handle = findNodeHandle(node);
-        if (handle) AccessibilityInfo.setAccessibilityFocus(handle);
-      }
-    }, 60);
+    const timer = setTimeout(() => focusNode(safeRef.current), 60);
     return () => clearTimeout(timer);
   }, [visible]);
 

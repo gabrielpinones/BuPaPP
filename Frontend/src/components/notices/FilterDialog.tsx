@@ -1,8 +1,6 @@
 import { Check, CircleAlert, X } from 'lucide-react-native';
 import { useEffect, useId, useRef, type ComponentRef, type RefObject } from 'react';
 import {
-  AccessibilityInfo,
-  findNodeHandle,
   Modal,
   Platform,
   Pressable,
@@ -17,6 +15,7 @@ import { LineCode } from '@/components/network/LineCode';
 import { Banner, Button } from '@/components/ui';
 import { Border, Elevation, Radius, ScrimColor, Spacing, Touch, Type } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { focusNode } from '@/lib/a11y';
 
 import { useKeyboardFocusRing } from './useKeyboardFocusRing';
 
@@ -36,16 +35,6 @@ export interface FilterDialogProps<T extends string | number> {
   returnFocusRef?: RefObject<ComponentRef<typeof Pressable> | null>;
   error?: { title: string; message: string } | null;
   onRetry?: () => void;
-}
-
-function focusElement(node: ComponentRef<typeof Pressable> | null) {
-  if (!node) return;
-  if (Platform.OS === 'web') {
-    (node as unknown as { focus?: () => void }).focus?.();
-  } else {
-    const handle = findNodeHandle(node);
-    if (handle) AccessibilityInfo.setAccessibilityFocus(handle);
-  }
 }
 
 interface FilterOptionRowProps<T extends string | number> {
@@ -123,14 +112,14 @@ export function FilterDialog<T extends string | number>({
     if (visible) {
       wasVisibleRef.current = true;
       const timer = setTimeout(() => {
-        focusElement(selectedNodeRef.current);
+        focusNode(selectedNodeRef.current);
       }, 60);
       return () => clearTimeout(timer);
     }
     if (wasVisibleRef.current) {
       wasVisibleRef.current = false;
       const timer = setTimeout(() => {
-        focusElement(returnFocusRef?.current ?? null);
+        focusNode(returnFocusRef?.current ?? null);
       }, 40);
       return () => clearTimeout(timer);
     }
