@@ -11,9 +11,9 @@ import {
   View,
 } from 'react-native';
 
-import { useFocusRing } from '@/components/account/useFocusRing';
 import { BANNER_ICONS, Banner, Button, Card } from '@/components/ui';
 import { Border, Palette, Radius, ScrimColor, Spacing, Touch, Type } from '@/constants/theme';
+import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
 
 export interface QrScannerViewProps {
@@ -29,7 +29,7 @@ export function QrScannerView({ active, onScanned, onSwitchToCode }: QrScannerVi
   const [permission, requestPermission] = useCameraPermissions();
   const [torch, setTorch] = useState(false);
   const [mountError, setMountError] = useState(false);
-  const { handlers: torchFocusHandlers, ringStyle: torchRingStyle } = useFocusRing();
+  const { handlers: torchFocusHandlers, ringStyle: torchRingStyle } = useKeyboardFocusRing();
   const isNative = Platform.OS !== 'web';
   const torchOn = active && isNative && torch;
 

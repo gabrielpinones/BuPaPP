@@ -2,10 +2,10 @@ import { Check } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Border, Radius, Spacing, Touch, Type } from '@/constants/theme';
+import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
 
-import { useFocusRing } from './useFocusRing';
-import { keyActivation } from './useKeyActivation';
+import { keyActivation } from '@/lib/a11y';
 
 export interface SwitchProps {
   /** Nombre del interruptor: también es su nombre accesible. */
@@ -23,7 +23,7 @@ export interface SwitchProps {
  */
 export function Switch({ title, description, value, onValueChange, disabled = false }: SwitchProps) {
   const theme = useTheme();
-  const { handlers, ringStyle } = useFocusRing();
+  const { handlers, ringStyle } = useKeyboardFocusRing();
   const toggle = () => {
     if (!disabled) onValueChange(!value);
   };

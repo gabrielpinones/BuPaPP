@@ -1,9 +1,9 @@
 import { BellRing, Check } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { useFocusRing } from '@/components/account/useFocusRing';
-import { keyActivation } from '@/components/account/useKeyActivation';
+import { keyActivation } from '@/lib/a11y';
 import { Border, Radius, Spacing, Touch, Type } from '@/constants/theme';
+import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
 import type { PendingTripStop, StopRequestItem } from '@/services/linksService';
 
@@ -131,7 +131,7 @@ function SelectableStopRow({
   onSelect: () => void;
 }) {
   const theme = useTheme();
-  const { handlers, ringStyle } = useFocusRing();
+  const { handlers, ringStyle } = useKeyboardFocusRing();
 
   const activate = () => {
     if (!disabled) onSelect();

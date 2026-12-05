@@ -9,8 +9,9 @@ import { Bell, Bus, Map, Route, type LucideIcon } from 'lucide-react-native';
 import type { ComponentRef, Ref } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
-import { useKeyboardFocusRing, useUnreadCount, useUnreadSync } from '@/components/notices';
+import { useUnreadCount, useUnreadSync } from '@/components/notices';
 import { Border, Radius, Spacing, Touch, Type } from '@/constants/theme';
+import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
 
 const SIDEBAR_BREAKPOINT = 640;

@@ -10,14 +10,12 @@ import {
   View,
 } from 'react-native';
 
-import { keyActivation } from '@/components/account/useKeyActivation';
 import { LineCode } from '@/components/network/LineCode';
 import { Banner, Button } from '@/components/ui';
 import { Border, Elevation, Radius, ScrimColor, Spacing, Touch, Type } from '@/constants/theme';
+import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
-import { focusNode } from '@/lib/a11y';
-
-import { useKeyboardFocusRing } from './useKeyboardFocusRing';
+import { focusNode, keyActivation } from '@/lib/a11y';
 
 export interface FilterOption<T extends string | number> {
   value: T;

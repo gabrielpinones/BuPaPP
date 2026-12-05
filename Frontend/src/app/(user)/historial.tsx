@@ -29,7 +29,6 @@ import {
   formatTimeChile,
   formatTripRange,
   getDayKeyChile,
-  useKeyboardFocusRing,
   type DateRangePreset,
   type FilterOption,
   type HistoryErrorCopy,
@@ -38,6 +37,7 @@ import {
 import { historyCopy } from '@/components/passenger/stopRequestCopy';
 import { Button, EmptyState, ListFooter, ScreenHeader, ScreenState } from '@/components/ui';
 import { Border, MaxContentWidth, Radius, Spacing, Touch, Type } from '@/constants/theme';
+import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
 import { getHistory, type HistoryItem, type HistoryStopRequest } from '@/services/meService';
 import { getLines, type LineSummary } from '@/services/networkService';

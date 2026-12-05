@@ -3,9 +3,8 @@ import { ChevronRight, type LucideIcon } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Border, Spacing, Touch, Type } from '@/constants/theme';
+import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
-
-import { useFocusRing } from './useFocusRing';
 
 export interface AccountRowProps {
   icon: LucideIcon;
@@ -22,7 +21,7 @@ export interface AccountRowProps {
 export function AccountRow({ icon: Icon, title, subtitle, href, onPress, showChevron }: AccountRowProps) {
   const theme = useTheme();
   const router = useRouter();
-  const { handlers, ringStyle } = useFocusRing();
+  const { handlers, ringStyle } = useKeyboardFocusRing();
   const interactive = href !== undefined || onPress !== undefined;
   const chevron = showChevron ?? interactive;
 

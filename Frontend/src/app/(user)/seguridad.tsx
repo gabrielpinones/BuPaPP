@@ -15,9 +15,10 @@ import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 
-import { accountErrorMessage, AccountScreen, useFocusRing } from '@/components/account';
+import { accountErrorMessage, AccountScreen } from '@/components/account';
 import { Banner, Button, Card, CodeField, TextField } from '@/components/ui';
 import { Fonts, Palette, Radius, Spacing, Touch, Type } from '@/constants/theme';
+import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
 import { isCode } from '@/lib/forms/validation';
 import { ApiError } from '@/services/api';
@@ -54,7 +55,7 @@ export default function SecurityScreen() {
   const [copied, setCopied] = useState(false);
   const [showQr, setShowQr] = useState(Platform.OS === 'web');
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const qrFocus = useFocusRing();
+  const qrFocus = useKeyboardFocusRing();
 
   const enabled = user?.twoFactorEnabled === true;
   const usesGoogle = user?.authProvider === 'GOOGLE';

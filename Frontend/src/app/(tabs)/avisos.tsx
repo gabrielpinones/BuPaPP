@@ -24,7 +24,6 @@ import {
   NoticeRow,
   refreshUnreadCount,
   resolveNoticeRoute,
-  useKeyboardFocusRing,
   useUnreadCount,
   type ScreenErrorCopy,
 } from '@/components/notices';
@@ -38,6 +37,7 @@ import {
   TabButton,
 } from '@/components/ui';
 import { Border, MaxContentWidth, Radius, Spacing, Touch, Type } from '@/constants/theme';
+import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
 import { focusNode } from '@/lib/a11y';
 import { ApiError } from '@/services/api';

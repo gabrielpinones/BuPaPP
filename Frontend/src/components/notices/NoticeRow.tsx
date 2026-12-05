@@ -8,12 +8,12 @@ import ReanimatedSwipeable, {
 import { ReduceMotion, useReducedMotion } from 'react-native-reanimated';
 
 import { Border, Radius, Spacing, Touch, Type } from '@/constants/theme';
+import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
 import type { AppNotification } from '@/services/notificationsService';
 
 import { formatRelativeNoticeTime } from './formatters';
 import { getNoticeMeta, resolveNoticeHint, resolveNoticeRoute } from './noticeMeta';
-import { useKeyboardFocusRing } from './useKeyboardFocusRing';
 
 export interface NoticeRowProps {
   notice: AppNotification;

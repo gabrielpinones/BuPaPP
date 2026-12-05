@@ -12,7 +12,6 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ACCOUNT_MAX_WIDTH } from '@/components/account/AccountScreen';
-import { useFocusRing } from '@/components/account/useFocusRing';
 import MapView from '@/components/map/MapView';
 import { routePolyline, stopMarker, vehicleMarker } from '@/components/map/markers';
 import { DEFAULT_CENTER, type MapMarker, type MapPolyline } from '@/components/map/types';
@@ -42,6 +41,7 @@ import {
 import { BANNER_ICONS, Banner, Button, Card, ConfirmDialog, ScreenState } from '@/components/ui';
 import { Border, Radius, Spacing, Touch, Type } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
 import {
   cancelStopRequest,
@@ -62,7 +62,7 @@ export default function ViajeScreen() {
   const isWide = width >= DESKTOP_BREAKPOINT;
 
   const activeTrip = useActiveTrip();
-  const { handlers: exitFocusHandlers, ringStyle: exitRingStyle } = useFocusRing();
+  const { handlers: exitFocusHandlers, ringStyle: exitRingStyle } = useKeyboardFocusRing();
 
   const [selectedStopId, setSelectedStopId] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);

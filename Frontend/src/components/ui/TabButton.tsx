@@ -8,8 +8,8 @@ import {
   type ViewStyle,
 } from 'react-native';
 
-import { keyActivation } from '@/components/account/useKeyActivation';
-import { useKeyboardFocusRing } from '@/components/notices/useKeyboardFocusRing';
+import { keyActivation } from '@/lib/a11y';
+import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { Type } from '@/constants/theme';
 
 export interface TabButtonProps {
