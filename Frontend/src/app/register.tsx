@@ -11,22 +11,23 @@ import { MethodSwitch, type Method } from '@/components/auth/MethodSwitch';
 import { nextParams, safeNext } from '@/components/auth/safeNext';
 import '@/components/passenger/session-cleanup';
 import { TermsCheckbox } from '@/components/auth/TermsCheckbox';
-import { useCountdown } from '@/components/auth/useCountdown';
+import { Button, CodeField, TextField } from '@/components/ui';
+import { Spacing, Type } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { newPasswordProps } from '@/lib/forms/newPasswordProps';
+import { RESEND_SECONDS, useCountdown } from '@/lib/forms/useCountdown';
 import {
   confirmProblem,
   emailProblem,
   formatPhone,
+  isCode,
   nameProblem,
   passwordProblem,
   PASSWORD_HELP,
-  PASSWORD_RULES,
   PHONE_HELP,
   phoneProblem,
   useFieldState,
-} from '@/components/auth/validation';
-import { Button, CodeField, TextField } from '@/components/ui';
-import { Spacing, Type } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+} from '@/lib/forms/validation';
 import {
   normalizeIdentifier,
   registerAccount,
@@ -38,8 +39,6 @@ import { useSession } from '@/services/session';
 
 type Step = 'form' | 'verify';
 type FieldName = 'name' | 'email' | 'phone' | 'password' | 'confirm' | 'terms';
-
-const RESEND_SECONDS = 60;
 
 export default function RegisterScreen() {
   const router = useRouter();
@@ -168,7 +167,7 @@ export default function RegisterScreen() {
   };
 
   const handleVerify = async (value: string) => {
-    if (!/^\d{6}$/.test(value) || busy.current) return;
+    if (!isCode(value) || busy.current) return;
     busy.current = true;
     setPhase('verifying');
     setMessage(null);
@@ -240,16 +239,7 @@ export default function RegisterScreen() {
   };
 
   const showSummary = fields.attempted && hasProblems;
-  const passwordProps = {
-    secureTextEntry: !showPassword,
-    autoCapitalize: 'none',
-    autoComplete: 'new-password',
-    textContentType: 'newPassword',
-    passwordRules: PASSWORD_RULES,
-    autoCorrect: false,
-    spellCheck: false,
-    editable: !loading,
-  } as const;
+  const passwordProps = newPasswordProps(showPassword, loading);
 
   if (step === 'verify') {
     const target = isEmail ? identifier : formatPhone(identifier);

@@ -19,6 +19,7 @@ import { accountErrorMessage, AccountScreen, useFocusRing } from '@/components/a
 import { Banner, Button, Card, CodeField, TextField } from '@/components/ui';
 import { Fonts, Palette, Radius, Spacing, Touch, Type } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { isCode } from '@/lib/forms/validation';
 import { ApiError } from '@/services/api';
 import {
   confirmTwoFactorSetup,
@@ -146,7 +147,7 @@ export default function SecurityScreen() {
 
   async function handleConfirm(value: string) {
     if (busy) return;
-    if (!/^\d{6}$/.test(value)) {
+    if (!isCode(value)) {
       setCodeError('Escribe el código de 6 dígitos.');
       return;
     }
@@ -179,7 +180,7 @@ export default function SecurityScreen() {
 
   async function handleDisable(value: string) {
     if (busy) return;
-    if (!/^\d{6}$/.test(value)) {
+    if (!isCode(value)) {
       setCodeError('Escribe el código de 6 dígitos.');
       return;
     }

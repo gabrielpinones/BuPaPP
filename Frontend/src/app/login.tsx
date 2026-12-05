@@ -9,10 +9,10 @@ import { describeError, type AuthErrorInfo } from '@/components/auth/errors';
 import { GoogleButton } from '@/components/auth/GoogleButton';
 import { nextParams, safeNext } from '@/components/auth/safeNext';
 import '@/components/passenger/session-cleanup';
-import { identifierProblem, useFieldState } from '@/components/auth/validation';
 import { Button, CodeField, TextField } from '@/components/ui';
 import { Spacing, Type } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { identifierProblem, isCode, useFieldState } from '@/lib/forms/validation';
 import { normalizeIdentifier } from '@/services/authService';
 import { useSession } from '@/services/session';
 
@@ -99,7 +99,7 @@ export default function LoginScreen() {
   };
 
   const handleVerifyTwoFactor = async (value: string) => {
-    if (!/^\d{6}$/.test(value) || submittingCode.current) return;
+    if (!isCode(value) || submittingCode.current) return;
     submittingCode.current = true;
     setLoading(true);
     setMessage(null);

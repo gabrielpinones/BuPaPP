@@ -8,6 +8,8 @@ import { accountErrorMessage, AccountScreen, Avatar, SectionTitle } from '@/comp
 import { Banner, Button, CodeField, ConfirmDialog, TextField } from '@/components/ui';
 import { Spacing, Type } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { RESEND_SECONDS, useCountdown } from '@/lib/forms/useCountdown';
+import { isCode, isEmail, nameIssue } from '@/lib/forms/validation';
 import { ApiError } from '@/services/api';
 import {
   deletePhoto,
@@ -19,18 +21,15 @@ import {
 import { useSession } from '@/services/session';
 
 const PHOTO_MAX_BYTES = 2 * 1024 * 1024;
-const RESEND_SECONDS = 60;
-const NAME_RE = /^[\p{L}][\p{L} '-]*$/u;
 const ALIAS_RE = /^[A-Za-z0-9]{1,15}$/;
-const EMAIL_RE = /^\S+@\S+\.\S+$/;
 
 type Notice = { kind: 'success' | 'error'; title: string };
 type EmailStep = 'idle' | 'form' | 'code';
 
 function validateName(value: string) {
-  const name = value.trim();
-  if (name.length < 2 || name.length > 50) return 'El nombre debe tener entre 2 y 50 caracteres.';
-  if (!NAME_RE.test(name)) return 'El nombre solo puede tener letras, espacios, apóstrofos y guiones.';
+  const issue = nameIssue(value);
+  if (issue === 'short' || issue === 'long') return 'El nombre debe tener entre 2 y 50 caracteres.';
+  if (issue === 'chars') return 'El nombre solo puede tener letras, espacios, apóstrofos y guiones.';
   return undefined;
 }
 
@@ -69,7 +68,7 @@ export default function EditProfileScreen() {
   const [passwordError, setPasswordError] = useState<string>();
   const [codeError, setCodeError] = useState<string>();
   const [emailBanner, setEmailBanner] = useState<string>();
-  const [cooldown, setCooldown] = useState(0);
+  const countdown = useCountdown();
 
   const [discarded, setDiscarded] = useState(false);
   const [leaveRepeat, setLeaveRepeat] = useState<(() => void) | null>(null);
@@ -91,12 +90,6 @@ export default function EditProfileScreen() {
     else router.dismissTo('/profile');
   }, [discarded, leaving, router]);
 
-  useEffect(() => {
-    if (cooldown <= 0) return;
-    const timer = setTimeout(() => setCooldown((seconds) => seconds - 1), 1000);
-    return () => clearTimeout(timer);
-  }, [cooldown]);
-
   // Un nombre que ya estaba guardado no se vuelve a validar (puede venir de antes de las reglas actuales).
   function nameProblem(value: string) {
     return value.trim() === savedName ? undefined : validateName(value);
@@ -111,7 +104,7 @@ export default function EditProfileScreen() {
     setPasswordError(undefined);
     setCodeError(undefined);
     setEmailBanner(undefined);
-    setCooldown(0);
+    countdown.start(0);
   }
 
   async function handlePickPhoto() {
@@ -208,7 +201,7 @@ export default function EditProfileScreen() {
     const email = newEmail.trim().toLowerCase();
     setEmailBanner(undefined);
     if (!resend) {
-      const emailProblem = !EMAIL_RE.test(email)
+      const emailProblem = !isEmail(email)
         ? 'Ingresa un correo válido.'
         : email === user?.email
           ? 'El correo nuevo es igual al actual.'
@@ -225,7 +218,7 @@ export default function EditProfileScreen() {
       setNewEmail(email);
       setCode('');
       setCodeError(undefined);
-      setCooldown(RESEND_SECONDS);
+      countdown.start(RESEND_SECONDS);
       setEmailStep('code');
     } catch (error) {
       const message = accountErrorMessage(error, 'emailRequest');
@@ -241,7 +234,7 @@ export default function EditProfileScreen() {
 
   async function handleVerifyCode(value: string) {
     if (emailBusy) return;
-    if (!/^\d{6}$/.test(value)) {
+    if (!isCode(value)) {
       setCodeError('Escribe el código de 6 dígitos.');
       return;
     }
@@ -262,7 +255,8 @@ export default function EditProfileScreen() {
     }
   }
 
-  const resendHint = cooldown > 0 ? `Podrás pedir otro código en ${cooldown} s.` : undefined;
+  const resendHint =
+    countdown.seconds > 0 ? `Podrás pedir otro código en ${countdown.seconds} s.` : undefined;
 
   return (
     <AccountScreen title="Editar perfil">
@@ -433,7 +427,7 @@ export default function EditProfileScreen() {
             <Button
               label="Reenviar código"
               variant="secondary"
-              disabled={cooldown > 0 || emailBusy}
+              disabled={countdown.seconds > 0 || emailBusy}
               hint={resendHint}
               onPress={() => handleRequestCode(true)}
             />

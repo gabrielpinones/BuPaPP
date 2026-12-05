@@ -3,16 +3,16 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { Spacing, Type } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { PASSWORD_CHECKS } from '@/lib/forms/validation';
 
-// Mismas reglas que Backend/src/shared/password.js (C09).
 const REQUIREMENTS = [
-  { text: 'Entre 8 y 15 caracteres', ok: (pwd: string) => pwd.length >= 8 && pwd.length <= 15 },
-  { text: 'Una letra minúscula', ok: (pwd: string) => /[a-z]/.test(pwd) },
-  { text: 'Una letra mayúscula', ok: (pwd: string) => /[A-Z]/.test(pwd) },
-  { text: 'Un número', ok: (pwd: string) => /\d/.test(pwd) },
-  { text: 'Un símbolo, por ejemplo ! o #', ok: (pwd: string) => /[!-/:-@[-`{-~]/.test(pwd) },
-  { text: 'Sin espacios', ok: (pwd: string) => !/\s/.test(pwd) },
-  { text: 'Sin tildes ni ñ', ok: (pwd: string) => /^[!-~\s]*$/.test(pwd) },
+  { text: 'Entre 8 y 15 caracteres', ok: PASSWORD_CHECKS.length },
+  { text: 'Una letra minúscula', ok: PASSWORD_CHECKS.lowercase },
+  { text: 'Una letra mayúscula', ok: PASSWORD_CHECKS.uppercase },
+  { text: 'Un número', ok: PASSWORD_CHECKS.number },
+  { text: 'Un símbolo, por ejemplo ! o #', ok: PASSWORD_CHECKS.symbol },
+  { text: 'Sin espacios', ok: PASSWORD_CHECKS.noSpaces },
+  { text: 'Sin tildes ni ñ', ok: PASSWORD_CHECKS.noAccents },
 ];
 
 export function isPasswordValid(password: string) {

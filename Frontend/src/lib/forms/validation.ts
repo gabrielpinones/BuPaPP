@@ -7,6 +7,19 @@ const EMAIL_RE = /^\S+@\S+\.\S+$/;
 const PHONE_RE = /^\+[1-9]\d{7,14}$/;
 const NAME_RE = /^[\p{L}][\p{L} '-]*$/u;
 const SYMBOL_RE = /[!-/:-@[-`{-~]/;
+const CODE_RE = /^\d{6}$/;
+
+// Backend/src/shared/password.js: 8 a 15 caracteres ASCII imprimibles (0x21-0x7E) con minúscula,
+// mayúscula, número y símbolo. noSpaces y noAccents juntos equivalen al rango 0x21-0x7E.
+export const PASSWORD_CHECKS = {
+  length: (pwd: string) => pwd.length >= 8 && pwd.length <= 15,
+  lowercase: (pwd: string) => /[a-z]/.test(pwd),
+  uppercase: (pwd: string) => /[A-Z]/.test(pwd),
+  number: (pwd: string) => /\d/.test(pwd),
+  symbol: (pwd: string) => SYMBOL_RE.test(pwd),
+  noSpaces: (pwd: string) => !/\s/.test(pwd),
+  noAccents: (pwd: string) => /^[!-~\s]*$/.test(pwd),
+};
 
 export const PASSWORD_HELP =
   'De 8 a 15 caracteres, con mayúscula, minúscula, número y símbolo, sin espacios.';
@@ -14,16 +27,27 @@ export const PASSWORD_RULES =
   'minlength: 8; maxlength: 15; required: lower; required: upper; required: digit; required: [!-/:-@[-`{-~];';
 export const PHONE_HELP = 'Número chileno de 9 dígitos, por ejemplo 9 1234 5678.';
 
-export function nameProblem(value: string): string | null {
+/** Regla del nombre (2 a 50 letras); cada pantalla elige su mensaje. */
+export function nameIssue(value: string): 'short' | 'long' | 'chars' | null {
   const name = value.trim();
-  if (name.length < 2) return 'Escribe tu nombre (mínimo 2 letras).';
-  if (name.length > 50 || !NAME_RE.test(name)) return 'Usa solo letras, espacios, apóstrofos y guiones.';
-  return null;
+  if (name.length < 2) return 'short';
+  if (name.length > 50) return 'long';
+  return NAME_RE.test(name) ? null : 'chars';
+}
+
+export function nameProblem(value: string): string | null {
+  const issue = nameIssue(value);
+  if (issue === 'short') return 'Escribe tu nombre (mínimo 2 letras).';
+  return issue ? 'Usa solo letras, espacios, apóstrofos y guiones.' : null;
+}
+
+export function isEmail(value: string): boolean {
+  return EMAIL_RE.test(value);
 }
 
 export function emailProblem(value: string): string | null {
   const email = value.trim();
-  return email.length <= 254 && EMAIL_RE.test(email)
+  return email.length <= 254 && isEmail(email)
     ? null
     : 'Escribe un correo válido, por ejemplo nombre@correo.cl.';
 }
@@ -38,19 +62,21 @@ export function phoneProblem(value: string): string | null {
 export function identifierProblem(value: string): string | null {
   const text = value.trim();
   if (!text) return 'Ingresa tu correo o tu teléfono.';
-  const valid = text.includes('@') ? EMAIL_RE.test(text) : PHONE_RE.test(normalizeIdentifier(text));
+  const valid = text.includes('@') ? isEmail(text) : PHONE_RE.test(normalizeIdentifier(text));
   return valid ? null : 'Escribe un correo válido o un teléfono de 9 dígitos, por ejemplo 9 1234 5678.';
 }
 
 export function passwordProblem(value: string): string | null {
   if (!value) return 'Escribe una contraseña.';
-  if (/[^\x21-\x7E]/.test(value)) return 'La contraseña no puede tener espacios, tildes ni ñ.';
+  if (!PASSWORD_CHECKS.noSpaces(value) || !PASSWORD_CHECKS.noAccents(value)) {
+    return 'La contraseña no puede tener espacios, tildes ni ñ.';
+  }
   const missing: string[] = [];
-  if (value.length < 8 || value.length > 15) missing.push('entre 8 y 15 caracteres');
-  if (!/[A-Z]/.test(value)) missing.push('una mayúscula');
-  if (!/[a-z]/.test(value)) missing.push('una minúscula');
-  if (!/\d/.test(value)) missing.push('un número');
-  if (!SYMBOL_RE.test(value)) missing.push('un símbolo (por ejemplo # o !)');
+  if (!PASSWORD_CHECKS.length(value)) missing.push('entre 8 y 15 caracteres');
+  if (!PASSWORD_CHECKS.uppercase(value)) missing.push('una mayúscula');
+  if (!PASSWORD_CHECKS.lowercase(value)) missing.push('una minúscula');
+  if (!PASSWORD_CHECKS.number(value)) missing.push('un número');
+  if (!PASSWORD_CHECKS.symbol(value)) missing.push('un símbolo (por ejemplo # o !)');
   if (missing.length === 0) return null;
   const list =
     missing.length > 1
@@ -63,8 +89,12 @@ export function confirmProblem(password: string, confirm: string): string | null
   return password === confirm ? null : 'Las contraseñas no coinciden.';
 }
 
+export function isCode(value: string): boolean {
+  return CODE_RE.test(value);
+}
+
 export function codeProblem(value: string): string | null {
-  return /^\d{6}$/.test(value) ? null : 'El código tiene 6 dígitos.';
+  return isCode(value) ? null : 'El código tiene 6 dígitos.';
 }
 
 /** +56912345678 se muestra como +56 9 1234 5678; otros números se dejan como están. */

@@ -8,21 +8,22 @@ import { AuthScreen, TEXT_BUTTON_OFFSET } from '@/components/auth/AuthScreen';
 import { describeError, type AuthErrorInfo } from '@/components/auth/errors';
 import { MethodSwitch, type Method } from '@/components/auth/MethodSwitch';
 import { nextParams, safeNext } from '@/components/auth/safeNext';
-import { useCountdown } from '@/components/auth/useCountdown';
+import { Button, CodeField, TextField } from '@/components/ui';
+import { Type } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { newPasswordProps } from '@/lib/forms/newPasswordProps';
+import { RESEND_SECONDS, useCountdown } from '@/lib/forms/useCountdown';
 import {
+  codeProblem,
   confirmProblem,
   emailProblem,
   formatPhone,
   passwordProblem,
   PASSWORD_HELP,
-  PASSWORD_RULES,
   PHONE_HELP,
   phoneProblem,
   useFieldState,
-} from '@/components/auth/validation';
-import { Button, CodeField, TextField } from '@/components/ui';
-import { Type } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+} from '@/lib/forms/validation';
 import {
   confirmPhoneRecovery,
   forgotPassword,
@@ -32,8 +33,6 @@ import {
 
 type Step = 'form' | 'sent' | 'code';
 type FieldName = 'email' | 'phone' | 'password' | 'confirm';
-
-const RESEND_SECONDS = 60;
 
 export default function RecoverScreen() {
   const router = useRouter();
@@ -135,9 +134,9 @@ export default function RecoverScreen() {
   const handleConfirm = async () => {
     fields.attempt();
     if (busy.current) return;
-    const codeInvalid = !/^\d{6}$/.test(code);
-    if (codeInvalid) setCodeError('El código tiene 6 dígitos.');
-    if (codeInvalid || problems.password || problems.confirm) return;
+    const codeMessage = codeProblem(code);
+    if (codeMessage) setCodeError(codeMessage);
+    if (codeMessage || problems.password || problems.confirm) return;
     busy.current = true;
     setLoading(true);
     setMessage(null);
@@ -171,16 +170,7 @@ export default function RecoverScreen() {
     />
   );
 
-  const passwordProps = {
-    secureTextEntry: !showPassword,
-    autoCapitalize: 'none',
-    autoComplete: 'new-password',
-    textContentType: 'newPassword',
-    passwordRules: PASSWORD_RULES,
-    autoCorrect: false,
-    spellCheck: false,
-    editable: !loading,
-  } as const;
+  const passwordProps = newPasswordProps(showPassword, loading);
 
   if (step === 'sent') {
     return (
