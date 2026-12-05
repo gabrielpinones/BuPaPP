@@ -33,3 +33,10 @@ export function messageFor(error: unknown, target: ErrorTarget): string {
 export function isNotFound(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
 }
+
+/** Mensaje del propio error si lo trae; si no, el texto de respaldo. */
+export function errorMessage(error: unknown, fallback: string): string {
+  if (error instanceof ApiError) return error.message;
+  if (error instanceof Error && error.message) return error.message;
+  return fallback;
+}

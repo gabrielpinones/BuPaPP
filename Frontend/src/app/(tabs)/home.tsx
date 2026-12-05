@@ -1,249 +1,47 @@
-import { useIsFocused, useRouter } from 'expo-router';
-import { Bus, Route as RouteIcon, Star, User } from 'lucide-react-native';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { Route as RouteIcon, Star } from 'lucide-react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { MapHeader } from '@/components/map/MapHeader';
+import { MapLegend } from '@/components/map/MapLegend';
 import MapView from '@/components/map/MapView';
 import { routePolyline, stopMarker, vehicleMarker } from '@/components/map/markers';
-import { DEFAULT_CENTER, type MapMarker, type MapPolyline } from '@/components/map/types';
+import type { MapMarker, MapPolyline } from '@/components/map/types';
+import { errorMessage } from '@/components/network/errors';
+import { LineChips } from '@/components/network/LineChips';
 import { useFavorites } from '@/components/network/use-favorites';
+import { useLineLive } from '@/components/network/use-line-live';
+import { useNearbyNetwork } from '@/components/network/use-nearby-network';
 import { ActiveTripCard } from '@/components/passenger/ActiveTripCard';
 import { useActiveTrip } from '@/components/passenger/use-active-trip';
-import { Button, ConfirmDialog, MapFab } from '@/components/ui';
-import { Border, Palette, Spacing } from '@/constants/theme';
+import { Banner, BANNER_ICONS, Button, ConfirmDialog, MapFab } from '@/components/ui';
+import { Border, Palette, Radius, Spacing, Type } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
-import { ApiError } from '@/services/api';
-import { getLineLive, type LiveVehicle } from '@/services/liveService';
-import {
-  getLine,
-  getLines,
-  getStops,
-  type LineDetail,
-  type LineSummary,
-  type Stop,
-} from '@/services/networkService';
-import { onRealtime, subscribeLine, unsubscribeLine } from '@/services/realtime';
+import { getLine, type LineDetail, type Stop } from '@/services/networkService';
 import { useSession } from '@/services/session';
-
-const NEARBY_STOPS_RADIUS_M = 3000;
-const STALE_VEHICLE_TTL_MS = 10 * 60 * 1000;
-const STALE_SWEEP_INTERVAL_MS = 60 * 1000;
-// Mientras la pantalla está enfocada se vuelve a pedir la línea: el backend calcula qué buses están sin señal.
-const LIVE_REFRESH_MS = 30 * 1000;
-
-interface TrackedVehicle {
-  tripId: number;
-  lineId: number;
-  vehicleIdentifier: string;
-  latitude: number;
-  longitude: number;
-  updatedAt: number;
-  // Sin señal según el backend; una posición fresca de tiempo real lo apaga.
-  stale: boolean;
-}
-
-function parseUpdatedAtMs(at: string | null | undefined): number {
-  if (at) {
-    const parsed = Date.parse(at);
-    if (!Number.isNaN(parsed)) return parsed;
-  }
-  return Date.now();
-}
-
-function getErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof ApiError) return error.message;
-  if (error instanceof Error && error.message) return error.message;
-  return fallback;
-}
 
 export default function HomeScreen() {
   const router = useRouter();
   const colors = useTheme();
   const { status } = useSession();
-  const focused = useIsFocused();
   const dark = useColorScheme() === 'dark';
   const favorites = useFavorites();
   const activeTrip = useActiveTrip();
+  const network = useNearbyNetwork();
+  const hideFocus = useKeyboardFocusRing();
   const [guestDialog, setGuestDialog] = useState(false);
   const [bottomPanelHeight, setBottomPanelHeight] = useState(220);
   const isGuest = status === 'guest';
 
-  const [stops, setStops] = useState<Stop[]>([]);
-  const [lines, setLines] = useState<LineSummary[]>([]);
-  const [loadingNetwork, setLoadingNetwork] = useState(true);
-  const [networkError, setNetworkError] = useState<string | null>(null);
-
-  const [selectedLineId, setSelectedLineId] = useState<number | null>(null);
-  const [vehicles, setVehicles] = useState<TrackedVehicle[]>([]);
-  const [loadingLive, setLoadingLive] = useState(false);
-  const [liveError, setLiveError] = useState<string | null>(null);
+  // undefined: la persona aún no elige y se muestra la línea propuesta; null: ocultó los buses.
+  const [chosenLineId, setChosenLineId] = useState<number | null | undefined>(undefined);
+  const selectedLineId = chosenLineId === undefined ? network.defaultLineId : chosenLineId;
+  const live = useLineLive(selectedLineId, 'Bus #');
   const [lineDetail, setLineDetail] = useState<LineDetail | null>(null);
-  const didAutoSelectRef = useRef(false);
-
-  // Carga paraderos cercanos y catálogo de líneas al montar la pantalla.
-  useEffect(() => {
-    let active = true;
-
-    async function loadNetwork() {
-      const [stopsResult, linesResult] = await Promise.allSettled([
-        getStops({ near: DEFAULT_CENTER, radiusM: NEARBY_STOPS_RADIUS_M }),
-        getLines(),
-      ]);
-
-      if (!active) return;
-
-      const errors: string[] = [];
-
-      if (stopsResult.status === 'fulfilled') {
-        setStops(stopsResult.value);
-      } else {
-        errors.push(
-          getErrorMessage(stopsResult.reason, 'No se pudieron cargar los paraderos cercanos.'),
-        );
-      }
-
-      if (linesResult.status === 'fulfilled') {
-        const fetchedLines = linesResult.value;
-        setLines(fetchedLines);
-
-        if (!didAutoSelectRef.current && fetchedLines.length > 0) {
-          didAutoSelectRef.current = true;
-          const defaultLine =
-            fetchedLines.find((line) => line.inServiceNow) ?? fetchedLines[0];
-          setSelectedLineId(defaultLine.id);
-          setVehicles([]);
-          setLiveError(null);
-          setLoadingLive(true);
-        }
-      } else {
-        errors.push(getErrorMessage(linesResult.reason, 'No se pudieron cargar las líneas.'));
-      }
-
-      setNetworkError(errors.length > 0 ? Array.from(new Set(errors)).join(' ') : null);
-      setLoadingNetwork(false);
-    }
-
-    void loadNetwork();
-
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  // Obtiene posiciones iniciales y escucha actualizaciones en vivo de la línea seleccionada.
-  useEffect(() => {
-    if (selectedLineId === null || !focused) return;
-
-    let active = true;
-    const lineId = selectedLineId;
-
-    const offPosition = onRealtime('vehicle:position', (payload) => {
-      if (!active || payload.lineId !== lineId) return;
-
-      setVehicles((prev) => {
-        const updated: TrackedVehicle = {
-          tripId: payload.tripId,
-          lineId: payload.lineId,
-          vehicleIdentifier: payload.vehicleIdentifier || `Bus #${payload.tripId}`,
-          latitude: payload.latitude,
-          longitude: payload.longitude,
-          updatedAt: parseUpdatedAtMs(payload.at),
-          stale: false,
-        };
-        const index = prev.findIndex((item) => item.tripId === payload.tripId);
-        if (index === -1) return [...prev, updated];
-        const next = [...prev];
-        next[index] = updated;
-        return next;
-      });
-    });
-
-    const offTripEnded = onRealtime('trip:ended', (payload) => {
-      if (!active || payload.lineId !== lineId) return;
-
-      setVehicles((prev) => {
-        const next = prev.filter((item) => item.tripId !== payload.tripId);
-        return next.length === prev.length ? prev : next;
-      });
-    });
-
-    // Respaldo ante pérdida de eventos: oculta buses con más de 10 minutos sin señal (regla C43).
-    const sweepTimer = setInterval(() => {
-      if (!active) return;
-      const now = Date.now();
-      setVehicles((prev) => {
-        const next = prev.filter((item) => now - item.updatedAt <= STALE_VEHICLE_TTL_MS);
-        return next.length === prev.length ? prev : next;
-      });
-    }, STALE_SWEEP_INTERVAL_MS);
-
-    void subscribeLine(lineId);
-
-    async function loadLineLive() {
-      const startedAt = Date.now();
-      try {
-        const response = await getLineLive(lineId);
-        if (!active) return;
-
-        const initial: TrackedVehicle[] = response.vehicles
-          .filter(
-            (vehicle): vehicle is LiveVehicle & { latitude: number; longitude: number } =>
-              typeof vehicle.latitude === 'number' && typeof vehicle.longitude === 'number',
-          )
-          .map((vehicle) => ({
-            tripId: vehicle.tripId,
-            lineId: vehicle.line?.id ?? lineId,
-            vehicleIdentifier: vehicle.vehicleIdentifier || `Bus #${vehicle.tripId}`,
-            latitude: vehicle.latitude,
-            longitude: vehicle.longitude,
-            updatedAt: parseUpdatedAtMs(vehicle.at),
-            stale: vehicle.stale || vehicle.signalLost,
-          }));
-
-        setVehicles((prev) => {
-          const byTrip = new Map<number, TrackedVehicle>();
-          for (const item of initial) {
-            byTrip.set(item.tripId, item);
-          }
-          // Conserva posiciones en tiempo real recibidas mientras llegaba la respuesta.
-          for (const item of prev) {
-            const polled = byTrip.get(item.tripId);
-            if (
-              item.lineId === lineId &&
-              !item.stale &&
-              item.updatedAt >= startedAt &&
-              (!polled || item.updatedAt > polled.updatedAt)
-            ) {
-              byTrip.set(item.tripId, item);
-            }
-          }
-          return Array.from(byTrip.values());
-        });
-        setLiveError(null);
-      } catch (error) {
-        if (!active) return;
-        setLiveError(getErrorMessage(error, 'No se pudieron obtener los buses en vivo.'));
-      } finally {
-        if (active) {
-          setLoadingLive(false);
-        }
-      }
-    }
-
-    void loadLineLive();
-    const refreshTimer = setInterval(() => void loadLineLive(), LIVE_REFRESH_MS);
-
-    return () => {
-      active = false;
-      clearInterval(sweepTimer);
-      clearInterval(refreshTimer);
-      offPosition();
-      offTripEnded();
-      unsubscribeLine(lineId);
-    };
-  }, [selectedLineId, focused]);
 
   // Paraderos y trazo de la línea elegida; si falla, el mapa sigue como antes.
   useEffect(() => {
@@ -264,27 +62,20 @@ export default function HomeScreen() {
   const openLine = lineDetail && lineDetail.id === selectedLineId ? lineDetail : null;
 
   const selectedLine = useMemo(
-    () => lines.find((line) => line.id === selectedLineId) ?? null,
-    [lines, selectedLineId],
+    () => network.lines.find((line) => line.id === selectedLineId) ?? null,
+    [network.lines, selectedLineId],
   );
 
-  // Cambia la línea activa y limpia el estado previo fuera del efecto; tocar la elegida no hace nada.
+  // Tocar la línea ya elegida no hace nada.
   const handleSelectLine = (lineId: number) => {
     if (selectedLineId === lineId) return;
-
-    setSelectedLineId(lineId);
+    setChosenLineId(lineId);
     setLineDetail(null);
-    setVehicles([]);
-    setLiveError(null);
-    setLoadingLive(true);
   };
 
   const handleHideBuses = () => {
-    setSelectedLineId(null);
+    setChosenLineId(null);
     setLineDetail(null);
-    setVehicles([]);
-    setLiveError(null);
-    setLoadingLive(false);
   };
 
   // Combina paraderos cercanos y buses de la línea elegida para el mapa.
@@ -299,7 +90,7 @@ export default function HomeScreen() {
       route.stops.flatMap((entry) => (entry.stop ? [entry.stop] : [])),
     );
     const allStops = [
-      ...stops.filter((stop) => !openStopIds.has(stop.id)),
+      ...network.stops.filter((stop) => !openStopIds.has(stop.id)),
       ...Array.from(new Map(lineStops.map((stop) => [stop.id, stop])).values()),
     ];
     const stopMarkers = allStops.map((stop) =>
@@ -311,12 +102,12 @@ export default function HomeScreen() {
     const lineSubtitle = selectedLine ? `Línea ${selectedLine.code}` : 'Bus en servicio';
     const lineColor = selectedLine?.color;
 
-    const vehicleMarkers = vehicles.map((vehicle) =>
-      vehicleMarker(`vehicle-${vehicle.tripId}`, vehicle, vehicle.vehicleIdentifier, lineSubtitle, lineColor),
+    const vehicleMarkers = live.buses.map((bus) =>
+      vehicleMarker(`vehicle-${bus.tripId}`, bus, bus.vehicleIdentifier, lineSubtitle, lineColor),
     );
 
     return [...stopMarkers, ...vehicleMarkers];
-  }, [stops, vehicles, selectedLine, selectedLineId, openLine, favorites]);
+  }, [network.stops, live.buses, selectedLine, selectedLineId, openLine, favorites]);
 
   const polylines = useMemo<MapPolyline[]>(
     () =>
@@ -326,60 +117,14 @@ export default function HomeScreen() {
     [openLine],
   );
 
-  const activeError = favorites.error ?? liveError ?? networkError;
-
-  const stopsLegendTitle = loadingNetwork
-    ? 'Cargando paraderos…'
-    : `${stops.length} ${stops.length === 1 ? 'paradero cercano' : 'paraderos cercanos'}`;
-
-  const busesLegendTitle = selectedLine
-    ? loadingLive
-      ? `Cargando línea ${selectedLine.code}…`
-      : `${vehicles.length} ${vehicles.length === 1 ? 'bus' : 'buses'} en la línea ${selectedLine.code}${
-          vehicles.some((vehicle) => vehicle.stale)
-            ? `, ${vehicles.filter((vehicle) => vehicle.stale).length} sin señal`
-            : ''
-        }`
-    : 'Elige una línea para ver sus buses';
-
-  const busesLegendDescription = selectedLine
-    ? 'Posición en tiempo real'
-    : 'Selecciona un código arriba';
+  const liveError = live.failed ? errorMessage(live.error, 'No se pudieron obtener los buses en vivo.') : null;
+  const activeError = favorites.error ?? liveError ?? network.error;
 
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: colors.background }]}>
       <MapView markers={markers} polylines={polylines} dark={dark} />
 
-      <View
-        style={[
-          styles.header,
-          {
-            backgroundColor: colors.surface,
-            borderColor: colors.border,
-            shadowColor: Palette.ink,
-          },
-        ]}
-      >
-        <View>
-          <Text style={[styles.brand, { color: colors.text }]}>VoyBus</Text>
-          <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Transporte en Antofagasta</Text>
-        </View>
-
-        <View style={styles.headerActions}>
-          <View style={[styles.statusBadge, { backgroundColor: colors.background, borderColor: colors.border }]}>
-            <Text style={[styles.statusText, { color: colors.text }]}>{isGuest ? 'Invitado' : 'Usuario'}</Text>
-          </View>
-
-          <Pressable
-            style={[styles.profileButton, { backgroundColor: colors.background, borderColor: colors.border }]}
-            onPress={() => router.push('/profile')}
-            accessibilityRole="button"
-            accessibilityLabel="Abrir mi perfil"
-          >
-            <User size={20} color={colors.text} strokeWidth={2} aria-hidden />
-          </Pressable>
-        </View>
-      </View>
+      <MapHeader isGuest={isGuest} onOpenProfile={() => router.push('/profile')} />
 
       {activeTrip.phase === 'active' && activeTrip.link?.trip ? (
         <View style={[styles.tripCardFloating, { bottom: bottomPanelHeight + Spacing.three }]}>
@@ -433,7 +178,12 @@ export default function HomeScreen() {
               onPress={handleHideBuses}
               accessibilityRole="button"
               accessibilityLabel="Ocultar buses"
-              style={[styles.hideBusesButton, { backgroundColor: colors.background, borderColor: colors.border }]}
+              {...hideFocus.handlers}
+              style={[
+                styles.hideBusesButton,
+                { backgroundColor: colors.background, borderColor: colors.border },
+                hideFocus.ringStyle,
+              ]}
             >
               <Text style={[styles.hideBusesText, { color: colors.text }]}>Ocultar buses</Text>
             </Pressable>
@@ -462,96 +212,34 @@ export default function HomeScreen() {
           </View>
         ) : null}
 
-        {loadingNetwork ? (
+        {network.loading ? (
           <View style={styles.loadingRow}>
             <ActivityIndicator size="small" color={colors.primary} />
             <Text style={[styles.loadingText, { color: colors.text }]}>Cargando líneas disponibles…</Text>
           </View>
-        ) : lines.length > 0 ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.chipsScroll}
-            contentContainerStyle={styles.chipsContent}
-          >
-            {lines.map((line) => {
-              const isSelected = line.id === selectedLineId;
-              const chipColor = line.color || colors.primary;
-
-              return (
-                <Pressable
-                  key={line.id}
-                  onPress={() => handleSelectLine(line.id)}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isSelected }}
-                  accessibilityLabel={`Línea ${line.code}`}
-                  style={[
-                    styles.lineChip,
-                    isSelected
-                      ? { backgroundColor: colors.primary, borderColor: colors.border }
-                      : { backgroundColor: colors.background, borderColor: colors.border },
-                  ]}
-                >
-                  <View style={[styles.chipDot, { backgroundColor: chipColor }]} />
-                  <Text
-                    style={[
-                      styles.chipText,
-                      { color: isSelected ? colors.onPrimary : colors.text },
-                    ]}
-                  >
-                    {line.code}
-                  </Text>
-                </Pressable>
-              );
-            })}
-            {status === 'user' ? (
-              <Pressable
-                onPress={() => router.push('/favoritos')}
-                accessibilityRole="button"
-                accessibilityLabel="Favoritos"
-                style={[styles.lineChip, { backgroundColor: colors.background, borderColor: colors.border }]}
-              >
-                <Star size={16} color={colors.text} strokeWidth={2} aria-hidden />
-                <Text style={[styles.chipText, { color: colors.text }]}>Favoritos</Text>
-              </Pressable>
-            ) : null}
-          </ScrollView>
-        ) : !networkError ? (
+        ) : network.lines.length > 0 ? (
+          <LineChips
+            lines={network.lines}
+            selectedLineId={selectedLineId}
+            onSelect={handleSelectLine}
+            onOpenFavorites={status === 'user' ? () => router.push('/favoritos') : undefined}
+          />
+        ) : !network.error ? (
           <Text style={[styles.emptyLinesText, { color: colors.textSecondary }]}>No hay líneas disponibles en este momento.</Text>
         ) : null}
 
         {activeError ? (
-          <View
-            style={[
-              styles.errorBanner,
-              {
-                backgroundColor: colors.noticeSurface,
-                borderColor: colors.noticeBorder,
-                borderLeftColor: colors.error,
-              },
-            ]}
-          >
-            <Text style={[styles.errorText, { color: colors.noticeText }]}>{activeError}</Text>
-          </View>
+          <Banner variant="error" icon={BANNER_ICONS.error} title={activeError} style={styles.errorBanner} />
         ) : null}
 
-        <View style={styles.legend}>
-          <View style={styles.legendItem}>
-            <Bus size={22} color={colors.text} strokeWidth={2} aria-hidden />
-            <View style={styles.legendTextBox}>
-              <Text style={[styles.legendTitle, { color: colors.text }]}>{busesLegendTitle}</Text>
-              <Text style={[styles.legendDescription, { color: colors.textSecondary }]}>{busesLegendDescription}</Text>
-            </View>
-          </View>
-
-          <View style={styles.legendItem}>
-            <View style={[styles.stopIcon, { backgroundColor: colors.text, borderColor: colors.border }]} />
-            <View style={styles.legendTextBox}>
-              <Text style={[styles.legendTitle, { color: colors.text }]}>{stopsLegendTitle}</Text>
-              <Text style={[styles.legendDescription, { color: colors.textSecondary }]}>Radio de 3 km</Text>
-            </View>
-          </View>
-        </View>
+        <MapLegend
+          lineCode={selectedLine?.code ?? null}
+          loadingLine={live.loading}
+          busCount={live.buses.length}
+          staleCount={live.buses.filter((bus) => bus.stale).length}
+          stopCount={network.stops.length}
+          loadingStops={network.loading}
+        />
       </View>
 
       <ConfirmDialog
@@ -574,54 +262,6 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-  },
-  header: {
-    position: 'absolute',
-    top: 12,
-    left: 16,
-    right: 16,
-    zIndex: 1000,
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    elevation: 5,
-    shadowOpacity: 0.12,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-  },
-  brand: {
-    fontSize: 21,
-    fontWeight: 'bold',
-  },
-  subtitle: {
-    fontSize: 12,
-    marginTop: 3,
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-  },
-  statusBadge: {
-    borderWidth: 1,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: 18,
-  },
-  statusText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  profileButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    borderWidth: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
   },
   mapFabFloating: {
     position: 'absolute',
@@ -668,16 +308,16 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   panelTitle: {
-    fontSize: 18,
+    fontSize: Type.heading.fontSize,
     fontWeight: 'bold',
   },
   panelSubtitle: {
     fontSize: 12,
-    marginTop: 4,
+    marginTop: Spacing.one,
   },
   hideBusesButton: {
     borderWidth: 1,
-    borderRadius: 16,
+    borderRadius: Radius.lg,
     paddingHorizontal: 11,
     paddingVertical: 7,
   },
@@ -688,44 +328,17 @@ const styles = StyleSheet.create({
   lineActions: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: Spacing.two,
     marginTop: 12,
   },
   loadingRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: Spacing.two,
     marginTop: 12,
   },
   loadingText: {
     fontSize: 12,
-  },
-  chipsScroll: {
-    marginTop: 12,
-  },
-  chipsContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingRight: 4,
-  },
-  lineChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    borderWidth: 1.5,
-    borderRadius: 18,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-  },
-  chipDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-  },
-  chipText: {
-    fontSize: 13,
-    fontWeight: '700',
   },
   emptyLinesText: {
     fontSize: 12,
@@ -733,45 +346,5 @@ const styles = StyleSheet.create({
   },
   errorBanner: {
     marginTop: 12,
-    borderWidth: 1,
-    borderLeftWidth: 4,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  errorText: {
-    fontSize: 12,
-    lineHeight: 17,
-  },
-  legend: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 16,
-    gap: 12,
-  },
-  legendItem: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-  },
-  legendTextBox: {
-    flex: 1,
-  },
-  // Mismo aspecto que el paradero del mapa (punto oscuro con borde).
-  stopIcon: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    borderWidth: 2,
-    marginHorizontal: 5,
-  },
-  legendTitle: {
-    fontSize: 13,
-    fontWeight: 'bold',
-  },
-  legendDescription: {
-    fontSize: 11,
-    marginTop: 3,
   },
 });

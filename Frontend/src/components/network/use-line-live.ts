@@ -27,12 +27,22 @@ function parseMs(at: string | null | undefined): number {
 /**
  * Buses en vivo de una línea. Mientras la pantalla está enfocada: carga inicial, tiempo real y
  * una nueva consulta cada 30 s (el backend decide qué buses están sin señal).
+ * `fallbackPrefix` arma el nombre del bus sin identificador: prefijo + número de viaje.
  */
-export function useLineLive(lineId: number | null) {
+export function useLineLive(lineId: number | null, fallbackPrefix = 'Bus ') {
   const focused = useIsFocused();
+  const [trackedLineId, setTrackedLineId] = useState(lineId);
   const [buses, setBuses] = useState<LiveBus[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
+  const [loading, setLoading] = useState(lineId !== null);
+  const [error, setError] = useState<unknown>(null);
+
+  // Al cambiar de línea se descarta lo de la anterior en el mismo render.
+  if (trackedLineId !== lineId) {
+    setTrackedLineId(lineId);
+    setBuses([]);
+    setLoading(lineId !== null);
+    setError(null);
+  }
 
   useEffect(() => {
     if (lineId === null || !focused) return;
@@ -43,7 +53,7 @@ export function useLineLive(lineId: number | null) {
       const fresh: LiveBus = {
         tripId: payload.tripId,
         direction: payload.direction,
-        vehicleIdentifier: payload.vehicleIdentifier || `Bus ${payload.tripId}`,
+        vehicleIdentifier: payload.vehicleIdentifier || `${fallbackPrefix}${payload.tripId}`,
         latitude: payload.latitude,
         longitude: payload.longitude,
         updatedAt: parseMs(payload.at),
@@ -70,7 +80,7 @@ export function useLineLive(lineId: number | null) {
                 {
                   tripId: vehicle.tripId,
                   direction: vehicle.direction,
-                  vehicleIdentifier: vehicle.vehicleIdentifier || `Bus ${vehicle.tripId}`,
+                  vehicleIdentifier: vehicle.vehicleIdentifier || `${fallbackPrefix}${vehicle.tripId}`,
                   latitude: vehicle.latitude,
                   longitude: vehicle.longitude,
                   updatedAt: parseMs(vehicle.at),
@@ -90,9 +100,9 @@ export function useLineLive(lineId: number | null) {
           }
           return Array.from(byTrip.values());
         });
-        setFailed(false);
-      } catch {
-        if (active) setFailed(true);
+        setError(null);
+      } catch (caught) {
+        if (active) setError(caught);
       } finally {
         if (active) setLoading(false);
       }
@@ -117,7 +127,7 @@ export function useLineLive(lineId: number | null) {
       offEnded();
       unsubscribeLine(lineId);
     };
-  }, [lineId, focused]);
+  }, [lineId, focused, fallbackPrefix]);
 
-  return { buses, loading, failed };
+  return { buses, loading, failed: error !== null, error };
 }
