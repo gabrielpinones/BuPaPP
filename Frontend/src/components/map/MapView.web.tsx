@@ -6,12 +6,21 @@ import { Palette } from '@/constants/theme';
 
 import { DECLUTTER_JS } from './declutter';
 import {
+  BUS_ICON_PX,
   BUS_ICON_SVG,
+  COLOR_PATTERN,
+  LABEL_PRIORITY_MAX,
+  LEAFLET_CSS_URL,
   MAP_CSS,
   MAP_DARK_CLASS,
   MAP_ZOOM_LABELS_CLASS,
   STALE_CLOCK_SVG,
+  STALE_LABEL_CLASS,
+  STOP_ICON_HTML,
+  STOP_ICON_PX,
+  TILE_ATTRIBUTION,
   TILE_DARK_FILTER,
+  TILE_URL,
 } from './mapStyles';
 import {
   DEFAULT_CENTER,
@@ -38,8 +47,6 @@ interface LoadedMapModules {
 
 type LeafletImport = typeof Leaflet & { default?: typeof Leaflet };
 
-const COLOR_PATTERN = /^(#[0-9a-fA-F]{3,8}|[a-zA-Z]+|rgba?\([\d,\s.%]+\))$/;
-
 const runDeclutter = new Function('root', DECLUTTER_JS + '\nvbDeclutter(root);') as (
   root: HTMLElement,
 ) => void;
@@ -52,7 +59,7 @@ function sanitizeColor(color: string | undefined, fallback: string): string {
 
 function clampLabelPriority(priority: number | undefined): number {
   if (typeof priority !== 'number' || !Number.isFinite(priority)) return 0;
-  return Math.max(0, Math.min(9, Math.round(priority)));
+  return Math.max(0, Math.min(LABEL_PRIORITY_MAX, Math.round(priority)));
 }
 
 export default function MapView({
@@ -85,7 +92,7 @@ export default function MapView({
           const link = document.createElement('link');
           link.id = 'leaflet-css';
           link.rel = 'stylesheet';
-          link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+          link.href = LEAFLET_CSS_URL;
           document.head.appendChild(link);
         }
 
@@ -106,9 +113,9 @@ export default function MapView({
 
         const stopIcon = L.divIcon({
           className: '',
-          html: '<div class="vb-stop"></div>',
-          iconSize: [20, 20],
-          iconAnchor: [10, 10],
+          html: STOP_ICON_HTML,
+          iconSize: [STOP_ICON_PX, STOP_ICON_PX],
+          iconAnchor: [STOP_ICON_PX / 2, STOP_ICON_PX / 2],
         });
 
         if (active) {
@@ -219,8 +226,8 @@ export default function MapView({
           staleIcon = mapModules.L.divIcon({
             className: '',
             html: `<div class="vb-bus-stale">${STALE_CLOCK_SVG}</div>`,
-            iconSize: [30, 30],
-            iconAnchor: [15, 15],
+            iconSize: [BUS_ICON_PX, BUS_ICON_PX],
+            iconAnchor: [BUS_ICON_PX / 2, BUS_ICON_PX / 2],
           });
           vehicleIconCache.set('stale', staleIcon);
         }
@@ -234,8 +241,8 @@ export default function MapView({
         icon = mapModules.L.divIcon({
           className: '',
           html: `<div class="vb-bus">${BUS_ICON_SVG}<span class="vb-bus-dot" style="background:${dotColor}"></span></div>`,
-          iconSize: [30, 30],
-          iconAnchor: [15, 15],
+          iconSize: [BUS_ICON_PX, BUS_ICON_PX],
+          iconAnchor: [BUS_ICON_PX / 2, BUS_ICON_PX / 2],
         });
         vehicleIconCache.set(dotColor, icon);
       }
@@ -259,10 +266,7 @@ export default function MapView({
       // zIndex 0 aísla los panes de Leaflet (z-index 400+): lo que se dibuje encima del mapa queda por delante.
       style={{ width: '100%', height: '100%', zIndex: 0 }}
     >
-      <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-      />
+      <TileLayer attribution={TILE_ATTRIBUTION} url={TILE_URL} />
 
       {polylines.map((line) => (
         <Polyline
@@ -312,7 +316,7 @@ export default function MapView({
                 permanent
                 direction="right"
                 offset={[18, 0]}
-                className="vb-label vb-label--always vb-prio-9"
+                className={STALE_LABEL_CLASS}
               >
                 Sin señal
               </Tooltip>

@@ -11,6 +11,23 @@ export const MAP_DARK_CLASS = 'vb-dark';
 export const MAP_ZOOM_LABELS_CLASS = 'vb-zoom-labels';
 export const TILE_DARK_FILTER = 'invert(1) hue-rotate(180deg)';
 
+export const LEAFLET_CSS_URL = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+export const TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+export const TILE_ATTRIBUTION =
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+
+// Colores aceptados en los datos de trazos y vehículos; cualquier otro cae al color del tema.
+export const COLOR_PATTERN = /^(#[0-9a-fA-F]{3,8}|[a-zA-Z]+|rgba?\([\d,\s.%]+\))$/;
+
+// Íconos cuadrados anclados al centro; el lado coincide con .vb-stop y .vb-bus de MAP_CSS.
+export const STOP_ICON_HTML = '<div class="vb-stop"></div>';
+export const STOP_ICON_PX = 20;
+export const BUS_ICON_PX = 30;
+
+// Una sola cifra: DECLUTTER_JS lee vb-prio-N con [0-9]. «Sin señal» lleva la máxima.
+export const LABEL_PRIORITY_MAX = 9;
+export const STALE_LABEL_CLASS = `vb-label vb-label--always vb-prio-${LABEL_PRIORITY_MAX}`;
+
 const light = Colors.light;
 const dark = Colors.dark;
 // Sombra de elevación: ink con transparencia (único uso permitido de transparencia).
