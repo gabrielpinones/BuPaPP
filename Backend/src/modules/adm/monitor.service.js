@@ -15,7 +15,8 @@ import {
   VehicleStatusChange,
 } from '../../db/models/index.js';
 import { AppError, NotFoundError } from '../../shared/errors.js';
-import { loadSettings, serializeLiveTrip } from '../gps/service.js';
+import { serializeLiveTrip } from '../gps/service.js';
+import { loadSettings } from '../../shared/settings.js';
 
 // Monitoreo de la operación (ADM-04): al seleccionar un vehículo en el mapa el
 // admin ve su conductor y turno, línea, recorrido y sentido, última ubicación

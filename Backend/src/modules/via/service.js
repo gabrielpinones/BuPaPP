@@ -14,6 +14,7 @@ import {
 import { MAX_STOP_REQUESTS_PER_LINKAGE } from '../../config/constants.js';
 import { sequelize } from '../../db/connection.js';
 import { AppError } from '../../shared/errors.js';
+import { loadSettings } from '../../shared/settings.js';
 import { haversineM } from '../../shared/geo.js';
 import { leaveTripRoom, publishToTripRoom } from '../../realtime/index.js';
 import { notifyStopNext } from '../ntf/events.js';
@@ -358,14 +359,7 @@ export async function createStopRequest({ auth, linkageId, stopId, idempotencyKe
       stop.latitude,
       stop.longitude,
     );
-    const settings = await OperationSettings.findOne();
-    if (!settings) {
-      throw new AppError(
-        500,
-        'SETTINGS_NOT_INITIALIZED',
-        'La configuración de operación no está inicializada',
-      );
-    }
+    const settings = await loadSettings();
     if (distance < settings.minRequestDistanceM) {
       throw new AppError(
         409,

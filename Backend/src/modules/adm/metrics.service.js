@@ -2,14 +2,14 @@ import { Op } from 'sequelize';
 import {
   Incident,
   Line,
-  OperationSettings,
   Route,
   Shift,
   Trip,
   TripDeviation,
   TripStop,
 } from '../../db/models/index.js';
-import { AppError, NotFoundError, ValidationError } from '../../shared/errors.js';
+import { NotFoundError, ValidationError } from '../../shared/errors.js';
+import { loadSettings } from '../../shared/settings.js';
 import { logger } from '../../config/logger.js';
 
 // Métricas del monitoreo (ADM-06; C78) y configuración operativa (C74). El
@@ -37,12 +37,6 @@ function rangeOf(query) {
   return range;
 }
 
-async function settingsOrFail() {
-  const settings = await OperationSettings.findOne();
-  if (!settings) throw new AppError(500, 'SETTINGS_NOT_INITIALIZED', 'Ejecuta npm run seed');
-  return settings;
-}
-
 function serializeSettings(settings) {
   return {
     toleranceMinutes: settings.toleranceMinutes,
@@ -56,14 +50,14 @@ function serializeSettings(settings) {
 }
 
 export async function getOperationSettings() {
-  return serializeSettings(await settingsOrFail());
+  return serializeSettings(await loadSettings());
 }
 
 // C04 y C74: el admin edita la tolerancia y los umbrales de ubicación atrasada
 // y perdida; cambiarlos no recalcula lo ya evaluado. El radio de paso y la
 // distancia mínima de solicitud quedan de solo lectura (supuesto, README).
 export async function updateOperationSettings(changes, adminUser) {
-  const settings = await settingsOrFail();
+  const settings = await loadSettings();
   const stale = changes.staleLocationSeconds ?? settings.staleLocationSeconds;
   const lost = changes.lostLocationSeconds ?? settings.lostLocationSeconds;
   if (lost <= stale) {
@@ -85,7 +79,7 @@ export async function updateOperationSettings(changes, adminUser) {
 // (inicios dentro de la tolerancia, C62/C74), atraso promedio, activos ahora,
 // incidencias por estado y gravedad, sin registro pendiente y desvíos.
 export async function metrics(query) {
-  const settings = await settingsOrFail();
+  const settings = await loadSettings();
   if (query.lineId) {
     const line = await Line.findByPk(query.lineId);
     if (!line) throw new NotFoundError('La línea no existe');

@@ -2,7 +2,6 @@ import sharp from 'sharp';
 import { Op } from 'sequelize';
 import {
   Incident,
-  OperationSettings,
   Route,
   RouteStop,
   Shift,
@@ -21,6 +20,7 @@ import {
   SHIFT_NOT_PERFORMED_MINUTES,
 } from '../../config/constants.js';
 import { AppError, NotFoundError, ValidationError } from '../../shared/errors.js';
+import { loadSettings } from '../../shared/settings.js';
 import { parsePagination, toPagedList } from '../../shared/pagination.js';
 import { writePhoto } from '../../shared/uploads.js';
 import { publishToTripRoom } from '../../realtime/index.js';
@@ -85,14 +85,6 @@ export function serializeIncident(incident) {
 }
 
 // ---------- acceso y reglas comunes ----------
-
-async function loadSettings() {
-  const settings = await OperationSettings.findOne();
-  if (!settings) {
-    throw new AppError(500, 'SETTINGS_NOT_INITIALIZED', 'Ejecuta npm run seed');
-  }
-  return settings;
-}
 
 // Turno propio del conductor (404 también si es ajeno: no se filtra su existencia).
 async function ownedShift(driverId, shiftId) {

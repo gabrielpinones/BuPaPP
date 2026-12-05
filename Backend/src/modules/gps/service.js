@@ -1,7 +1,6 @@
 import { Op } from 'sequelize';
 import {
   Line,
-  OperationSettings,
   Route,
   RouteStop,
   Shift,
@@ -20,6 +19,7 @@ import {
 } from '../../config/constants.js';
 import { AppError, ConflictError } from '../../shared/errors.js';
 import { segmentToPointM } from '../../shared/geo.js';
+import { loadSettings } from '../../shared/settings.js';
 import {
   publishToTripRoom,
   publishTripEnded,
@@ -33,18 +33,6 @@ import { notifyStopNext } from '../ntf/events.js';
 // viaje en curso asignado a ese conductor; se descartan las lecturas con
 // precisión peor que 50 m, se guarda solo la última posición (doc 2.2) y se
 // marcan los paraderos superados o sin registro, todo en una transacción.
-
-export async function loadSettings() {
-  const settings = await OperationSettings.findOne();
-  if (!settings) {
-    throw new AppError(
-      500,
-      'SETTINGS_NOT_INITIALIZED',
-      'La configuración de operación no está inicializada; ejecuta npm run seed',
-    );
-  }
-  return settings;
-}
 
 // Paraderos del viaje en orden (C03). Si el viaje todavía no tiene copia
 // (se crea al iniciar el viaje, Fase 6), se copia desde el recorrido para

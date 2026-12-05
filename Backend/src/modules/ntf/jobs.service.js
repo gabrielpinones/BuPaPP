@@ -3,7 +3,6 @@ import {
   Driver,
   Line,
   Notification,
-  OperationSettings,
   PushToken,
   Route,
   Shift,
@@ -17,7 +16,7 @@ import {
   PUSH_TOKEN_RETENTION_DAYS,
   SHIFT_REMINDER_MINUTES,
 } from '../../config/constants.js';
-import { AppError } from '../../shared/errors.js';
+import { loadSettings } from '../../shared/settings.js';
 import { toBusinessZone } from '../../shared/time.js';
 import { notifyAdmins, notifyUsers } from './service.js';
 
@@ -29,14 +28,6 @@ const MS_PER_MINUTE = 60000;
 const MS_PER_DAY = 24 * 60 * MS_PER_MINUTE;
 
 const clock = (value) => toBusinessZone(value).toFormat('HH:mm');
-
-async function loadSettings() {
-  const settings = await OperationSettings.findOne();
-  if (!settings) {
-    throw new AppError(500, 'SETTINGS_NOT_INITIALIZED', 'Ejecuta npm run seed');
-  }
-  return settings;
-}
 
 // C83: recordatorio de turno 30 min antes del inicio, una vez por turno. Un
 // turno creado con menos anticipación recibe el recordatorio en la siguiente
