@@ -4,6 +4,7 @@ import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-na
 import { LineCode } from '@/components/network/LineCode';
 import { formatVehicleLabel } from '@/components/passenger/errors';
 import { historyCopy } from '@/components/passenger/stopRequestCopy';
+import { pickStopRequests } from '@/components/passenger/stopRequests';
 import { Card } from '@/components/ui';
 import { Border, Radius, Spacing, Type } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -27,8 +28,7 @@ export function ActiveTripCard({
 }: ActiveTripCardProps) {
   const theme = useTheme();
   const vehicleTitle = formatVehicleLabel(trip.vehicleIdentifier);
-  const openRequest = requests.find((item) => item.status !== 'CLOSED') ?? null;
-  const latestClosed = !openRequest ? (requests.find((item) => item.status === 'CLOSED') ?? null) : null;
+  const { open: openRequest, latestClosed } = pickStopRequests(requests);
 
   let summaryText = historyCopy.noRequest;
   let pillLabel: string | null = null;
