@@ -37,3 +37,7 @@ export {
   useUnreadCount,
   useUnreadSync,
 } from './unreadStore';
+export { FilterChip, type FilterChipProps } from './FilterChip';
+export { groupHistoryByDay } from './formatters';
+export { HistoryRow, type HistoryRowProps } from './HistoryRow';
+export { useHistoryFeed } from './use-history-feed';

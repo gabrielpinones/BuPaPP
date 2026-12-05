@@ -1,4 +1,10 @@
-import { toPlainDate, type PlainDate } from '@/services/meService';
+import { historyCopy } from '@/components/passenger/stopRequestCopy';
+import {
+  toPlainDate,
+  type HistoryItem,
+  type HistoryStopRequest,
+  type PlainDate,
+} from '@/services/meService';
 
 export type DateRangePreset = '7d' | '30d' | '90d' | 'all';
 
@@ -146,4 +152,43 @@ export function formatRelativeNoticeTime(iso: string, now: Date = new Date()): s
   } catch {
     return `${datePlain}, ${time}`;
   }
+}
+
+export function formatRequestStatus(request: HistoryStopRequest): string {
+  const stopName = request.stop?.name ?? 'Paradero';
+  if (request.status === 'CLOSED' && request.closeReason) {
+    return historyCopy.closed(request.closeReason, stopName);
+  }
+  if (request.status === 'SENT' || request.status === 'NEXT') {
+    return historyCopy.open[request.status];
+  }
+  return '';
+}
+
+export interface HistorySection {
+  key: string;
+  title: string;
+  data: HistoryItem[];
+}
+
+export function groupHistoryByDay(items: HistoryItem[], now: Date = new Date()): HistorySection[] {
+  const sections: HistorySection[] = [];
+  const byDay = new Map<string, HistorySection>();
+
+  for (const item of items) {
+    const dayKey = getDayKeyChile(item.linkedAt);
+    let section = byDay.get(dayKey);
+    if (!section) {
+      section = {
+        key: dayKey,
+        title: formatHistoryDayHeading(dayKey, now),
+        data: [],
+      };
+      byDay.set(dayKey, section);
+      sections.push(section);
+    }
+    section.data.push(item);
+  }
+
+  return sections;
 }

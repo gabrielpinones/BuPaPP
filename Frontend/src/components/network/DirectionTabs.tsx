@@ -11,7 +11,7 @@ export interface DirectionTabsProps {
   onChange: (direction: RouteDirection) => void;
 }
 
-const LABELS: Record<RouteDirection, string> = { OUTBOUND: 'Ida', INBOUND: 'Vuelta' };
+export const LABELS: Record<RouteDirection, string> = { OUTBOUND: 'Ida', INBOUND: 'Vuelta' };
 
 /** Selector Ida / Vuelta. La opción elegida lleva relleno, ✓ y aria-selected: no depende del color. */
 export function DirectionTabs({ directions, value, onChange }: DirectionTabsProps) {
