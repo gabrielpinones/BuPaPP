@@ -7,10 +7,10 @@ import { ACCOUNT_MAX_WIDTH } from '@/components/account/AccountScreen';
 import { LineCode } from '@/components/network/LineCode';
 import { formatVehicleLabel } from '@/components/passenger/errors';
 import { historyCopy } from '@/components/passenger/stopRequestCopy';
-import type { ClosedTripSummary } from '@/components/passenger/use-active-trip';
 import { BANNER_ICONS, Banner, Button, Card } from '@/components/ui';
 import { Border, Radius, Spacing, Type } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import type { ClosedTripSummary } from '@/services/activeTrip';
 
 function StateScroll({ children }: { children: ReactNode }) {
   const theme = useTheme();

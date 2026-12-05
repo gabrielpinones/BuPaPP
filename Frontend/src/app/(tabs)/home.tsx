@@ -15,12 +15,12 @@ import { useFavorites } from '@/components/network/use-favorites';
 import { useLineLive } from '@/components/network/use-line-live';
 import { useNearbyNetwork } from '@/components/network/use-nearby-network';
 import { ActiveTripCard } from '@/components/passenger/ActiveTripCard';
-import { useActiveTrip } from '@/components/passenger/use-active-trip';
 import { Banner, BANNER_ICONS, Button, ConfirmDialog, MapFab } from '@/components/ui';
 import { Border, Palette, Radius, Spacing, Type } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
+import { useActiveTrip } from '@/services/activeTrip';
 import { getLine, type LineDetail, type Stop } from '@/services/networkService';
 import { useSession } from '@/services/session';
 

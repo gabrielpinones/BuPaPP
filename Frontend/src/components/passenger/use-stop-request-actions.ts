@@ -13,7 +13,7 @@ import {
   applyCreatedStopRequest,
   getActiveTripSnapshot,
   syncActiveLink,
-} from '@/components/passenger/use-active-trip';
+} from '@/services/activeTrip';
 import {
   cancelStopRequest,
   newIdempotencyKey,

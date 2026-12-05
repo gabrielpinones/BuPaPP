@@ -21,12 +21,6 @@ import {
 } from '@/components/passenger/errors';
 import { LinkPreviewCard } from '@/components/passenger/LinkPreviewCard';
 import { QrScannerView } from '@/components/passenger/QrScannerView';
-import {
-  activateLinkedTrip,
-  adoptExistingLink,
-  getActiveTripId,
-  unlinkConflictingLink,
-} from '@/components/passenger/use-active-trip';
 import { useLinkPreview, type EntryMode } from '@/components/passenger/use-link-preview';
 import {
   BANNER_ICONS,
@@ -39,6 +33,12 @@ import {
 } from '@/components/ui';
 import { Border, Radius, Spacing, Touch, Type } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import {
+  activateLinkedTrip,
+  adoptExistingLink,
+  getActiveTripId,
+  unlinkConflictingLink,
+} from '@/services/activeTrip';
 import {
   createLink,
   extractLinkCode,

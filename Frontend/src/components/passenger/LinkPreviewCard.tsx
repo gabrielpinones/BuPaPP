@@ -2,10 +2,10 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { LineCode } from '@/components/network/LineCode';
 import { formatDirectionSubtitle, formatVehicleLabel } from '@/components/passenger/errors';
-import { useLineDetailCached } from '@/components/passenger/use-active-trip';
 import { Button, Card } from '@/components/ui';
 import { Spacing, Type } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useLineDetailCached } from '@/services/activeTrip';
 import type { LinkPreview } from '@/services/linksService';
 
 export interface LinkPreviewCardProps {

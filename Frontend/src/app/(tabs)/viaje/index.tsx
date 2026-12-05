@@ -18,12 +18,12 @@ import {
   TripLoadErrorView,
 } from '@/components/passenger/TripStateViews';
 import { TripStopPicker } from '@/components/passenger/TripStopPicker';
-import { useActiveTrip } from '@/components/passenger/use-active-trip';
 import { useStopRequestActions } from '@/components/passenger/use-stop-request-actions';
 import { BANNER_ICONS, Banner, ConfirmDialog, ScreenState } from '@/components/ui';
 import { Border, Radius, Spacing } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
+import { useActiveTrip } from '@/services/activeTrip';
 
 const DESKTOP_BREAKPOINT = 900;
 const DESKTOP_PANEL_WIDTH = 420;
