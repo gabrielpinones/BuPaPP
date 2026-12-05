@@ -50,32 +50,33 @@ async function loadAssignableVehicle(vehicleId) {
 
 // C76: sin descanso mínimo, solo se valida que los turnos no se superpongan,
 // del conductor y del vehículo (un vehículo no puede estar en dos turnos).
-async function assertDriverFree({ driverId, scheduledStart, scheduledEnd, excludeShiftId }) {
+const OVERLAP_MESSAGES = {
+  driverId: (range) =>
+    `El conductor ya tiene un turno que se superpone (${range}); no hay descanso mínimo pero los turnos no pueden cruzarse (C76)`,
+  vehicleId: (range) => `El vehículo ya está asignado a un turno que se superpone (${range}) (C76)`,
+};
+
+async function assertResourceFree(column, id, { scheduledStart, scheduledEnd, excludeShiftId }) {
   const overlap = await Shift.findOne({
-    where: { driverId, ...OVERLAP_WHERE(scheduledStart, scheduledEnd, excludeShiftId) },
+    where: { [column]: id, ...OVERLAP_WHERE(scheduledStart, scheduledEnd, excludeShiftId) },
   });
   if (overlap) {
     throw new ConflictError(
-      `El conductor ya tiene un turno que se superpone (${overlap.scheduledStart.toISOString()} – ${overlap.scheduledEnd.toISOString()}); no hay descanso mínimo pero los turnos no pueden cruzarse (C76)`,
+      OVERLAP_MESSAGES[column](
+        `${overlap.scheduledStart.toISOString()} – ${overlap.scheduledEnd.toISOString()}`,
+      ),
     );
   }
 }
 
-async function assertVehicleFree({ vehicleId, scheduledStart, scheduledEnd, excludeShiftId }) {
-  const overlap = await Shift.findOne({
-    where: { vehicleId, ...OVERLAP_WHERE(scheduledStart, scheduledEnd, excludeShiftId) },
-  });
-  if (overlap) {
-    throw new ConflictError(
-      `El vehículo ya está asignado a un turno que se superpone (${overlap.scheduledStart.toISOString()} – ${overlap.scheduledEnd.toISOString()}) (C76)`,
-    );
-  }
+async function assertNoOverlap({ driverId, vehicleId, ...window }) {
+  await assertResourceFree('driverId', driverId, window);
+  await assertResourceFree('vehicleId', vehicleId, window);
 }
 
-async function assertNoOverlap(args) {
-  await assertDriverFree(args);
-  await assertVehicleFree(args);
-}
+// C76: un viaje cae en el turno si inicia en [inicio, término).
+const startsWithinShift = (tripStart, shiftStart, shiftEnd) =>
+  tripStart >= shiftStart && tripStart < shiftEnd;
 
 // Un recorrido solo se asigna si está activo, su línea no está desactivada
 // (ADM-01, C67; una línea suspendida sí admite turnos) y su trazado no falló
@@ -102,7 +103,7 @@ function assertRouteAssignable(route) {
 
 // C76: cada viaje empieza dentro del horario del turno y en orden creciente.
 async function assertTripFitsShift(shift, routeId, scheduledStart, sequence, excludeTripId) {
-  if (!(scheduledStart >= shift.scheduledStart && scheduledStart < shift.scheduledEnd)) {
+  if (!startsWithinShift(scheduledStart, shift.scheduledStart, shift.scheduledEnd)) {
     throw new AppError(
       409,
       'INVALID_SCHEDULE',
@@ -156,12 +157,6 @@ async function notifyDriverChange(shift, detail, { changes = [], driverIds } = {
     dedupKey: `ASSIGNMENT_CHANGED:shift:${shift.id}:${Date.now()}`,
   });
 }
-
-const formatRange = (start, end) =>
-  `${formatBusinessDateTime(start)} – ${formatBusinessDateTime(end)}`;
-
-const describeRoute = (route) =>
-  `línea ${route.Line.code} (${route.direction === 'OUTBOUND' ? 'ida' : 'vuelta'})`;
 
 export async function listShifts(query) {
   const { page, pageSize, limit, offset } = parsePagination(query);
@@ -217,7 +212,7 @@ export async function createShift(body, adminUser) {
   }));
   const taken = new Set();
   for (const trip of planned) {
-    if (!(trip.scheduledStart >= scheduledStart && trip.scheduledStart < scheduledEnd)) {
+    if (!startsWithinShift(trip.scheduledStart, scheduledStart, scheduledEnd)) {
       throw new ConflictError('Cada viaje debe iniciar dentro del horario del turno (C76)');
     }
     if (taken.has(trip.sequence)) {
@@ -268,20 +263,17 @@ export async function createShift(body, adminUser) {
       );
     }
   });
-  await notifyDriverChange(
-    shift,
-    `turno asignado — vehículo ${vehicle.identifier}, ${formatRange(scheduledStart, scheduledEnd)}, ${planned.length} viaje(s)`,
-    {
-      changes: [
-        { field: 'vehicle', from: null, to: vehicle.identifier },
-        { field: 'schedule', from: null, to: formatRange(scheduledStart, scheduledEnd) },
-      ],
-    },
+  const { detail, changes } = describeShiftCreated(
+    vehicle,
+    scheduledStart,
+    scheduledEnd,
+    planned.length,
   );
+  await notifyDriverChange(shift, detail, { changes });
   return serializeShift(await loadShiftWithTrips(shift.id));
 }
 
-export async function updateShift(shiftId, body, _adminUser) {
+export async function updateShift(shiftId, body) {
   const shift = await loadShiftWithTrips(shiftId);
   if (shift.status !== 'SCHEDULED') {
     throw new AppError(
@@ -321,27 +313,19 @@ export async function updateShift(shiftId, body, _adminUser) {
   });
   // C76: si el horario se acorta, ningún viaje puede quedar fuera del turno.
   for (const trip of shift.Trips) {
-    if (!(trip.scheduledStart >= nextStart && trip.scheduledStart < nextEnd)) {
+    if (!startsWithinShift(trip.scheduledStart, nextStart, nextEnd)) {
       throw new ConflictError(
         `El horario del turno deja fuera al viaje ${trip.sequence}; ajústalo primero (C76)`,
       );
     }
   }
-  // NTF-02: el aviso indica qué información cambió.
-  const changes = [];
-  if (nextDriver) {
-    changes.push({ field: 'driver', from: previousDriver?.name, to: nextDriver.User.name });
-  }
-  if (nextVehicle) {
-    changes.push({ field: 'vehicle', from: shift.Vehicle.identifier, to: nextVehicle.identifier });
-  }
-  if (+nextStart !== +shift.scheduledStart || +nextEnd !== +shift.scheduledEnd) {
-    changes.push({
-      field: 'schedule',
-      from: formatRange(shift.scheduledStart, shift.scheduledEnd),
-      to: formatRange(nextStart, nextEnd),
-    });
-  }
+  const { detail, changes } = describeShiftEdit(shift, {
+    previousDriver,
+    nextDriver,
+    nextVehicle,
+    nextStart,
+    nextEnd,
+  });
   const previousDriverId = shift.driverId;
   const previousStart = shift.scheduledStart;
   await shift.update({
@@ -355,17 +339,13 @@ export async function updateShift(shiftId, body, _adminUser) {
     for (const trip of shift.Trips) leaveTripRoom({ userId: previousDriverId }, trip.id);
   }
   if (changes.length > 0) {
-    const labels = { driver: 'conductor', vehicle: 'vehículo', schedule: 'horario' };
-    const detail = changes
-      .map((change) => `${labels[change.field]}: ${change.from} → ${change.to}`)
-      .join('; ');
     await notifyDriverChange(shift, detail, { changes });
     if (nextDriver) {
       // El conductor anterior pierde el turno: también debe enterarse.
       await notifyUsers({
         userIds: [previousDriverId],
         type: 'ASSIGNMENT_CHANGED',
-        message: `Te retiraron del turno del ${formatBusinessDateTime(previousStart)}: pasó a ${nextDriver.User.name}.`,
+        message: describeDriverRemoved(previousStart, nextDriver),
         payload: { shiftId: shift.id, detail, changes },
         relatedType: 'shift',
         relatedId: shift.id,
@@ -378,7 +358,7 @@ export async function updateShift(shiftId, body, _adminUser) {
 
 // C75: un turno en curso no se cancela; solo se modifican sus viajes no
 // iniciados. El cancelado notifica al conductor.
-export async function cancelShift(shiftId, _adminUser) {
+export async function cancelShift(shiftId) {
   const shift = await loadShiftWithTrips(shiftId);
   if (shift.status !== 'SCHEDULED') {
     throw new AppError(409, 'SHIFT_NOT_SCHEDULED', 'Un turno en curso no se cancela (C75)');
@@ -400,7 +380,7 @@ export async function cancelShift(shiftId, _adminUser) {
 
 // C75: agregar un viaje a un turno programado o en curso, validando orden y
 // horario dentro del turno (C76).
-export async function addTrip(shiftId, body, _adminUser) {
+export async function addTrip(shiftId, body) {
   const shift = await loadShiftWithTrips(shiftId);
   if (!['SCHEDULED', 'IN_PROGRESS'].includes(shift.status)) {
     throw new AppError(409, 'SHIFT_CLOSED', 'El turno está cerrado; no admite viajes nuevos (C75)');
@@ -415,15 +395,12 @@ export async function addTrip(shiftId, body, _adminUser) {
     sequence,
     scheduledStart,
   });
-  await notifyDriverChange(
-    shift,
-    `viaje ${sequence} agregado — inicia ${formatBusinessDateTime(scheduledStart)}`,
-    { changes: [{ field: 'trip', from: null, to: sequence }] },
-  );
+  const { detail, changes } = describeTripAdded(sequence, scheduledStart);
+  await notifyDriverChange(shift, detail, { changes });
   return serializeTripBrief(trip);
 }
 
-export async function updateTrip(tripId, body, _adminUser) {
+export async function updateTrip(tripId, body) {
   const trip = await Trip.findByPk(tripId, { include: [{ model: Shift, required: true }] });
   if (!trip) throw new NotFoundError('El viaje no existe');
   if (trip.status !== 'SCHEDULED') {
@@ -438,37 +415,22 @@ export async function updateTrip(tripId, body, _adminUser) {
     nextSequence,
     trip.id,
   );
-  // NTF-02: el aviso indica qué información del viaje cambió.
-  const changes = [];
-  if (nextRoute.id !== trip.routeId) {
-    const previousRoute = await Route.findByPk(trip.routeId, { include: [{ model: Line }] });
-    changes.push({
-      field: 'route',
-      from: describeRoute(previousRoute),
-      to: describeRoute(nextRoute),
-    });
-  }
-  if (+nextStart !== +trip.scheduledStart) {
-    changes.push({
-      field: 'start',
-      from: formatBusinessDateTime(trip.scheduledStart),
-      to: formatBusinessDateTime(nextStart),
-    });
-  }
-  if (nextSequence !== trip.sequence) {
-    changes.push({ field: 'order', from: trip.sequence, to: nextSequence });
-  }
-  const previousSequence = trip.sequence;
+  const previousRoute =
+    nextRoute.id !== trip.routeId
+      ? await Route.findByPk(trip.routeId, { include: [{ model: Line }] })
+      : null;
+  const { detail, changes } = describeTripEdit(trip, {
+    previousRoute,
+    nextRoute,
+    nextStart,
+    nextSequence,
+  });
   await trip.update({
     routeId: nextRoute.id,
     scheduledStart: nextStart,
     sequence: nextSequence,
   });
   if (changes.length > 0) {
-    const labels = { route: 'recorrido', start: 'hora de inicio', order: 'orden' };
-    const detail = `viaje ${previousSequence} editado — ${changes
-      .map((change) => `${labels[change.field]}: ${change.from} → ${change.to}`)
-      .join('; ')}`;
     await notifyDriverChange(trip.Shift, detail, { changes });
   }
   return serializeTripBrief(trip);
@@ -477,7 +439,7 @@ export async function updateTrip(tripId, body, _adminUser) {
 // C55: solo el admin cancela viajes. El en curso cierra su contexto VIA con
 // TRIP_CANCELLED, avisa a la sala y deja un aviso TRIP_CANCELLED a cada
 // pasajero con solicitud.
-export async function cancelTrip(tripId, _adminUser) {
+export async function cancelTrip(tripId) {
   const trip = await Trip.findByPk(tripId, {
     include: [{ model: Shift, required: true, include: [{ model: Vehicle, required: true }] }],
   });
@@ -516,7 +478,7 @@ export async function cancelTrip(tripId, _adminUser) {
 // vehículo debe estar habilitado y operativo; si reemplaza a uno fuera de
 // servicio, los viajes pendientes vuelven a estar disponibles (C60: el admin
 // «reasigna otro vehículo»).
-export async function reassignVehicle(shiftId, body, _adminUser) {
+export async function reassignVehicle(shiftId, body) {
   const shift = await loadShiftWithTrips(shiftId);
   if (!['SCHEDULED', 'IN_PROGRESS'].includes(shift.status)) {
     throw new AppError(409, 'SHIFT_CLOSED', 'El turno está cerrado; no admite cambios (C75)');
@@ -526,19 +488,105 @@ export async function reassignVehicle(shiftId, body, _adminUser) {
     throw new ConflictError('El turno ya usa ese vehículo');
   }
   // El conductor no cambia: solo importa que el vehículo nuevo esté libre.
-  await assertVehicleFree({
-    vehicleId: vehicle.id,
+  await assertResourceFree('vehicleId', vehicle.id, {
     scheduledStart: shift.scheduledStart,
     scheduledEnd: shift.scheduledEnd,
     excludeShiftId: shift.id,
   });
-  const previousIdentifier = shift.Vehicle.identifier;
+  const { detail, changes } = describeVehicleReassigned(shift, vehicle);
   await shift.update({ vehicleId: vehicle.id });
-  const change = { field: 'vehicle', from: previousIdentifier, to: vehicle.identifier };
-  const detail =
-    shift.status === 'IN_PROGRESS'
-      ? `vehículo: ${previousIdentifier} → ${vehicle.identifier}; sus viajes pendientes vuelven a estar disponibles (C60)`
-      : `vehículo: ${previousIdentifier} → ${vehicle.identifier}`;
-  await notifyDriverChange(shift, detail, { changes: [change] });
+  await notifyDriverChange(shift, detail, { changes });
   return serializeShift(await loadShiftWithTrips(shift.id));
+}
+
+// ---------- textos de los avisos (C75, NTF-02) ----------
+// Cada `describe*` arma el `detail` en español y el arreglo `changes`
+// ({ field, from, to }) que recibe notifyDriverChange.
+
+const formatRange = (start, end) =>
+  `${formatBusinessDateTime(start)} – ${formatBusinessDateTime(end)}`;
+
+const describeRoute = (route) =>
+  `línea ${route.Line.code} (${route.direction === 'OUTBOUND' ? 'ida' : 'vuelta'})`;
+
+const SHIFT_LABELS = { driver: 'conductor', vehicle: 'vehículo', schedule: 'horario' };
+const TRIP_LABELS = { route: 'recorrido', start: 'hora de inicio', order: 'orden' };
+
+const joinChanges = (changes, labels) =>
+  changes.map((change) => `${labels[change.field]}: ${change.from} → ${change.to}`).join('; ');
+
+function describeShiftCreated(vehicle, scheduledStart, scheduledEnd, tripCount) {
+  const range = formatRange(scheduledStart, scheduledEnd);
+  return {
+    detail: `turno asignado — vehículo ${vehicle.identifier}, ${range}, ${tripCount} viaje(s)`,
+    changes: [
+      { field: 'vehicle', from: null, to: vehicle.identifier },
+      { field: 'schedule', from: null, to: range },
+    ],
+  };
+}
+
+// Se llama antes de guardar: `shift` aún tiene los valores previos.
+function describeShiftEdit(shift, { previousDriver, nextDriver, nextVehicle, nextStart, nextEnd }) {
+  const changes = [];
+  if (nextDriver) {
+    changes.push({ field: 'driver', from: previousDriver?.name, to: nextDriver.User.name });
+  }
+  if (nextVehicle) {
+    changes.push({ field: 'vehicle', from: shift.Vehicle.identifier, to: nextVehicle.identifier });
+  }
+  if (+nextStart !== +shift.scheduledStart || +nextEnd !== +shift.scheduledEnd) {
+    changes.push({
+      field: 'schedule',
+      from: formatRange(shift.scheduledStart, shift.scheduledEnd),
+      to: formatRange(nextStart, nextEnd),
+    });
+  }
+  return { detail: joinChanges(changes, SHIFT_LABELS), changes };
+}
+
+const describeDriverRemoved = (previousStart, nextDriver) =>
+  `Te retiraron del turno del ${formatBusinessDateTime(previousStart)}: pasó a ${nextDriver.User.name}.`;
+
+const describeTripAdded = (sequence, scheduledStart) => ({
+  detail: `viaje ${sequence} agregado — inicia ${formatBusinessDateTime(scheduledStart)}`,
+  changes: [{ field: 'trip', from: null, to: sequence }],
+});
+
+// Se llama antes de guardar: `trip` aún tiene los valores previos.
+function describeTripEdit(trip, { previousRoute, nextRoute, nextStart, nextSequence }) {
+  const changes = [];
+  if (nextRoute.id !== trip.routeId) {
+    changes.push({
+      field: 'route',
+      from: describeRoute(previousRoute),
+      to: describeRoute(nextRoute),
+    });
+  }
+  if (+nextStart !== +trip.scheduledStart) {
+    changes.push({
+      field: 'start',
+      from: formatBusinessDateTime(trip.scheduledStart),
+      to: formatBusinessDateTime(nextStart),
+    });
+  }
+  if (nextSequence !== trip.sequence) {
+    changes.push({ field: 'order', from: trip.sequence, to: nextSequence });
+  }
+  return {
+    detail: `viaje ${trip.sequence} editado — ${joinChanges(changes, TRIP_LABELS)}`,
+    changes,
+  };
+}
+
+// Se llama antes de guardar: `shift.Vehicle` aún es el vehículo anterior.
+function describeVehicleReassigned(shift, vehicle) {
+  const swap = `vehículo: ${shift.Vehicle.identifier} → ${vehicle.identifier}`;
+  return {
+    detail:
+      shift.status === 'IN_PROGRESS'
+        ? `${swap}; sus viajes pendientes vuelven a estar disponibles (C60)`
+        : swap,
+    changes: [{ field: 'vehicle', from: shift.Vehicle.identifier, to: vehicle.identifier }],
+  };
 }
