@@ -1,6 +1,6 @@
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { Bus, Keyboard, ScanLine, type LucideIcon } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -13,29 +13,25 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ACCOUNT_MAX_WIDTH } from '@/components/account/AccountScreen';
-import { LineCode } from '@/components/network/LineCode';
 import {
   describeLinkLookupError,
   describeUnlinkError,
-  formatDirectionSubtitle,
-  formatVehicleLabel,
   isApiCode,
   normalizeLinkCodeInput,
-  type ErrorNotice,
 } from '@/components/passenger/errors';
+import { LinkPreviewCard } from '@/components/passenger/LinkPreviewCard';
 import { QrScannerView } from '@/components/passenger/QrScannerView';
 import {
   activateLinkedTrip,
   adoptExistingLink,
   getActiveTripId,
   unlinkConflictingLink,
-  useLineDetailCached,
 } from '@/components/passenger/use-active-trip';
+import { useLinkPreview, type EntryMode } from '@/components/passenger/use-link-preview';
 import {
   BANNER_ICONS,
   Banner,
   Button,
-  Card,
   ConfirmDialog,
   ScreenHeader,
   TabButton,
@@ -46,43 +42,33 @@ import { useTheme } from '@/hooks/use-theme';
 import {
   createLink,
   extractLinkCode,
-  getLink,
-  previewLink,
-  readActiveLinkId,
-  type LinkMethod,
-  type LinkPreview,
+  isLinkOnTrip,
+  resolveExistingActiveLinkId,
 } from '@/services/linksService';
-import { getHistory } from '@/services/meService';
 import { useSession } from '@/services/session';
 
-type EntryMode = 'qr' | 'code';
-
 export default function VincularBusScreen() {
+  const params = useLocalSearchParams<{ codigo?: string | string[] }>();
+  const rawCodigo = Array.isArray(params.codigo) ? params.codigo[0] : params.codigo;
+  const urlCode = typeof rawCodigo === 'string' ? extractLinkCode(rawCodigo) : null;
+
+  // Si cambia el código de la URL, el formulario empieza de cero.
+  return <VincularBusForm key={urlCode ?? ''} urlCode={urlCode} />;
+}
+
+function VincularBusForm({ urlCode }: { urlCode: string | null }) {
   const router = useRouter();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const focused = useIsFocused();
   const { status } = useSession();
-  const params = useLocalSearchParams<{ codigo?: string | string[] }>();
-
-  const rawCodigo = Array.isArray(params.codigo) ? params.codigo[0] : params.codigo;
-  const urlCode = typeof rawCodigo === 'string' ? extractLinkCode(rawCodigo) : null;
 
   const [mode, setMode] = useState<EntryMode>(
     Platform.OS === 'web' || Boolean(urlCode) ? 'code' : 'qr',
   );
   const [codeInput, setCodeInput] = useState(urlCode ?? '');
-  const [seenUrlCode, setSeenUrlCode] = useState<string | null>(urlCode);
-  const [linkMethod, setLinkMethod] = useState<LinkMethod>(urlCode ? 'QR' : 'CODE');
-
   const [touched, setTouched] = useState(false);
   const [submitAttempted, setSubmitAttempted] = useState(false);
-  const [serverFieldError, setServerFieldError] = useState<string | null>(null);
-  const [bannerError, setBannerError] = useState<ErrorNotice | null>(null);
-
-  const [previewLoading, setPreviewLoading] = useState(Boolean(urlCode));
-  const [preview, setPreview] = useState<LinkPreview | null>(null);
-  const [previewCode, setPreviewCode] = useState<string | null>(null);
 
   const [linking, setLinking] = useState(false);
   const [conflictLinkId, setConflictLinkId] = useState<number | null>(null);
@@ -90,57 +76,22 @@ export default function VincularBusScreen() {
   const [replaceError, setReplaceError] = useState<string | null>(null);
 
   const scanLockRef = useRef(false);
-  const lookupSeqRef = useRef(0);
   const linkingRef = useRef(false);
 
-  if (urlCode !== seenUrlCode) {
-    setSeenUrlCode(urlCode);
-    if (urlCode) {
-      setMode('code');
-      setCodeInput(urlCode);
-      setLinkMethod('QR');
-      setPreview(null);
-      setPreviewCode(null);
-      setServerFieldError(null);
-      setBannerError(null);
-      setPreviewLoading(true);
-    }
-  }
+  const {
+    preview,
+    previewCode,
+    previewLoading,
+    linkMethod,
+    serverFieldError,
+    bannerError,
+    setServerFieldError,
+    setBannerError,
+    lookup,
+    cancelLookup,
+    clearPreview,
+  } = useLinkPreview(urlCode);
 
-  // Cuando el código llega por el parámetro `codigo` de la URL, pide la vista previa automáticamente.
-  useEffect(() => {
-    if (!urlCode) return;
-    const seq = ++lookupSeqRef.current;
-    let active = true;
-
-    previewLink(urlCode)
-      .then((res) => {
-        if (!active || seq !== lookupSeqRef.current) return;
-        setPreview(res);
-        setPreviewCode(urlCode);
-        setServerFieldError(null);
-        setBannerError(null);
-      })
-      .catch((error) => {
-        if (!active || seq !== lookupSeqRef.current) return;
-        const described = describeLinkLookupError(error, 'code');
-        setPreview(null);
-        setPreviewCode(null);
-        setServerFieldError(described.fieldError ?? null);
-        setBannerError(described.banner ?? null);
-      })
-      .finally(() => {
-        if (active && seq === lookupSeqRef.current) {
-          setPreviewLoading(false);
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [urlCode]);
-
-  const previewLineDetail = useLineDetailCached(preview?.trip.line.id ?? null);
   const normalizedCode = normalizeLinkCodeInput(codeInput);
 
   const formatFieldError =
@@ -163,43 +114,15 @@ export default function VincularBusScreen() {
     setMode(nextMode);
     setBannerError(null);
     if (nextMode === 'qr') {
-      setPreview(null);
-      setPreviewCode(null);
-      setPreviewLoading(false);
-      lookupSeqRef.current += 1;
-    }
-  };
-
-  const runPreviewLookup = async (code: string, method: LinkMethod, originMode: EntryMode) => {
-    const seq = ++lookupSeqRef.current;
-    setPreviewLoading(true);
-    setLinkMethod(method);
-    setServerFieldError(null);
-    setBannerError(null);
-    setPreview(null);
-    setPreviewCode(null);
-
-    try {
-      const result = await previewLink(code);
-      if (seq !== lookupSeqRef.current) return;
-      setPreview(result);
-      setPreviewCode(code);
-    } catch (error) {
-      if (seq !== lookupSeqRef.current) return;
-      const described = describeLinkLookupError(error, originMode);
-      setServerFieldError(described.fieldError ?? null);
-      setBannerError(described.banner ?? null);
-    } finally {
-      if (seq === lookupSeqRef.current) {
-        setPreviewLoading(false);
-      }
+      clearPreview();
+      cancelLookup();
     }
   };
 
   const handleSearchSubmit = () => {
     setSubmitAttempted(true);
     if (!normalizedCode || previewLoading || linking) return;
-    void runPreviewLookup(normalizedCode, 'CODE', 'code');
+    void lookup(normalizedCode, 'CODE', 'code');
   };
 
   const handleQrScanned = (rawValue: string) => {
@@ -214,48 +137,20 @@ export default function VincularBusScreen() {
       return;
     }
     setCodeInput(extracted);
-    void runPreviewLookup(extracted, 'QR', 'qr');
+    void lookup(extracted, 'QR', 'qr');
   };
 
   const handleResetQr = () => {
-    lookupSeqRef.current += 1;
+    cancelLookup();
     scanLockRef.current = false;
-    setPreview(null);
-    setPreviewCode(null);
-    setPreviewLoading(false);
+    clearPreview();
     setBannerError(null);
-  };
-
-  const resolveExistingActiveLinkId = async (): Promise<number | null> => {
-    const stored = await readActiveLinkId();
-    if (stored) return stored;
-    if (status === 'user') {
-      try {
-        const history = await getHistory({ page: 1, pageSize: 20 });
-        const openItem = history.items.find((item) => item.unlinkedAt === null);
-        return openItem?.linkageId ?? null;
-      } catch {
-        return null;
-      }
-    }
-    return null;
-  };
-
-  // ¿La vinculación activa que informó el 409 es de este mismo viaje?
-  const isLinkOnTrip = async (linkId: number, tripId: number) => {
-    try {
-      const existing = await getLink(linkId);
-      return existing.status === 'ACTIVE' && existing.trip?.id === tripId;
-    } catch {
-      return false;
-    }
   };
 
   const showLinkError = (error: unknown) => {
     const described = describeLinkLookupError(error, mode);
     if (described.fieldError && mode === 'code') {
-      setPreview(null);
-      setPreviewCode(null);
+      clearPreview();
       setServerFieldError(described.fieldError);
     } else if (described.banner) {
       setBannerError(described.banner);
@@ -279,7 +174,7 @@ export default function VincularBusScreen() {
       router.replace('/viaje');
     } catch (error) {
       if (isApiCode(error, 'ALREADY_LINKED')) {
-        const activeId = await resolveExistingActiveLinkId();
+        const activeId = await resolveExistingActiveLinkId(status === 'user');
         if (activeId && (await isLinkOnTrip(activeId, preview.trip.id))) {
           await adoptExistingLink(activeId);
           router.replace('/viaje');
@@ -376,15 +271,13 @@ export default function VincularBusScreen() {
                 placeholder="VB-001"
                 value={codeInput}
                 onChangeText={(value) => {
-                  lookupSeqRef.current += 1;
-                  setPreviewLoading(false);
+                  cancelLookup();
                   setCodeInput(value);
                   setServerFieldError(null);
                   setBannerError(null);
                   const nextNormalized = normalizeLinkCodeInput(value);
                   if (preview && nextNormalized !== previewCode) {
-                    setPreview(null);
-                    setPreviewCode(null);
+                    clearPreview();
                   }
                 }}
                 onBlur={() => {
@@ -455,47 +348,12 @@ export default function VincularBusScreen() {
           ) : null}
 
           {preview ? (
-            <Card>
-              <View style={styles.previewHeader}>
-                <LineCode
-                  code={preview.trip.line.code}
-                  color={previewLineDetail?.color ?? ''}
-                />
-                <View style={styles.previewHeaderTexts}>
-                  <Text role="heading" aria-level={2} style={[Type.heading, { color: theme.text }]}>
-                    {formatVehicleLabel(preview.trip.vehicleIdentifier)}
-                  </Text>
-                  <Text style={[Type.body, { color: theme.textSecondary }]}>
-                    {formatDirectionSubtitle(
-                      preview.trip.direction,
-                      preview.trip.line.name,
-                      previewLineDetail,
-                    )}
-                  </Text>
-                </View>
-              </View>
-
-              <Text style={[Type.body, styles.previewQuestion, { color: theme.text }]}>
-                ¿Es el bus en que vas? Al vincularte podrás pedir tu parada.
-              </Text>
-
-              <View style={styles.previewButtons}>
-                <Button
-                  label="Vincularme al bus"
-                  loading={linking}
-                  loadingLabel="Vinculando…"
-                  onPress={() => void handleConfirmLink()}
-                />
-                {mode === 'qr' ? (
-                  <Button
-                    variant="secondary"
-                    label="Escanear otro código"
-                    disabled={linking}
-                    onPress={handleResetQr}
-                  />
-                ) : null}
-              </View>
-            </Card>
+            <LinkPreviewCard
+              preview={preview}
+              linking={linking}
+              onConfirm={() => void handleConfirmLink()}
+              onScanAnother={mode === 'qr' ? handleResetQr : undefined}
+            />
           ) : null}
         </View>
       </ScrollView>
@@ -612,23 +470,5 @@ const styles = StyleSheet.create({
   },
   errorActions: {
     gap: Spacing.two,
-  },
-  previewHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: Spacing.three,
-  },
-  previewHeaderTexts: {
-    flex: 1,
-    minWidth: 140,
-    gap: Spacing.half,
-  },
-  previewQuestion: {
-    marginTop: Spacing.one,
-  },
-  previewButtons: {
-    gap: Spacing.two,
-    marginTop: Spacing.two,
   },
 });

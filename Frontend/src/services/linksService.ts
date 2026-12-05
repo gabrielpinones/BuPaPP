@@ -1,6 +1,7 @@
 import * as Crypto from 'expo-crypto';
 
 import { api, qs, type RequestOptions } from './api';
+import { getHistory } from './meService';
 import type { RouteDirection } from './networkService';
 import type { StopRequestCloseReason } from './realtime';
 import { readItem, removeItem, saveItem } from './storage';
@@ -154,6 +155,30 @@ export async function readActiveLinkId(): Promise<number | null> {
 
 export async function clearActiveLinkId(): Promise<void> {
   await removeItem(ACTIVE_LINK_KEY);
+}
+
+// Vinculación activa que provocó un 409 ALREADY_LINKED: la guardada en este dispositivo o,
+// con cuenta, la que siga abierta en el historial.
+export async function resolveExistingActiveLinkId(withHistory: boolean): Promise<number | null> {
+  const stored = await readActiveLinkId();
+  if (stored) return stored;
+  if (!withHistory) return null;
+  try {
+    const history = await getHistory({ page: 1, pageSize: 20 });
+    const openItem = history.items.find((item) => item.unlinkedAt === null);
+    return openItem?.linkageId ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function isLinkOnTrip(linkId: number, tripId: number): Promise<boolean> {
+  try {
+    const existing = await getLink(linkId);
+    return existing.status === 'ACTIVE' && existing.trip?.id === tripId;
+  } catch {
+    return false;
+  }
 }
 
 // Extrae VB-NNN a VB-NNNNNN (el seed usa VB-001) desde un código suelto o desde la URL del QR; devuelve en mayúsculas o null.
