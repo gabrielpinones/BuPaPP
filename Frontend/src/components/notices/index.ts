@@ -40,7 +40,7 @@ export {
 export { FilterChip, type FilterChipProps } from './FilterChip';
 export { groupHistoryByDay } from './formatters';
 export { HistoryRow, type HistoryRowProps } from './HistoryRow';
-export { useHistoryFeed } from './use-history-feed';
+export { useHistoryFeed } from './useHistoryFeed';
 export { LiveRegion, type LiveRegionProps } from './LiveRegion';
 export { UndoBar, type UndoBarProps } from './UndoBar';
 export { useNoticesFeed, type NoticeFilter } from './useNoticesFeed';
