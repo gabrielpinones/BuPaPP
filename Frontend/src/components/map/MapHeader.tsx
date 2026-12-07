@@ -1,7 +1,7 @@
 import { User } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Palette, Radius, Spacing } from '@/constants/theme';
+import { Palette, Radius, Spacing, Type } from '@/constants/theme';
 import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -73,7 +73,7 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   subtitle: {
-    fontSize: 12,
+    fontSize: Type.caption.fontSize,
     marginTop: 3,
   },
   actions: {
@@ -88,13 +88,13 @@ const styles = StyleSheet.create({
     borderRadius: 18,
   },
   statusText: {
-    fontSize: 12,
+    fontSize: Type.caption.fontSize,
     fontWeight: '600',
   },
   profileButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     borderWidth: 1,
     justifyContent: 'center',
     alignItems: 'center',

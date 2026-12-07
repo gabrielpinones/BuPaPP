@@ -312,7 +312,7 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   panelSubtitle: {
-    fontSize: 12,
+    fontSize: Type.caption.fontSize,
     marginTop: Spacing.one,
   },
   hideBusesButton: {
@@ -322,7 +322,7 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
   },
   hideBusesText: {
-    fontSize: 12,
+    fontSize: Type.caption.fontSize,
     fontWeight: '600',
   },
   lineActions: {
@@ -338,10 +338,10 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   loadingText: {
-    fontSize: 12,
+    fontSize: Type.caption.fontSize,
   },
   emptyLinesText: {
-    fontSize: 12,
+    fontSize: Type.caption.fontSize,
     marginTop: 12,
   },
   errorBanner: {

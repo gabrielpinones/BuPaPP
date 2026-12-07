@@ -83,7 +83,7 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   description: {
-    fontSize: 11,
+    fontSize: Type.caption.fontSize,
     marginTop: 3,
   },
 });
