@@ -1,3 +1,4 @@
+import { User } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -43,7 +44,7 @@ export default function MapPanelLayout({
       accessibilityRole="button"
       accessibilityLabel="Abrir mi perfil"
     >
-      <Text style={styles.profileIcon}>👤</Text>
+      <User size={20} color={theme.text} strokeWidth={2} aria-hidden />
     </Pressable>
   );
 
@@ -150,5 +151,4 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  profileIcon: { fontSize: 21 },
 });
