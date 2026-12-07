@@ -205,6 +205,7 @@ export async function deleteLine(lineId) {
     });
   }
   await line.destroy();
+  forgetLineIds(); // la línea borrada ya no se puede seguir
   return { deleted: true };
 }
 

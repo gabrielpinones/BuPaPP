@@ -1,6 +1,11 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import request from 'supertest';
+import http from 'node:http';
+import { io as ioClient } from 'socket.io-client';
 import { sequelize, applySqlitePragmas } from '../src/db/connection.js';
 import { createMigrator, createSeeder } from '../src/db/migrator.js';
+import { createApp } from '../src/app.js';
+import { attachRealtime } from '../src/realtime/index.js';
 import { Notification, Shift, Stop, Trip, User, Vehicle } from '../src/db/models/index.js';
 import {
   createLine,
@@ -8,6 +13,7 @@ import {
   createStop,
   deactivateLine,
   deactivateRoute,
+  deleteLine,
   updateLine,
   updateStop,
 } from '../src/modules/adm/network.service.js';
@@ -17,6 +23,7 @@ import { search } from '../src/modules/red/search.service.js';
 // viajes futuros, texto de búsqueda, caché de líneas del tiempo real y
 // atomicidad de la edición de recorridos.
 
+const app = createApp();
 const admin = { id: 1 };
 const MIN = 60000;
 const schedules = [{ dayOfWeek: 1, startTime: '07:00', endTime: '22:00' }];
@@ -29,6 +36,9 @@ const tomorrowAt = (hour, minute = 0) => {
 let drivers;
 let vehicles;
 let stops;
+let httpServer;
+let socketUrl;
+const sockets = [];
 let codeCounter = 0;
 const nextCode = () => `R${(codeCounter += 1)}`;
 
@@ -42,6 +52,11 @@ beforeAll(async () => {
   };
   vehicles = await Vehicle.findAll({ order: [['identifier', 'ASC']] });
   stops = await Stop.findAll({ limit: 4, order: [['id', 'ASC']] });
+
+  httpServer = http.createServer(app);
+  attachRealtime(httpServer);
+  await new Promise((resolve) => httpServer.listen(0, resolve));
+  socketUrl = `http://127.0.0.1:${httpServer.address().port}`;
 });
 
 afterEach(() => {
@@ -49,6 +64,8 @@ afterEach(() => {
 });
 
 afterAll(async () => {
+  for (const socket of sockets) socket.close();
+  await new Promise((resolve) => httpServer.close(resolve));
   await sequelize.close();
 });
 
@@ -147,5 +164,32 @@ describe('búsqueda tras renombrar (C38)', () => {
     const found = await search('nunoa poniente');
     expect(found.stops.map((item) => item.id)).toContain(stop.id);
     expect((await search('plaza vieja')).stops.map((item) => item.id)).not.toContain(stop.id);
+  });
+});
+
+describe('línea eliminada en el tiempo real', () => {
+  it('no se puede suscribir a una línea borrada mientras dure la caché', async () => {
+    const connect = async () => {
+      const guest = await request(app).post('/api/v1/guest/sessions').expect(201);
+      const socket = ioClient(socketUrl, {
+        auth: { token: guest.body.token },
+        reconnection: false,
+      });
+      sockets.push(socket);
+      await new Promise((resolve, reject) => {
+        socket.on('connect', resolve);
+        socket.on('connect_error', reject);
+      });
+      return socket;
+    };
+    const subscribe = (socket, lineId) =>
+      new Promise((resolve) => socket.emit('line:subscribe', { lineId }, resolve));
+
+    const line = await createLine({ code: nextCode(), name: 'Efímera', color: '#112233' });
+    expect(await subscribe(await connect(), line.id)).toEqual({ ok: true });
+
+    await deleteLine(line.id);
+
+    expect(await subscribe(await connect(), line.id)).toEqual({ ok: false });
   });
 });

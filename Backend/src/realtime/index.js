@@ -46,7 +46,7 @@ async function reloadLineIds() {
   lineIdsLoadedAt = Date.now();
 }
 
-// Al crear una línea: la caché se descarta y la próxima suscripción la recarga.
+// Al crear o borrar una línea: la caché se descarta y la próxima suscripción la recarga.
 export function forgetLineIds() {
   lineIdsLoadedAt = 0;
 }
