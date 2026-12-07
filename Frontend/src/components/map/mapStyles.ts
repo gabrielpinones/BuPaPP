@@ -68,6 +68,9 @@ export const MAP_CSS = `
 .vb-bus-stale { box-sizing: border-box; width: 30px; height: 30px; border-radius: 50%;
   background: ${Palette.mist}; border: 3px dashed ${Palette.ink}; display: flex; align-items: center; justify-content: center; }
 
+/* Esquina inferior derecha libre de paneles flotantes: --vb-bottom-inset la fija la pantalla. */
+.leaflet-bottom.leaflet-right { margin-bottom: var(--vb-bottom-inset, 0px); }
+
 /* Ventana del marcador y controles de Leaflet con la paleta. */
 .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: ${light.noticeSurface}; color: ${light.text};
   border: 1.5px solid ${light.border}; box-shadow: ${shadow}; }

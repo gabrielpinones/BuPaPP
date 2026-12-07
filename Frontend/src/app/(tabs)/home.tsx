@@ -16,7 +16,7 @@ import { useLineLive } from '@/components/network/use-line-live';
 import { useNearbyNetwork } from '@/components/network/use-nearby-network';
 import { ActiveTripCard } from '@/components/passenger/ActiveTripCard';
 import { Banner, BANNER_ICONS, Button, ConfirmDialog, MapFab } from '@/components/ui';
-import { Border, Palette, Radius, Spacing, Type } from '@/constants/theme';
+import { Border, Palette, Radius, Spacing, Touch, Type } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
@@ -35,6 +35,7 @@ export default function HomeScreen() {
   const hideFocus = useKeyboardFocusRing();
   const [guestDialog, setGuestDialog] = useState(false);
   const [bottomPanelHeight, setBottomPanelHeight] = useState(220);
+  const [tripCardHeight, setTripCardHeight] = useState(0);
   const isGuest = status === 'guest';
 
   // undefined: la persona aún no elige y se muestra la línea propuesta; null: ocultó los buses.
@@ -120,14 +121,24 @@ export default function HomeScreen() {
   const liveError = live.failed ? errorMessage(live.error, 'No se pudieron obtener los buses en vivo.') : null;
   const activeError = favorites.error ?? liveError ?? network.error;
 
+  // El zoom del mapa queda sobre el panel inferior y sobre lo que flota encima (tarjeta del viaje o botón «Subir al bus»).
+  const showTripCard = activeTrip.phase === 'active' && activeTrip.link?.trip;
+  const showFab = activeTrip.phase === 'idle' || activeTrip.phase === 'closed';
+  const floatingHeight = showTripCard ? tripCardHeight : showFab ? Touch.fab : 0;
+  const mapBottomInset =
+    bottomPanelHeight + Spacing.three + (floatingHeight > 0 ? floatingHeight + Spacing.two : 0);
+
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: colors.background }]}>
-      <MapView markers={markers} polylines={polylines} dark={dark} />
+      <MapView markers={markers} polylines={polylines} dark={dark} bottomInset={mapBottomInset} />
 
       <MapHeader isGuest={isGuest} onOpenProfile={() => router.push('/profile')} />
 
       {activeTrip.phase === 'active' && activeTrip.link?.trip ? (
-        <View style={[styles.tripCardFloating, { bottom: bottomPanelHeight + Spacing.three }]}>
+        <View
+          onLayout={(event) => setTripCardHeight(event.nativeEvent.layout.height)}
+          style={[styles.tripCardFloating, { bottom: bottomPanelHeight + Spacing.three }]}
+        >
           <ActiveTripCard
             trip={activeTrip.link.trip}
             lineColor={activeTrip.lineDetail?.color ?? ''}

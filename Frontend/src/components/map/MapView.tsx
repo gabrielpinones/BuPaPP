@@ -30,6 +30,7 @@ export default function MapView({
   zoom = DEFAULT_ZOOM,
   onMarkerPress,
   dark = false,
+  bottomInset = 0,
 }: MapViewProps) {
   const colors = dark ? Colors.dark : Colors.light;
   // react-native-webview declara WebView<P = undefined>; con TS 6 eso deja las props en never.
@@ -47,6 +48,13 @@ export default function MapView({
       `if (window.__setDark) { window.__setDark(${dark ? 'true' : 'false'}); } true;`,
     );
   }, [ready, dark]);
+
+  useEffect(() => {
+    if (!ready) return;
+    webviewRef.current?.injectJavaScript(
+      `if (window.__setBottomInset) { window.__setBottomInset(${bottomInset}); } true;`,
+    );
+  }, [ready, bottomInset]);
 
   // Sincroniza los marcadores al terminar de cargar y cada vez que cambian.
   useEffect(() => {

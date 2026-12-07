@@ -61,10 +61,12 @@ export function buildMapHtml(dark: boolean): string {
         return;
       }
 
-      var map = L.map('map', { zoomControl: true }).setView(
+      var map = L.map('map', { zoomControl: false }).setView(
         [${DEFAULT_CENTER.lat}, ${DEFAULT_CENTER.lng}],
         ${DEFAULT_ZOOM}
       );
+
+      L.control.zoom({ position: 'bottomright' }).addTo(map);
 
       L.tileLayer('${TILE_URL}', {
         attribution: '${TILE_ATTRIBUTION}',
@@ -222,6 +224,11 @@ export function buildMapHtml(dark: boolean): string {
         window.__setMarkers(lastMarkers);
         window.__setPolylines(lastPolylines, false);
         scheduleDeclutter();
+      };
+
+      window.__setBottomInset = function (px) {
+        if (typeof px !== 'number') return;
+        document.documentElement.style.setProperty('--vb-bottom-inset', px + 'px');
       };
 
       window.__setView = function (lat, lng, zoom) {

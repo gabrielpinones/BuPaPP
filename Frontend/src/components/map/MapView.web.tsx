@@ -41,6 +41,7 @@ interface LoadedMapModules {
   Popup: typeof ReactLeaflet.Popup;
   Polyline: typeof ReactLeaflet.Polyline;
   Tooltip: typeof ReactLeaflet.Tooltip;
+  ZoomControl: typeof ReactLeaflet.ZoomControl;
   L: typeof Leaflet;
   stopIcon: Leaflet.DivIcon;
 }
@@ -70,6 +71,7 @@ export default function MapView({
   zoom = DEFAULT_ZOOM,
   onMarkerPress,
   dark = false,
+  bottomInset = 0,
 }: MapViewProps) {
   // Color de trazo y de vehículo cuando los datos no traen uno: texto del tema.
   const fallbackColor = dark ? Palette.smoke : Palette.ink;
@@ -126,6 +128,7 @@ export default function MapView({
             Popup: reactLeaflet.Popup,
             Polyline: reactLeaflet.Polyline,
             Tooltip: reactLeaflet.Tooltip,
+            ZoomControl: reactLeaflet.ZoomControl,
             L,
             stopIcon,
           });
@@ -162,6 +165,10 @@ export default function MapView({
     if (tilePane) tilePane.style.filter = dark ? TILE_DARK_FILTER : '';
     mapInstance.getContainer().classList.toggle(MAP_DARK_CLASS, dark);
   }, [mapInstance, dark]);
+
+  useEffect(() => {
+    mapInstance?.getContainer().style.setProperty('--vb-bottom-inset', `${bottomInset}px`);
+  }, [mapInstance, bottomInset]);
 
   const declutterRafRef = useRef<number | null>(null);
   const scheduleDeclutter = useCallback((map: Leaflet.Map) => {
@@ -260,7 +267,7 @@ export default function MapView({
     return null;
   }
 
-  const { MapContainer, TileLayer, Marker, Popup, Polyline, Tooltip, stopIcon } = mapModules;
+  const { MapContainer, TileLayer, Marker, Popup, Polyline, Tooltip, ZoomControl, stopIcon } = mapModules;
 
   return (
     <MapContainer
@@ -268,9 +275,11 @@ export default function MapView({
       center={[center.lat, center.lng]}
       zoom={zoom}
       scrollWheelZoom
+      zoomControl={false}
       // zIndex 0 aísla los panes de Leaflet (z-index 400+): lo que se dibuje encima del mapa queda por delante.
       style={{ width: '100%', height: '100%', zIndex: 0 }}
     >
+      <ZoomControl position="bottomright" />
       <TileLayer attribution={TILE_ATTRIBUTION} url={TILE_URL} />
 
       {polylines.map((line) => (

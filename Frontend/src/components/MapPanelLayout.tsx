@@ -31,6 +31,7 @@ export default function MapPanelLayout({
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [expanded, setExpanded] = useState(false);
+  const [sheetHeight, setSheetHeight] = useState(0);
   const theme = useTheme();
   const dark = useColorScheme() === 'dark';
   const titleStyle = [Type.heading, { color: theme.text }];
@@ -70,12 +71,13 @@ export default function MapPanelLayout({
   return (
     <View style={[styles.narrowScreen, { backgroundColor: theme.background }]}>
       <View style={StyleSheet.absoluteFill}>
-        <MapView markers={markers} onMarkerPress={onMarkerPress} dark={dark} />
+        <MapView markers={markers} onMarkerPress={onMarkerPress} dark={dark} bottomInset={sheetHeight} />
       </View>
 
       <View style={[styles.floatingProfile, { top: insets.top + 12 }]}>{profileButton}</View>
 
       <View
+        onLayout={(event) => setSheetHeight(event.nativeEvent.layout.height)}
         style={[
           styles.sheet,
           { backgroundColor: theme.background, borderColor: theme.border },

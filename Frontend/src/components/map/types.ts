@@ -36,6 +36,9 @@ export interface MapViewProps {
   // Tema oscuro: invierte las teselas y usa los colores oscuros de la paleta.
   // Los marcadores y los trazos no se invierten. Sin esta prop se usa el tema claro.
   dark?: boolean;
+  // Alto en px que tapa algo flotante sobre el borde inferior del mapa: los controles de la
+  // esquina inferior derecha (zoom y atribución) se suben ese tanto.
+  bottomInset?: number;
 }
 
 // Zoom desde el que se muestran los rótulos de los paraderos.
