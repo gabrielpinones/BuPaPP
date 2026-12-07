@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import bcrypt from 'bcrypt';
 import { sequelize, applySqlitePragmas } from '../src/db/connection.js';
 import { createMigrator, createSeeder } from '../src/db/migrator.js';
-import { Driver, Route, Shift, Trip, User, Vehicle } from '../src/db/models/index.js';
+import { Driver, Notification, Route, Shift, Trip, User, Vehicle } from '../src/db/models/index.js';
 import { BCRYPT_ROUNDS } from '../src/config/constants.js';
 import {
   cancelShift,
@@ -227,5 +227,23 @@ describe('listado de turnos (ADM-03)', () => {
     expect(list.total).toBe(1);
     expect(list.items).toHaveLength(1);
     expect(list.items[0].trips.map((trip) => trip.sequence)).toEqual([1, 2, 3]);
+  });
+});
+
+describe('avisos de cambios al conductor (C75, NTF-02)', () => {
+  it('dos ediciones en el mismo milisegundo avisan dos veces', async () => {
+    const shift = await makeShift(20);
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+    await updateShift(shift.id, { scheduledEnd: tomorrowAt(20, 50).toISOString() });
+    await updateShift(shift.id, { scheduledEnd: tomorrowAt(20, 40).toISOString() });
+    const notices = await Notification.count({
+      where: {
+        userId: drivers.ana.id,
+        type: 'ASSIGNMENT_CHANGED',
+        relatedType: 'shift',
+        relatedId: shift.id,
+      },
+    });
+    expect(notices).toBe(2);
   });
 });

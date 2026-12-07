@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Op } from 'sequelize';
 import { Driver, Line, Route, Shift, Trip, User, Vehicle } from '../../db/models/index.js';
 import { sequelize } from '../../db/connection.js';
@@ -159,8 +160,8 @@ async function loadShiftWithTrips(shiftId) {
 
 // C75 y NTF-02: cada cambio avisa al conductor e indica qué información se
 // modificó: `detail` es el texto y `changes` el detalle por campo
-// ({ field, from, to }). La dedup_key lleva la marca del evento para que dos
-// ediciones distintas sí avisen dos veces.
+// ({ field, from, to }). La dedup_key lleva una marca única del evento para que
+// dos ediciones distintas sí avisen dos veces, aunque caigan en el mismo milisegundo.
 async function notifyDriverChange(shift, detail, { changes = [], driverIds } = {}) {
   await notifyUsers({
     userIds: driverIds ?? [shift.driverId],
@@ -169,7 +170,7 @@ async function notifyDriverChange(shift, detail, { changes = [], driverIds } = {
     payload: { shiftId: shift.id, detail, changes },
     relatedType: 'shift',
     relatedId: shift.id,
-    dedupKey: `ASSIGNMENT_CHANGED:shift:${shift.id}:${Date.now()}`,
+    dedupKey: `ASSIGNMENT_CHANGED:shift:${shift.id}:${randomUUID()}`,
   });
 }
 
@@ -375,7 +376,7 @@ export async function updateShift(shiftId, body) {
         payload: { shiftId: shift.id, detail, changes },
         relatedType: 'shift',
         relatedId: shift.id,
-        dedupKey: `ASSIGNMENT_CHANGED:shift:${shift.id}:${Date.now()}:removed`,
+        dedupKey: `ASSIGNMENT_CHANGED:shift:${shift.id}:${randomUUID()}:removed`,
       });
     }
   }
