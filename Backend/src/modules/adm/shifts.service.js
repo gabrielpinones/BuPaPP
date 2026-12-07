@@ -56,9 +56,22 @@ const OVERLAP_MESSAGES = {
   vehicleId: (range) => `El vehículo ya está asignado a un turno que se superpone (${range}) (C76)`,
 };
 
-async function assertResourceFree(column, id, { scheduledStart, scheduledEnd, excludeShiftId }) {
+const RESOURCE_MODELS = { driverId: Driver, vehicleId: Vehicle };
+
+// Corre dentro de la transacción que escribe el turno. Bloquear la fila del
+// conductor o del vehículo serializa a quienes asignan el mismo recurso: el
+// segundo espera el commit del primero y su chequeo ya ve el turno nuevo. En
+// SQLite el bloqueo se ignora y la cola de transacciones serializa igual.
+async function assertResourceFree(
+  column,
+  id,
+  { scheduledStart, scheduledEnd, excludeShiftId },
+  transaction,
+) {
+  await RESOURCE_MODELS[column].findByPk(id, { transaction, lock: transaction.LOCK.UPDATE });
   const overlap = await Shift.findOne({
     where: { [column]: id, ...OVERLAP_WHERE(scheduledStart, scheduledEnd, excludeShiftId) },
+    transaction,
   });
   if (overlap) {
     throw new ConflictError(
@@ -69,9 +82,11 @@ async function assertResourceFree(column, id, { scheduledStart, scheduledEnd, ex
   }
 }
 
-async function assertNoOverlap({ driverId, vehicleId, ...window }) {
-  await assertResourceFree('driverId', driverId, window);
-  await assertResourceFree('vehicleId', vehicleId, window);
+// Siempre conductor y luego vehículo: con un orden fijo de bloqueo dos
+// asignaciones no se esperan mutuamente (deadlock en PostgreSQL).
+async function assertNoOverlap({ driverId, vehicleId, ...window }, transaction) {
+  await assertResourceFree('driverId', driverId, window, transaction);
+  await assertResourceFree('vehicleId', vehicleId, window, transaction);
 }
 
 // C76: un viaje cae en el turno si inicia en [inicio, término).
@@ -196,12 +211,6 @@ export async function createShift(body, adminUser) {
       'El término del turno debe ser posterior al inicio',
     );
   }
-  await assertNoOverlap({
-    driverId: driver.userId,
-    vehicleId: vehicle.id,
-    scheduledStart,
-    scheduledEnd,
-  });
 
   // C76 en memoria: hora dentro del turno, secuencias únicas y orden
   // creciente (secuencia menor ⇒ hora menor o igual).
@@ -241,6 +250,10 @@ export async function createShift(body, adminUser) {
 
   let shift;
   await sequelize.transaction(async (transaction) => {
+    await assertNoOverlap(
+      { driverId: driver.userId, vehicleId: vehicle.id, scheduledStart, scheduledEnd },
+      transaction,
+    );
     shift = await Shift.create(
       {
         driverId: driver.userId,
@@ -304,21 +317,6 @@ export async function updateShift(shiftId, body) {
   const previousDriver = nextDriver
     ? await User.findByPk(shift.driverId, { attributes: ['name'] })
     : null;
-  await assertNoOverlap({
-    driverId: nextDriverId,
-    vehicleId: nextVehicleId,
-    scheduledStart: nextStart,
-    scheduledEnd: nextEnd,
-    excludeShiftId: shift.id,
-  });
-  // C76: si el horario se acorta, ningún viaje puede quedar fuera del turno.
-  for (const trip of shift.Trips) {
-    if (!startsWithinShift(trip.scheduledStart, nextStart, nextEnd)) {
-      throw new ConflictError(
-        `El horario del turno deja fuera al viaje ${trip.sequence}; ajústalo primero (C76)`,
-      );
-    }
-  }
   const { detail, changes } = describeShiftEdit(shift, {
     previousDriver,
     nextDriver,
@@ -328,11 +326,34 @@ export async function updateShift(shiftId, body) {
   });
   const previousDriverId = shift.driverId;
   const previousStart = shift.scheduledStart;
-  await shift.update({
-    driverId: nextDriverId,
-    vehicleId: nextVehicleId,
-    scheduledStart: nextStart,
-    scheduledEnd: nextEnd,
+  await sequelize.transaction(async (transaction) => {
+    await assertNoOverlap(
+      {
+        driverId: nextDriverId,
+        vehicleId: nextVehicleId,
+        scheduledStart: nextStart,
+        scheduledEnd: nextEnd,
+        excludeShiftId: shift.id,
+      },
+      transaction,
+    );
+    // C76: si el horario se acorta, ningún viaje puede quedar fuera del turno.
+    for (const trip of shift.Trips) {
+      if (!startsWithinShift(trip.scheduledStart, nextStart, nextEnd)) {
+        throw new ConflictError(
+          `El horario del turno deja fuera al viaje ${trip.sequence}; ajústalo primero (C76)`,
+        );
+      }
+    }
+    await shift.update(
+      {
+        driverId: nextDriverId,
+        vehicleId: nextVehicleId,
+        scheduledStart: nextStart,
+        scheduledEnd: nextEnd,
+      },
+      { transaction },
+    );
   });
   if (nextDriverId !== previousDriverId) {
     // El conductor anterior pudo suscribirse a los viajes del turno: ya no le corresponden.
@@ -487,14 +508,21 @@ export async function reassignVehicle(shiftId, body) {
   if (vehicle.id === shift.vehicleId) {
     throw new ConflictError('El turno ya usa ese vehículo');
   }
-  // El conductor no cambia: solo importa que el vehículo nuevo esté libre.
-  await assertResourceFree('vehicleId', vehicle.id, {
-    scheduledStart: shift.scheduledStart,
-    scheduledEnd: shift.scheduledEnd,
-    excludeShiftId: shift.id,
-  });
   const { detail, changes } = describeVehicleReassigned(shift, vehicle);
-  await shift.update({ vehicleId: vehicle.id });
+  await sequelize.transaction(async (transaction) => {
+    // El conductor no cambia: solo importa que el vehículo nuevo esté libre.
+    await assertResourceFree(
+      'vehicleId',
+      vehicle.id,
+      {
+        scheduledStart: shift.scheduledStart,
+        scheduledEnd: shift.scheduledEnd,
+        excludeShiftId: shift.id,
+      },
+      transaction,
+    );
+    await shift.update({ vehicleId: vehicle.id }, { transaction });
+  });
   await notifyDriverChange(shift, detail, { changes });
   return serializeShift(await loadShiftWithTrips(shift.id));
 }
