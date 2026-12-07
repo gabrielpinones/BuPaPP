@@ -174,17 +174,19 @@ describe('lote de GPS y cancelación simultánea (ciclos de vida)', () => {
       }
       return found;
     });
+    try {
+      // Supera P01: P02, el destino, pasa a ser el siguiente paradero.
+      const first = await batch(point(stops[0], stops[1]), point(stops[0], stops[1], 0.5));
+      expect(first.status).toBe(200);
+      expect(cancelled).toBe(true);
 
-    // Supera P01: P02, el destino, pasa a ser el siguiente paradero.
-    const first = await batch(point(stops[0], stops[1]), point(stops[0], stops[1], 0.5));
-    expect(first.status).toBe(200);
-    expect(cancelled).toBe(true);
-
-    const stored = await StopRequest.findByPk(requestId);
-    expect(stored.status).toBe('CLOSED');
-    expect(stored.closeReason).toBe('CANCELLED_BY_PASSENGER');
-    expect(await Notification.count({ where: { dedupKey: `STOP_NEXT:${requestId}` } })).toBe(0);
-    vi.restoreAllMocks();
+      const stored = await StopRequest.findByPk(requestId);
+      expect(stored.status).toBe('CLOSED');
+      expect(stored.closeReason).toBe('CANCELLED_BY_PASSENGER');
+      expect(await Notification.count({ where: { dedupKey: `STOP_NEXT:${requestId}` } })).toBe(0);
+    } finally {
+      vi.restoreAllMocks();
+    }
 
     const another = await requestStop(linkageId, guest, stops[3].id, 'clave-gps-cancelar-02');
     expect(another.status).toBe(201);
@@ -194,5 +196,34 @@ describe('lote de GPS y cancelación simultánea (ciclos de vida)', () => {
       Date.now() + 10000,
     );
     expect(second.status).toBe(200);
+  });
+});
+
+describe('cierre de contexto con cambio de estado concurrente (ciclos de vida)', () => {
+  it('si la solicitud pasa a PRÓXIMA entre la lectura y la escritura, igual queda CLOSED con el motivo del cierre', async () => {
+    const { guest, linkageId } = await newLinkage();
+    const created = await requestStop(linkageId, guest, stops[3].id, 'clave-cerrar-01');
+    expect(created.status).toBe(201);
+    expect(created.body.request.status).toBe('SENT');
+    const requestId = created.body.request.id;
+
+    const findAll = StopRequest.findAll.bind(StopRequest);
+    vi.spyOn(StopRequest, 'findAll').mockImplementationOnce(async (options) => {
+      const found = await findAll(options);
+      await StopRequest.update(
+        { status: 'NEXT' },
+        { where: { id: requestId }, transaction: options.transaction },
+      );
+      return found;
+    });
+
+    const unlinked = await post(`/api/v1/links/${linkageId}/unlink`, guest, {});
+    expect(unlinked.status).toBe(200);
+    expect(unlinked.body).toMatchObject({ endReason: 'UNLINKED', closedRequests: 1 });
+
+    const stored = await StopRequest.findByPk(requestId);
+    expect(stored.status).toBe('CLOSED');
+    expect(stored.closeReason).toBe('UNLINKED');
+    expect(stored.closedAt).not.toBeNull();
   });
 });

@@ -25,12 +25,13 @@ export function publishRequestEvents(events) {
   }
 }
 
-// Escribe la transición solo si la solicitud sigue en el estado leído: el
-// pasajero puede cancelarla entre la lectura y la escritura (C48). Devuelve
-// false si otra escritura se adelantó; entonces no se emite su evento.
-async function moveRequest(request, values, transaction) {
+// Escribe la transición solo si la solicitud sigue en `fromStatus` (por
+// defecto el estado leído: el pasajero puede cancelarla entre la lectura y la
+// escritura, C48). Devuelve false si otra escritura se adelantó; entonces no
+// se emite su evento.
+async function moveRequest(request, values, transaction, fromStatus = request.status) {
   const [updated] = await StopRequest.update(values, {
-    where: { id: request.id, status: request.status },
+    where: { id: request.id, status: fromStatus },
     transaction,
   });
   if (updated === 0) return false;
@@ -60,7 +61,8 @@ export async function closeTripContext({ tripId, reason, linkageId, transaction 
     });
     for (const request of open) {
       const closed = { status: 'CLOSED', closeReason: reason, closedAt };
-      if (!(await moveRequest(request, closed, transaction))) continue;
+      // Toda solicitud abierta se cierra aunque un lote de GPS la haya pasado a NEXT entretanto.
+      if (!(await moveRequest(request, closed, transaction, { [Op.ne]: 'CLOSED' }))) continue;
       events.push(requestEvent(tripId, request, 'CLOSED', reason));
     }
   }
