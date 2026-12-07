@@ -371,18 +371,17 @@ export async function cancelStopRequest({ auth, linkageId, requestId }) {
   const linkage = await ownedLinkage(auth, linkageId);
   const request = await StopRequest.findOne({ where: { id: requestId, linkageId: linkage.id } });
   if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'La solicitud no existe');
-  if (request.status !== 'SENT') {
+  // Condicional: el lote de GPS puede pasarla a PRÓXIMA después de la lectura.
+  const closed = { status: 'CLOSED', closeReason: 'CANCELLED_BY_PASSENGER', closedAt: new Date() };
+  const [updated] = await StopRequest.update(closed, { where: { id: request.id, status: 'SENT' } });
+  if (updated === 0) {
     throw new AppError(
       409,
       'REQUEST_NOT_SENT',
       'Solo puedes cancelarla mientras está ENVIADA; si ya es el siguiente paradero, el conductor la recibirá como próxima (C48)',
     );
   }
-  await request.update({
-    status: 'CLOSED',
-    closeReason: 'CANCELLED_BY_PASSENGER',
-    closedAt: new Date(),
-  });
+  request.set(closed);
   publishToTripRoom(linkage.tripId, 'request:status', {
     tripId: linkage.tripId,
     requestId: request.id,

@@ -7,7 +7,8 @@ import { clearRateLimits } from '../src/shared/rateLimit.js';
 import { RouteStop, Stop, StopRequest, Trip } from '../src/db/models/index.js';
 
 // Solicitudes de parada con escrituras concurrentes (auditoría): la clave de
-// idempotencia es por vinculación.
+// idempotencia es por vinculación y cancelar no pisa una solicitud que el GPS
+// acaba de pasar a PRÓXIMA.
 
 const app = createApp();
 const agent = () => request(app);
@@ -99,5 +100,33 @@ describe('clave de idempotencia por vinculación (C50)', () => {
     const response = await requestStop(linkageId, guest, stops[2].id, 'clave-reintento-02');
     expect(response.status).toBe(409);
     expect(response.body.error.code).toBe('IDEMPOTENCY_MISMATCH');
+  });
+});
+
+describe('cancelar solicitud (C48)', () => {
+  it('si el GPS la pasa a PRÓXIMA entre la lectura y la escritura, responde 409 y sigue PRÓXIMA', async () => {
+    const { guest, linkageId } = await newLinkage();
+    const created = await requestStop(linkageId, guest, stops[3].id, 'clave-cancelar-01');
+    expect(created.status).toBe(201);
+    expect(created.body.request.status).toBe('SENT');
+    const requestId = created.body.request.id;
+
+    const findOne = StopRequest.findOne.bind(StopRequest);
+    vi.spyOn(StopRequest, 'findOne').mockImplementationOnce(async (options) => {
+      const found = await findOne(options);
+      await StopRequest.update({ status: 'NEXT' }, { where: { id: requestId } });
+      return found;
+    });
+
+    const cancel = await post(
+      `/api/v1/links/${linkageId}/stop-requests/${requestId}/cancel`,
+      guest,
+      {},
+    );
+    expect(cancel.status).toBe(409);
+    expect(cancel.body.error.code).toBe('REQUEST_NOT_SENT');
+    const stored = await StopRequest.findByPk(requestId);
+    expect(stored.status).toBe('NEXT');
+    expect(stored.closeReason).toBeNull();
   });
 });
