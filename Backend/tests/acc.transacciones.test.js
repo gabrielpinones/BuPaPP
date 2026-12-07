@@ -45,7 +45,7 @@ import { createApp } from '../src/app.js';
 import { clearRateLimits } from '../src/shared/rateLimit.js';
 import { disconnectUser } from '../src/realtime/index.js';
 import { createDriverActivation } from '../src/modules/acc/auth.service.js';
-import { Driver, PushToken, User, VerificationToken } from '../src/db/models/index.js';
+import { Driver, Preference, PushToken, User, VerificationToken } from '../src/db/models/index.js';
 
 const app = createApp();
 const agent = () => request(app);
@@ -216,4 +216,52 @@ describe('cambio de clave en una sola transacción', () => {
     await activate().expect(200);
     await login('conductor.tx@voybus.cl', NEW_PASSWORD).expect(200);
   });
+});
+
+describe('registro en una sola transacción', () => {
+  const registrations = [
+    {
+      via: 'correo',
+      send: () =>
+        agent().post('/api/v1/auth/register').send({
+          name: 'Sin Preferencias',
+          email: 'tx.registro@correo.cl',
+          password: PASSWORD,
+          confirmPassword: PASSWORD,
+          termsAccepted: true,
+        }),
+      where: { email: 'tx.registro@correo.cl' },
+    },
+    {
+      via: 'teléfono',
+      send: () =>
+        agent().post('/api/v1/auth/register/phone').send({
+          name: 'Sin Preferencias',
+          phone: '+56933334444',
+          password: PASSWORD,
+          confirmPassword: PASSWORD,
+          termsAccepted: true,
+        }),
+      where: { phone: '+56933334444' },
+    },
+    {
+      via: 'Google',
+      send: () =>
+        agent().post('/api/v1/auth/google').send({ idToken: 'id-token-de-google-transaccion' }),
+      where: { email: 'google.tx@gmail.com' },
+    },
+  ];
+
+  it.each(registrations)(
+    'por $via: si fallan las preferencias no queda la cuenta',
+    async ({ send, where }) => {
+      vi.spyOn(Preference, 'create').mockRejectedValueOnce(injected());
+      await send().expect(500);
+      expect(await User.findOne({ where })).toBeNull();
+
+      await send().expect(201);
+      const user = await User.findOne({ where });
+      expect(await Preference.findOne({ where: { userId: user.id } })).not.toBeNull();
+    },
+  );
 });

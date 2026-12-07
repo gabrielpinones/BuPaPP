@@ -101,19 +101,25 @@ async function createUserBase({
   password,
   verifiedAt,
 }) {
-  const user = await User.create({
-    role,
-    name,
-    email: email ?? null,
-    phone: phone ?? null,
-    authProvider,
-    providerUserId: providerUserId ?? null,
-    passwordHash: password ? await bcrypt.hash(password, BCRYPT_ROUNDS) : null,
-    verifiedAt: verifiedAt ?? null,
-    termsAcceptedAt: new Date(),
+  const passwordHash = password ? await bcrypt.hash(password, BCRYPT_ROUNDS) : null;
+  return sequelize.transaction(async (transaction) => {
+    const user = await User.create(
+      {
+        role,
+        name,
+        email: email ?? null,
+        phone: phone ?? null,
+        authProvider,
+        providerUserId: providerUserId ?? null,
+        passwordHash,
+        verifiedAt: verifiedAt ?? null,
+        termsAcceptedAt: new Date(),
+      },
+      { transaction },
+    );
+    await Preference.create({ userId: user.id }, { transaction });
+    return user;
   });
-  await Preference.create({ userId: user.id });
-  return user;
 }
 
 // El correo llega normalizado desde schemas.js; sin correo se busca por teléfono.
