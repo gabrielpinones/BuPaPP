@@ -238,8 +238,8 @@ export function useNoticesFeed() {
     void loadFirstPage(filter, 'refresh');
   }, [filter, commitPendingDelete, loadFirstPage]);
 
-  const loadNextPage = useCallback(async () => {
-    if (loading || loadingMoreRef.current || moreError) return;
+  const loadNextPage = useCallback(async (force = false) => {
+    if (loading || loadingMoreRef.current || (moreError && !force)) return;
     if (items.length >= total) return;
 
     loadingMoreRef.current = true;
@@ -275,8 +275,7 @@ export function useNoticesFeed() {
   }, [filter, items.length, loading, moreError, page, total]);
 
   const retryNextPage = useCallback(() => {
-    setMoreError(null);
-    void loadNextPage();
+    void loadNextPage(true);
   }, [loadNextPage]);
 
   /** Marca leído de forma optimista; si el servidor falla, revierte. */
