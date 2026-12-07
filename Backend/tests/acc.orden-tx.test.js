@@ -2,8 +2,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import request from 'supertest';
 import bcrypt from 'bcrypt';
 
-// Los cuatro flujos que cambian la clave calculan el hash de bcrypt (~250 ms)
-// antes de abrir la transacción.
+// Los cuatro flujos que cambian la clave: bcrypt corre antes de abrir la
+// transacción y, dentro de ella, la fila del usuario se bloquea antes que el
+// token y las sesiones.
 const sentEmails = [];
 const sentSms = [];
 vi.mock('../src/shared/mailer.js', () => ({
@@ -91,7 +92,10 @@ const flows = {
     const token = new URL(
       sentEmails.filter((m) => m.kind === 'passwordReset').at(-1).url,
     ).searchParams.get('token');
-    return () => agent().post('/api/v1/auth/password/reset').send({ token, ...body });
+    return () =>
+      agent()
+        .post('/api/v1/auth/password/reset')
+        .send({ token, ...body });
   },
   'recuperar con SMS': async () => {
     n += 1;
@@ -112,7 +116,10 @@ const flows = {
       .expect(200);
     await agent().post('/api/v1/auth/recovery/phone').send({ phone }).expect(200);
     const { code } = sentSms.at(-1);
-    return () => agent().post('/api/v1/auth/recovery/phone/confirm').send({ phone, code, ...body });
+    return () =>
+      agent()
+        .post('/api/v1/auth/recovery/phone/confirm')
+        .send({ phone, code, ...body });
   },
   'cambiar la clave': async () => {
     n += 1;
@@ -141,7 +148,10 @@ const flows = {
     await Driver.create({ userId: driverUser.id, rut: `4444444${n}-4` });
     await createDriverActivation({ user: driverUser });
     const token = new URL(sentEmails.at(-1).url).searchParams.get('token');
-    return () => agent().post('/api/v1/auth/activate').send({ token, ...body });
+    return () =>
+      agent()
+        .post('/api/v1/auth/activate')
+        .send({ token, ...body });
   },
 };
 
@@ -175,4 +185,12 @@ describe.each(Object.keys(flows))('%s', (name) => {
     expect(events.indexOf('hash')).toBeLessThan(events.indexOf('tx'));
   });
 
+  it('bloquea la fila del usuario antes que el token y las sesiones', async () => {
+    const run = await flows[name]();
+    const events = traceCalls();
+    await run().expect(200);
+    const inTx = events.slice(events.indexOf('tx') + 1);
+    expect(inTx[0]).toBe('lock-user');
+    expect(inTx.indexOf('lock-user')).toBeLessThan(inTx.indexOf('token'));
+  });
 });

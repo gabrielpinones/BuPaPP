@@ -67,6 +67,13 @@ async function createSession(user) {
   return { token, expiresAt };
 }
 
+// Primer paso de toda transacción que cambia credenciales: bloquea la fila del
+// usuario antes que sus tokens y sesiones. Todos los flujos toman los locks en
+// este orden (usuario, token, sesiones); si no, uno que reclama el token y luego
+// escribe al usuario se cruza en PostgreSQL con otro que hace lo inverso.
+const lockUser = (userId, transaction) =>
+  User.findByPk(userId, { transaction, lock: transaction.LOCK.UPDATE });
+
 // Recibe el hash ya calculado: bcrypt tarda unos 250 ms y no debe correr con la
 // transacción abierta (retiene filas y, en SQLite, la cola de transacciones).
 async function setNewPassword(user, passwordHash, transaction) {
@@ -396,6 +403,7 @@ export async function resetPasswordWithToken({ token, password }) {
   const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
   // Todo o nada: si algo falla a mitad, el enlace sigue sirviendo y nada cambió.
   await sequelize.transaction(async (transaction) => {
+    await lockUser(user.id, transaction);
     // un solo uso (C19), también entre solicitudes simultáneas
     await claimToken(record, invalid, { transaction });
     await setNewPassword(user, passwordHash, transaction);
@@ -433,6 +441,7 @@ export async function confirmPhoneRecovery({ phone, code, password }) {
   await assertValidCode(record, code, { maxAttempts: RECOVERY_SMS_CODE.MAX_ATTEMPTS });
   const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
   await sequelize.transaction(async (transaction) => {
+    await lockUser(user.id, transaction);
     await claimToken(record, generic, { transaction });
     await setNewPassword(user, passwordHash, transaction);
     await revokeAllSessions(user.id, { transaction });
@@ -449,6 +458,7 @@ export async function changePassword(user, { currentPassword, password }) {
   );
   const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
   await sequelize.transaction(async (transaction) => {
+    await lockUser(user.id, transaction);
     await setNewPassword(user, passwordHash, transaction);
     // C16: la sesión se revoca al cambiar la contraseña
     await revokeAllSessions(user.id, { transaction });
@@ -464,6 +474,7 @@ export async function activateDriver({ token, password }) {
   if (user.role !== 'DRIVER') throw invalid;
   const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
   await sequelize.transaction(async (transaction) => {
+    await lockUser(user.id, transaction);
     // un solo uso, también entre solicitudes simultáneas
     await claimToken(record, invalid, { transaction });
     user.passwordHash = passwordHash;
