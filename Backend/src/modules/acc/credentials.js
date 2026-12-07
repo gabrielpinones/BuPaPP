@@ -22,8 +22,11 @@ export function generateNumericCode(length) {
 
 // Invalida los tokens del mismo tipo que sigan activos: solo el último
 // código vigente, sin borrar historial.
-export async function deactivatePreviousTokens(userId, type) {
-  await VerificationToken.update({ usedAt: new Date() }, { where: { userId, type, usedAt: null } });
+export async function deactivatePreviousTokens(userId, type, { transaction } = {}) {
+  await VerificationToken.update(
+    { usedAt: new Date() },
+    { where: { userId, type, usedAt: null }, transaction },
+  );
 }
 
 export async function createCodeToken({ user, type, channel, minutes }) {
@@ -93,10 +96,10 @@ export async function findLinkToken(type, token, invalid) {
 // solicitudes presentan el mismo enlace a la vez, solo una lo consume y la otra
 // recibe `invalid`. Hay que reclamarlo antes de actuar con él (guardar la
 // contraseña, activar la cuenta), no después de leerlo.
-export async function claimToken(record, invalid) {
+export async function claimToken(record, invalid, { transaction } = {}) {
   const [claimed] = await VerificationToken.update(
     { usedAt: new Date() },
-    { where: { id: record.id, usedAt: null } },
+    { where: { id: record.id, usedAt: null }, transaction },
   );
   if (claimed === 0) throw invalid;
 }
@@ -138,9 +141,10 @@ async function reserveCodeAttempt(recordId, maxAttempts) {
   return null;
 }
 
-// Valida el código de un token: vigencia, intentos y un solo uso (C10, C12, C20).
-// Si es correcto lo marca usado y devuelve el token; si no, lanza UnauthorizedError.
-export async function consumeValidCode(record, code, { maxAttempts }) {
+// Valida el código de un token sin consumirlo: vigencia e intentos (C10, C12, C20).
+// Si no es correcto lanza UnauthorizedError. El intento queda contado aunque lo
+// que siga falle: quien consume el token dentro de una transacción lo valida antes.
+export async function assertValidCode(record, code, { maxAttempts }) {
   const generic = new UnauthorizedError('El código no es válido');
   const exhausted = new UnauthorizedError('Agotaste los intentos; pide un código nuevo');
   if (!record || record.usedAt !== null) throw generic;
@@ -152,8 +156,13 @@ export async function consumeValidCode(record, code, { maxAttempts }) {
   if (!safeEqual(record.tokenHash, sha256(code))) {
     throw attempt >= maxAttempts ? exhausted : generic;
   }
-  // Un solo uso: si dos solicitudes aciertan a la vez, solo una lo marca.
-  await claimToken(record, generic);
+}
+
+// Valida el código y lo marca usado (un solo uso: si dos solicitudes aciertan a la
+// vez, solo una lo marca). Devuelve el token; si no, lanza UnauthorizedError.
+export async function consumeValidCode(record, code, { maxAttempts }) {
+  await assertValidCode(record, code, { maxAttempts });
+  await claimToken(record, new UnauthorizedError('El código no es válido'));
   return record;
 }
 
