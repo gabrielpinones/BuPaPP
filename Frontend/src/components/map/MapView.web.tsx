@@ -297,13 +297,11 @@ export default function MapView({
             key={marker.id}
             position={[marker.lat, marker.lng]}
             icon={iconsByMarkerId.get(marker.id) ?? stopIcon}
-            eventHandlers={
-              onMarkerPress
-                ? {
-                    click: () => onMarkerPress(marker),
-                  }
-                : undefined
-            }
+            title={marker.title}
+            eventHandlers={{
+              add: (event) => (event.target as Leaflet.Marker).getElement()?.setAttribute('aria-label', marker.title),
+              ...(onMarkerPress ? { click: () => onMarkerPress(marker) } : {}),
+            }}
           >
             <Popup>
               <div>

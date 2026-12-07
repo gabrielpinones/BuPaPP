@@ -161,7 +161,7 @@ export function buildMapHtml(dark: boolean): string {
           if (!item || typeof item.lat !== 'number' || typeof item.lng !== 'number') continue;
 
           var icon = item.kind === 'vehicle' ? (item.stale ? staleIcon : createVehicleIcon(item.color)) : stopIcon;
-          var marker = L.marker([item.lat, item.lng], { icon: icon });
+          var marker = L.marker([item.lat, item.lng], { icon: icon, title: String(item.title == null ? '' : item.title) });
           var popupHtml = '<strong>' + escapeHtml(item.title) + '</strong>' +
             (item.subtitle
               ? '<div class="vb-popup-sub">' + escapeHtml(item.subtitle) + '</div>'
@@ -183,11 +183,15 @@ export function buildMapHtml(dark: boolean): string {
             });
           }
 
-          (function (markerId) {
+          (function (markerId, markerTitle) {
+            marker.on('add', function (event) {
+              var el = event.target.getElement();
+              if (el) el.setAttribute('aria-label', markerTitle);
+            });
             marker.on('click', function () {
               postToApp({ type: 'marker', id: markerId });
             });
-          })(item.id);
+          })(item.id, String(item.title == null ? '' : item.title));
 
           marker.addTo(markerLayer);
         }

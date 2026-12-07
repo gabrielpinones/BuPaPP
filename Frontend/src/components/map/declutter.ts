@@ -6,8 +6,15 @@ function vbDeclutter(root) {
   if (!root || !root.querySelectorAll || !root.getBoundingClientRect) return;
   var nodes = root.querySelectorAll('.leaflet-tooltip.vb-label');
   var i;
+  // El rótulo repite el nombre accesible del marcador: se oculta al lector y se suelta el
+  // aria-describedby que Leaflet pone en el ícono, para que el nombre no se lea dos veces.
   for (i = 0; i < nodes.length; i++) {
     nodes[i].classList.remove('vb-label--hidden');
+    nodes[i].setAttribute('aria-hidden', 'true');
+    if (nodes[i].id) {
+      var described = root.querySelector('[aria-describedby="' + nodes[i].id + '"]');
+      if (described) described.removeAttribute('aria-describedby');
+    }
   }
   if (!nodes.length) return;
 
