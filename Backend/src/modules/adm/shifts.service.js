@@ -287,14 +287,14 @@ export async function createShift(body, adminUser) {
 }
 
 export async function updateShift(shiftId, body) {
-  const shift = await loadShiftWithTrips(shiftId);
-  if (shift.status !== 'SCHEDULED') {
-    throw new AppError(
+  const notScheduled = () =>
+    new AppError(
       409,
       'SHIFT_NOT_SCHEDULED',
       'Un turno en curso no se edita completo: solo sus viajes no iniciados o el vehículo (C75)',
     );
-  }
+  const shift = await loadShiftWithTrips(shiftId);
+  if (shift.status !== 'SCHEDULED') throw notScheduled();
   const nextDriverId = body.driverId ?? shift.driverId;
   const nextVehicleId = body.vehicleId ?? shift.vehicleId;
   const nextStart = body.scheduledStart ? new Date(body.scheduledStart) : shift.scheduledStart;
@@ -345,15 +345,19 @@ export async function updateShift(shiftId, body) {
         );
       }
     }
-    await shift.update(
-      {
-        driverId: nextDriverId,
-        vehicleId: nextVehicleId,
-        scheduledStart: nextStart,
-        scheduledEnd: nextEnd,
-      },
-      { transaction },
-    );
+    const next = {
+      driverId: nextDriverId,
+      vehicleId: nextVehicleId,
+      scheduledStart: nextStart,
+      scheduledEnd: nextEnd,
+    };
+    // Condicionado al estado leído: si el conductor lo inició entretanto, no se pisa.
+    const [updated] = await Shift.update(next, {
+      where: { id: shift.id, status: 'SCHEDULED' },
+      transaction,
+    });
+    if (updated === 0) throw notScheduled();
+    shift.set(next);
   });
   if (nextDriverId !== previousDriverId) {
     // El conductor anterior pudo suscribirse a los viajes del turno: ya no le corresponden.
@@ -380,20 +384,20 @@ export async function updateShift(shiftId, body) {
 // C75: un turno en curso no se cancela; solo se modifican sus viajes no
 // iniciados. El cancelado notifica al conductor.
 export async function cancelShift(shiftId) {
+  const notScheduled = () =>
+    new AppError(409, 'SHIFT_NOT_SCHEDULED', 'Un turno en curso no se cancela (C75)');
   const shift = await loadShiftWithTrips(shiftId);
-  if (shift.status !== 'SCHEDULED') {
-    throw new AppError(409, 'SHIFT_NOT_SCHEDULED', 'Un turno en curso no se cancela (C75)');
-  }
+  if (shift.status !== 'SCHEDULED') throw notScheduled();
   await sequelize.transaction(async (transaction) => {
-    for (const trip of shift.Trips) {
-      if (trip.status === 'SCHEDULED') {
-        await trip.update(
-          { status: 'CANCELLED', cancelReason: 'NOT_PERFORMED', actualEnd: new Date() },
-          { transaction },
-        );
-      }
-    }
-    await shift.update({ status: 'CANCELLED' }, { transaction });
+    const [updated] = await Shift.update(
+      { status: 'CANCELLED' },
+      { where: { id: shift.id, status: 'SCHEDULED' }, transaction },
+    );
+    if (updated === 0) throw notScheduled();
+    await Trip.update(
+      { status: 'CANCELLED', cancelReason: 'NOT_PERFORMED', actualEnd: new Date() },
+      { where: { shiftId: shift.id, status: 'SCHEDULED' }, transaction },
+    );
   });
   await notifyDriverChange(shift, 'turno cancelado');
   return serializeShift(await loadShiftWithTrips(shift.id));
@@ -424,9 +428,9 @@ export async function addTrip(shiftId, body) {
 export async function updateTrip(tripId, body) {
   const trip = await Trip.findByPk(tripId, { include: [{ model: Shift, required: true }] });
   if (!trip) throw new NotFoundError('El viaje no existe');
-  if (trip.status !== 'SCHEDULED') {
-    throw new AppError(409, 'TRIP_NOT_SCHEDULED', 'Solo se editan viajes no iniciados (C75)');
-  }
+  const notScheduled = () =>
+    new AppError(409, 'TRIP_NOT_SCHEDULED', 'Solo se editan viajes no iniciados (C75)');
+  if (trip.status !== 'SCHEDULED') throw notScheduled();
   const nextStart = body.scheduledStart ? new Date(body.scheduledStart) : trip.scheduledStart;
   const nextSequence = body.sequence ?? trip.sequence;
   const nextRoute = await assertTripFitsShift(
@@ -446,11 +450,10 @@ export async function updateTrip(tripId, body) {
     nextStart,
     nextSequence,
   });
-  await trip.update({
-    routeId: nextRoute.id,
-    scheduledStart: nextStart,
-    sequence: nextSequence,
-  });
+  const next = { routeId: nextRoute.id, scheduledStart: nextStart, sequence: nextSequence };
+  const [updated] = await Trip.update(next, { where: { id: trip.id, status: 'SCHEDULED' } });
+  if (updated === 0) throw notScheduled();
+  trip.set(next);
   if (changes.length > 0) {
     await notifyDriverChange(trip.Shift, detail, { changes });
   }
@@ -465,16 +468,18 @@ export async function cancelTrip(tripId) {
     include: [{ model: Shift, required: true, include: [{ model: Vehicle, required: true }] }],
   });
   if (!trip) throw new NotFoundError('El viaje no existe');
-  if (!['SCHEDULED', 'IN_PROGRESS'].includes(trip.status)) {
-    throw new AppError(409, 'TRIP_CLOSED', 'El viaje ya está cerrado');
-  }
+  const tripClosed = () => new AppError(409, 'TRIP_CLOSED', 'El viaje ya está cerrado');
+  if (!['SCHEDULED', 'IN_PROGRESS'].includes(trip.status)) throw tripClosed();
   const wasInProgress = trip.status === 'IN_PROGRESS';
   let events = [];
   await sequelize.transaction(async (transaction) => {
-    await trip.update(
+    // Condicionado al estado leído: si cambió entretanto, no se cancela ni se
+    // cierra un contexto VIA que ya no corresponde.
+    const [updated] = await Trip.update(
       { status: 'CANCELLED', cancelReason: 'ADMIN', actualEnd: new Date() },
-      { transaction },
+      { where: { id: trip.id, status: trip.status }, transaction },
     );
+    if (updated === 0) throw tripClosed();
     if (wasInProgress) {
       const closed = await closeTripContext({
         tripId: trip.id,
@@ -500,10 +505,10 @@ export async function cancelTrip(tripId) {
 // servicio, los viajes pendientes vuelven a estar disponibles (C60: el admin
 // «reasigna otro vehículo»).
 export async function reassignVehicle(shiftId, body) {
+  const closed = () =>
+    new AppError(409, 'SHIFT_CLOSED', 'El turno está cerrado; no admite cambios (C75)');
   const shift = await loadShiftWithTrips(shiftId);
-  if (!['SCHEDULED', 'IN_PROGRESS'].includes(shift.status)) {
-    throw new AppError(409, 'SHIFT_CLOSED', 'El turno está cerrado; no admite cambios (C75)');
-  }
+  if (!['SCHEDULED', 'IN_PROGRESS'].includes(shift.status)) throw closed();
   const vehicle = await loadAssignableVehicle(body.vehicleId);
   if (vehicle.id === shift.vehicleId) {
     throw new ConflictError('El turno ya usa ese vehículo');
@@ -521,7 +526,12 @@ export async function reassignVehicle(shiftId, body) {
       },
       transaction,
     );
-    await shift.update({ vehicleId: vehicle.id }, { transaction });
+    // Condicionado al estado leído, del que depende el texto del aviso.
+    const [updated] = await Shift.update(
+      { vehicleId: vehicle.id },
+      { where: { id: shift.id, status: shift.status }, transaction },
+    );
+    if (updated === 0) throw closed();
   });
   await notifyDriverChange(shift, detail, { changes });
   return serializeShift(await loadShiftWithTrips(shift.id));

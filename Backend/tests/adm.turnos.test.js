@@ -1,8 +1,15 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { sequelize, applySqlitePragmas } from '../src/db/connection.js';
 import { createMigrator, createSeeder } from '../src/db/migrator.js';
-import { Shift, User, Vehicle } from '../src/db/models/index.js';
-import { createShift } from '../src/modules/adm/shifts.service.js';
+import { Route, Shift, Trip, User, Vehicle } from '../src/db/models/index.js';
+import {
+  cancelShift,
+  cancelTrip,
+  createShift,
+  reassignVehicle,
+  updateShift,
+  updateTrip,
+} from '../src/modules/adm/shifts.service.js';
 
 // Carreras y bordes de los turnos desde administración (C75, C76): chequeos
 // de solape y de estado que deben valer aunque otro proceso escriba entre la
@@ -12,6 +19,7 @@ const MIN = 60000;
 let admin;
 let drivers; // carolina, pedro, ana del seed
 let vehicles; // V01..V10 ordenados
+let routeId;
 
 // Mañana, a la hora local indicada: lejos de los turnos en curso del seed.
 const tomorrowAt = (hour, minute = 0) => {
@@ -19,6 +27,18 @@ const tomorrowAt = (hour, minute = 0) => {
   date.setHours(hour, minute, 0, 0);
   return date;
 };
+
+// Cada prueba usa su propia franja horaria para no solaparse con las demás.
+const makeShift = (hour, overrides = {}) =>
+  Shift.create({
+    driverId: drivers.ana.id,
+    vehicleId: vehicles[1].id,
+    createdBy: admin.id,
+    scheduledStart: tomorrowAt(hour),
+    scheduledEnd: tomorrowAt(hour + 1),
+    status: 'SCHEDULED',
+    ...overrides,
+  });
 
 beforeAll(async () => {
   await applySqlitePragmas(sequelize);
@@ -31,6 +51,12 @@ beforeAll(async () => {
     ana: await User.findOne({ where: { email: 'ana.fuentes@voybus.cl' } }),
   };
   vehicles = await Vehicle.findAll({ order: [['identifier', 'ASC']] });
+  const seedShift = await Shift.findOne({ where: { driverId: drivers.carolina.id } });
+  ({ routeId } = await Trip.findOne({ where: { shiftId: seedShift.id } }));
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 afterAll(async () => {
@@ -75,5 +101,100 @@ describe('solape de turnos con creaciones simultáneas (C76)', () => {
       where: { vehicleId: vehicles[4].id, scheduledStart: tomorrowAt(11) },
     });
     expect(created).toBe(1);
+  });
+});
+
+// Entre la lectura del estado y la escritura, el conductor inicia o termina
+// el turno o el viaje: la escritura del admin no debe pisar ese estado.
+describe('cambios de estado concurrentes (C55, C75)', () => {
+  // Corre `change` justo antes de la primera llamada a `method` y luego el original.
+  function changeBefore(target, method, change) {
+    const original = target[method];
+    return vi.spyOn(target, method).mockImplementationOnce(async (...args) => {
+      await change();
+      return original.apply(target, args);
+    });
+  }
+
+  it('editar un turno que el conductor acaba de iniciar da 409 y no lo toca', async () => {
+    const shift = await makeShift(14);
+    changeBefore(Vehicle, 'findByPk', () =>
+      Shift.update({ status: 'IN_PROGRESS' }, { where: { id: shift.id } }),
+    );
+    await expect(updateShift(shift.id, { vehicleId: vehicles[7].id })).rejects.toMatchObject({
+      status: 409,
+      code: 'SHIFT_NOT_SCHEDULED',
+    });
+    const stored = await Shift.findByPk(shift.id);
+    expect(stored).toMatchObject({ status: 'IN_PROGRESS', vehicleId: vehicles[1].id });
+  });
+
+  it('cancelar un turno que el conductor acaba de iniciar da 409 y no toca sus viajes', async () => {
+    const shift = await makeShift(15);
+    const trip = await Trip.create({
+      shiftId: shift.id,
+      routeId,
+      sequence: 1,
+      scheduledStart: tomorrowAt(15, 10),
+    });
+    changeBefore(sequelize, 'transaction', () =>
+      Shift.update({ status: 'IN_PROGRESS' }, { where: { id: shift.id } }),
+    );
+    await expect(cancelShift(shift.id)).rejects.toMatchObject({
+      status: 409,
+      code: 'SHIFT_NOT_SCHEDULED',
+    });
+    expect(await Shift.findByPk(shift.id)).toMatchObject({ status: 'IN_PROGRESS' });
+    expect(await Trip.findByPk(trip.id)).toMatchObject({ status: 'SCHEDULED', cancelReason: null });
+  });
+
+  it('editar un viaje que el conductor acaba de iniciar da 409 y no lo toca', async () => {
+    const shift = await makeShift(16);
+    const trip = await Trip.create({
+      shiftId: shift.id,
+      routeId,
+      sequence: 1,
+      scheduledStart: tomorrowAt(16, 10),
+    });
+    changeBefore(Route, 'findByPk', () =>
+      Trip.update({ status: 'IN_PROGRESS' }, { where: { id: trip.id } }),
+    );
+    await expect(
+      updateTrip(trip.id, { scheduledStart: tomorrowAt(16, 20).toISOString() }),
+    ).rejects.toMatchObject({ status: 409, code: 'TRIP_NOT_SCHEDULED' });
+    const stored = await Trip.findByPk(trip.id);
+    expect(stored.status).toBe('IN_PROGRESS');
+    expect(+stored.scheduledStart).toBe(+tomorrowAt(16, 10));
+  });
+
+  it('cancelar un viaje que el conductor acaba de terminar da 409 y no lo toca', async () => {
+    const shift = await makeShift(17, { status: 'IN_PROGRESS' });
+    const trip = await Trip.create({
+      shiftId: shift.id,
+      routeId,
+      sequence: 1,
+      scheduledStart: tomorrowAt(17, 10),
+      status: 'IN_PROGRESS',
+    });
+    changeBefore(sequelize, 'transaction', () =>
+      Trip.update({ status: 'FINISHED' }, { where: { id: trip.id } }),
+    );
+    await expect(cancelTrip(trip.id)).rejects.toMatchObject({ status: 409, code: 'TRIP_CLOSED' });
+    expect(await Trip.findByPk(trip.id)).toMatchObject({ status: 'FINISHED', cancelReason: null });
+  });
+
+  it('cambiar el vehículo de un turno que acaba de cerrarse da 409 y no lo toca', async () => {
+    const shift = await makeShift(18);
+    changeBefore(Vehicle, 'findByPk', () =>
+      Shift.update({ status: 'FINISHED' }, { where: { id: shift.id } }),
+    );
+    await expect(reassignVehicle(shift.id, { vehicleId: vehicles[8].id })).rejects.toMatchObject({
+      status: 409,
+      code: 'SHIFT_CLOSED',
+    });
+    expect(await Shift.findByPk(shift.id)).toMatchObject({
+      status: 'FINISHED',
+      vehicleId: vehicles[1].id,
+    });
   });
 });
