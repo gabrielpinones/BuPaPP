@@ -1,0 +1,124 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { sequelize, applySqlitePragmas } from '../src/db/connection.js';
+import { createMigrator, createSeeder } from '../src/db/migrator.js';
+import { Notification, Shift, Stop, Trip, User, Vehicle } from '../src/db/models/index.js';
+import {
+  createLine,
+  createRoute,
+  deactivateLine,
+  deactivateRoute,
+} from '../src/modules/adm/network.service.js';
+
+// Regresiones de la gestión de red (ADM-01) de la Fase 6: cancelación de
+// viajes futuros, texto de búsqueda, caché de líneas del tiempo real y
+// atomicidad de la edición de recorridos.
+
+const admin = { id: 1 };
+const MIN = 60000;
+const schedules = [{ dayOfWeek: 1, startTime: '07:00', endTime: '22:00' }];
+const tomorrowAt = (hour, minute = 0) => {
+  const date = new Date(Date.now() + 24 * 60 * MIN);
+  date.setHours(hour, minute, 0, 0);
+  return date;
+};
+
+let drivers;
+let vehicles;
+let stops;
+let codeCounter = 0;
+const nextCode = () => `R${(codeCounter += 1)}`;
+
+beforeAll(async () => {
+  await applySqlitePragmas(sequelize);
+  await createMigrator(sequelize).up();
+  await createSeeder(sequelize).up();
+  drivers = {
+    ana: await User.findOne({ where: { email: 'ana.fuentes@voybus.cl' } }),
+    pedro: await User.findOne({ where: { email: 'pedro.soto@voybus.cl' } }),
+  };
+  vehicles = await Vehicle.findAll({ order: [['identifier', 'ASC']] });
+  stops = await Stop.findAll({ limit: 4, order: [['id', 'ASC']] });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+afterAll(async () => {
+  await sequelize.close();
+});
+
+async function lineWithRoute() {
+  const line = await createLine({ code: nextCode(), name: 'Línea de red', color: '#112233' });
+  const route = await createRoute(
+    {
+      lineId: line.id,
+      direction: 'OUTBOUND',
+      stops: stops.slice(0, 3).map((stop) => ({ stopId: stop.id })),
+      schedules,
+    },
+    admin,
+  );
+  return { line, route };
+}
+
+async function scheduledTrip(routeId, driver, vehicle, hour) {
+  const shift = await Shift.create({
+    driverId: driver.id,
+    vehicleId: vehicle.id,
+    createdBy: admin.id,
+    scheduledStart: tomorrowAt(hour),
+    scheduledEnd: tomorrowAt(hour + 1),
+    status: 'SCHEDULED',
+  });
+  return Trip.create({
+    shiftId: shift.id,
+    routeId,
+    sequence: 1,
+    scheduledStart: tomorrowAt(hour, 10),
+    status: 'SCHEDULED',
+  });
+}
+
+describe('desactivar con force cancela solo los viajes que siguen programados (C66)', () => {
+  it.each([
+    [
+      'línea',
+      async ({ line }) => deactivateLine(line.id, { force: true }, admin),
+      (ctx) => ctx.line.id,
+    ],
+    [
+      'recorrido',
+      async ({ route }) => deactivateRoute(route.id, { force: true }, admin),
+      (ctx) => ctx.line.id,
+    ],
+  ])(
+    '%s: un viaje que inició tras la lectura sigue en curso y no se avisa',
+    async (_name, deactivate) => {
+      const ctx = await lineWithRoute();
+      const cancelled = await scheduledTrip(ctx.route.id, drivers.ana, vehicles[3], 2);
+      const started = await scheduledTrip(ctx.route.id, drivers.pedro, vehicles[4], 4);
+
+      const original = sequelize.transaction.bind(sequelize);
+      vi.spyOn(sequelize, 'transaction').mockImplementationOnce(async (...args) => {
+        await Trip.update(
+          { status: 'IN_PROGRESS', actualStart: new Date() },
+          { where: { id: started.id } },
+        );
+        return original(...args);
+      });
+
+      await deactivate(ctx);
+
+      expect(await Trip.findByPk(cancelled.id)).toMatchObject({
+        status: 'CANCELLED',
+        cancelReason: 'FORCED_DEACTIVATION',
+      });
+      expect((await Trip.findByPk(started.id)).status).toBe('IN_PROGRESS');
+      const notified = await Notification.findAll({
+        where: { type: 'ASSIGNMENT_CHANGED', relatedType: 'line', relatedId: ctx.line.id },
+      });
+      expect(notified.map((notice) => notice.userId)).toEqual([drivers.ana.id]);
+    },
+  );
+});

@@ -127,14 +127,18 @@ function futureTripsConflict(code, message, trips) {
 }
 
 // Cancela los viajes futuros (FORCED_DEACTIVATION) dentro de la transacción del
-// llamador.
+// llamador y devuelve los que de verdad cambiaron: uno que inició entre la
+// lectura y esta transacción ya no está SCHEDULED y se deja intacto.
 async function cancelFutureTrips(trips, { transaction }) {
+  const cancelled = [];
   for (const trip of trips) {
-    await trip.update(
+    const [changed] = await Trip.update(
       { status: 'CANCELLED', cancelReason: 'FORCED_DEACTIVATION', actualEnd: new Date() },
-      { transaction },
+      { where: { id: trip.id, status: 'SCHEDULED' }, transaction },
     );
+    if (changed > 0) cancelled.push(trip);
   }
+  return cancelled;
 }
 
 // C66: se avisa a los conductores de los viajes cancelados.
@@ -167,21 +171,22 @@ export async function deactivateLine(lineId, { force }, adminUser) {
       affected,
     );
   }
+  let cancelled;
   await sequelize.transaction(async (transaction) => {
-    await cancelFutureTrips(affected, { transaction });
+    cancelled = await cancelFutureTrips(affected, { transaction });
     await line.update(
       { status: 'INACTIVE', statusReason: null, expectedResumeAt: null },
       { transaction },
     );
   });
-  await notifyDriversOfCancelledTrips(affected, {
+  await notifyDriversOfCancelledTrips(cancelled, {
     message: `La línea ${line.code} fue desactivada y tus viajes programados fueron cancelados (C66)`,
     payload: { lineId: line.id, lineCode: line.code },
     lineId: line.id,
     dedupKey: `LINE_DEACTIVATED:${line.id}`,
   });
   logger.info(
-    `Línea ${line.id} desactivada por admin ${adminUser.id} (C66), viajes cancelados: ${affected.length}`,
+    `Línea ${line.id} desactivada por admin ${adminUser.id} (C66), viajes cancelados: ${cancelled.length}`,
   );
   return lineSummary(await Line.findByPk(line.id));
 }
@@ -415,18 +420,19 @@ export async function deactivateRoute(routeId, { force }, adminUser) {
       affected,
     );
   }
+  let cancelled;
   await sequelize.transaction(async (transaction) => {
-    await cancelFutureTrips(affected, { transaction });
+    cancelled = await cancelFutureTrips(affected, { transaction });
     await route.update({ isActive: false }, { transaction });
   });
-  await notifyDriversOfCancelledTrips(affected, {
+  await notifyDriversOfCancelledTrips(cancelled, {
     message: 'Un recorrido fue desactivado y tus viajes programados en él fueron cancelados (C66)',
     payload: { lineId: route.lineId, routeId: route.id },
     lineId: route.lineId,
     dedupKey: `ROUTE_DEACTIVATED:${route.id}`,
   });
   logger.info(
-    `Recorrido ${route.id} desactivado por admin ${adminUser.id} (C66), viajes cancelados: ${affected.length}`,
+    `Recorrido ${route.id} desactivado por admin ${adminUser.id} (C66), viajes cancelados: ${cancelled.length}`,
   );
   return routeSummary(await loadRouteWithDetails(route.id));
 }
