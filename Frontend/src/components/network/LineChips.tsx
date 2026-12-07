@@ -80,15 +80,22 @@ export function LineChips({ lines, selectedLineId, onSelect, onOpenFavorites }: 
   );
 }
 
+// El ScrollView recorta lo que sale de su caja: el anillo de foco (grosor + separación de 2 px,
+// ver useKeyboardFocusRing) cabe en este margen interior, compensado afuera para no mover el diseño.
+const FOCUS_ROOM = Border.focus + 2;
+
 const styles = StyleSheet.create({
   scroll: {
-    marginTop: 12,
+    marginTop: 12 - FOCUS_ROOM,
+    marginHorizontal: -FOCUS_ROOM,
+    marginBottom: -FOCUS_ROOM,
   },
   content: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
-    paddingRight: Spacing.one,
+    padding: FOCUS_ROOM,
+    paddingRight: Spacing.one + FOCUS_ROOM,
   },
   chip: {
     flexDirection: 'row',
