@@ -194,3 +194,21 @@ describe.each(Object.keys(flows))('%s', (name) => {
     expect(inTx.indexOf('lock-user')).toBeLessThan(inTx.indexOf('token'));
   });
 });
+
+describe.each(['recuperar con enlace', 'recuperar con SMS', 'cambiar la clave'])('%s', (name) => {
+  it('escribe sobre la fila bloqueada: la versión parte del valor actual', async () => {
+    const run = await flows[name]();
+    const versions = async () =>
+      Object.fromEntries((await User.findAll()).map((u) => [u.id, u.passwordVersion]));
+    const before = await versions();
+    const original = sequelize.transaction;
+    vi.spyOn(sequelize, 'transaction').mockImplementation(async function concurrent(...args) {
+      await User.increment('passwordVersion', { where: {} });
+      return original.apply(this, args);
+    });
+    await run().expect(200);
+    const after = await versions();
+    const steps = Object.keys(after).map((id) => after[id] - before[id]);
+    expect(steps.filter((step) => step === 2)).toHaveLength(1);
+  });
+});
