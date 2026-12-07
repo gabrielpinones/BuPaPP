@@ -406,7 +406,7 @@ describe('stop_requests', () => {
     });
   });
 
-  it('la clave de idempotencia no se repite (C50)', async () => {
+  it('la clave de idempotencia no se repite en la vinculación (C50)', async () => {
     await StopRequest.create({
       linkageId: linkage.id,
       stopId: stops[2].id,
@@ -426,7 +426,7 @@ describe('stop_requests', () => {
         requestedAt: now(),
         closedAt: now(),
       }),
-      /UNIQUE constraint failed: stop_requests\.idempotency_key/,
+      /UNIQUE constraint failed: stop_requests\.linkage_id, stop_requests\.idempotency_key/,
     );
   });
 });

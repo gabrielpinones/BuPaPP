@@ -4,7 +4,8 @@ import { CLOSE_REASON, REQUEST_STATUS } from '../enums.js';
 // Solicitud de parada de una vinculación (C48, C50, C52): se cancela solo
 // mientras está SENT y hay una sola solicitud abierta por vinculación
 // (índice parcial en la migración). La clave de idempotencia evita duplicar
-// solicitudes por reintentos del cliente (C50).
+// solicitudes por reintentos del cliente (C50) y es única por vinculación
+// (índice de la migración 012).
 export function defineStopRequest(sequelize) {
   return sequelize.define(
     'StopRequest',
@@ -18,7 +19,7 @@ export function defineStopRequest(sequelize) {
         defaultValue: 'SENT',
       },
       closeReason: { type: DataTypes.ENUM(...CLOSE_REASON), allowNull: true },
-      idempotencyKey: { type: DataTypes.STRING, allowNull: true, unique: true },
+      idempotencyKey: { type: DataTypes.STRING, allowNull: true },
       requestedAt: { type: DataTypes.DATE, allowNull: false },
       closedAt: { type: DataTypes.DATE, allowNull: true },
     },

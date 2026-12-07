@@ -246,23 +246,26 @@ export async function getLinkageState({ auth, linkageId }) {
   };
 }
 
-// VIA-02: solicitar parada (C48 a C52). La clave de idempotencia (header
-// Idempotency-Key, C50) evita duplicados por reintentos del cliente.
-export async function createStopRequest({ auth, linkageId, stopId, idempotencyKey }) {
-  const linkage = await ownedLinkage(auth, linkageId);
-  requireActive(linkage);
-
-  const duplicated = await StopRequest.findOne({ where: { idempotencyKey } });
-  if (duplicated) {
-    if (duplicated.linkageId === linkage.id && duplicated.stopId === stopId) {
-      return { request: serializeRequest(duplicated), duplicated: true };
-    }
+function replayDuplicate(duplicated, stopId) {
+  if (duplicated.stopId !== stopId) {
     throw new AppError(
       409,
       'IDEMPOTENCY_MISMATCH',
       'La clave de idempotencia ya se usó con otro destino',
     );
   }
+  return { request: serializeRequest(duplicated), duplicated: true };
+}
+
+// VIA-02: solicitar parada (C48 a C52). La clave de idempotencia (header
+// Idempotency-Key, C50) evita duplicados por reintentos del cliente.
+export async function createStopRequest({ auth, linkageId, stopId, idempotencyKey }) {
+  const linkage = await ownedLinkage(auth, linkageId);
+  requireActive(linkage);
+
+  const sameKey = { linkageId: linkage.id, idempotencyKey };
+  const duplicated = await StopRequest.findOne({ where: sameKey });
+  if (duplicated) return replayDuplicate(duplicated, stopId);
 
   const open = await StopRequest.findOne({
     where: { linkageId: linkage.id, status: { [Op.ne]: 'CLOSED' } },
@@ -340,10 +343,12 @@ export async function createStopRequest({ auth, linkageId, stopId, idempotencyKe
       requestedAt: new Date(),
     });
   } catch (err) {
-    if (err.name === 'SequelizeUniqueConstraintError') {
-      throw new AppError(409, 'OPEN_REQUEST_EXISTS', 'Ya tienes una solicitud abierta');
-    }
-    throw err;
+    if (err.name !== 'SequelizeUniqueConstraintError') throw err;
+    // Un reintento simultáneo con la misma clave ganó la carrera: se responde lo
+    // que creó. Si no, chocó con otra solicitud abierta de la vinculación.
+    const winner = await StopRequest.findOne({ where: sameKey });
+    if (winner) return replayDuplicate(winner, stopId);
+    throw new AppError(409, 'OPEN_REQUEST_EXISTS', 'Ya tienes una solicitud abierta');
   }
 
   const created = await StopRequest.findByPk(request.id, { include: [{ model: Stop }] });
