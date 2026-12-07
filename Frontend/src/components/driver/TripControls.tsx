@@ -37,23 +37,20 @@ export function TripControls({
           : 'Sin viaje en curso.'}
       </Text>
 
-      <Button label="Iniciar viaje" disabled={busy || !!tripInProgress || !nextTrip} onPress={onStartTrip} />
-
-      {tripInProgress && (
-        <TextField
-          label="Motivo (obligatorio si terminas antes del último paradero)"
-          value={endNote}
-          onChangeText={onChangeEndNote}
-          multiline
-          textAlignVertical="top"
-        />
+      {tripInProgress ? (
+        <>
+          <TextField
+            label="Motivo (obligatorio si terminas antes del último paradero)"
+            value={endNote}
+            onChangeText={onChangeEndNote}
+            multiline
+            textAlignVertical="top"
+          />
+          <Button variant="secondary" label="Finalizar viaje" disabled={busy} onPress={onFinishTrip} />
+        </>
+      ) : (
+        <Button label="Iniciar viaje" disabled={busy || !nextTrip} onPress={onStartTrip} />
       )}
-      <Button
-        variant="secondary"
-        label="Finalizar viaje"
-        disabled={busy || !tripInProgress}
-        onPress={onFinishTrip}
-      />
       <Button
         variant="secondary"
         label="Finalizar turno"
