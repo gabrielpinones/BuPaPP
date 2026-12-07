@@ -491,6 +491,22 @@ describe('lotes fuera de orden (auditoría)', () => {
     }
     await trip.update({ status: 'FINISHED', actualEnd: new Date() });
   });
+
+  it('los dos primeros lotes simultáneos de un viaje aún sin paraderos copiados responden 200', async () => {
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const trip = await freshTrip();
+      const { older, newer } = batches();
+      try {
+        const responses = await Promise.all([
+          postLocations(trip.id, driverToken, newer),
+          postLocations(trip.id, driverToken, older),
+        ]);
+        expect(responses.map((response) => response.status)).toEqual([200, 200]);
+      } finally {
+        await trip.update({ status: 'FINISHED', actualEnd: new Date() });
+      }
+    }
+  });
 });
 
 describe('estado actual por REST (RED-03*, ADM-04)', () => {
