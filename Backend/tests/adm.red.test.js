@@ -6,7 +6,16 @@ import { sequelize, applySqlitePragmas } from '../src/db/connection.js';
 import { createMigrator, createSeeder } from '../src/db/migrator.js';
 import { createApp } from '../src/app.js';
 import { attachRealtime } from '../src/realtime/index.js';
-import { Notification, Shift, Stop, Trip, User, Vehicle } from '../src/db/models/index.js';
+import {
+  Notification,
+  Route,
+  RouteStop,
+  Shift,
+  Stop,
+  Trip,
+  User,
+  Vehicle,
+} from '../src/db/models/index.js';
 import {
   createLine,
   createRoute,
@@ -15,6 +24,7 @@ import {
   deactivateRoute,
   deleteLine,
   updateLine,
+  updateRoute,
   updateStop,
 } from '../src/modules/adm/network.service.js';
 import { search } from '../src/modules/red/search.service.js';
@@ -191,5 +201,36 @@ describe('línea eliminada en el tiempo real', () => {
     await deleteLine(line.id);
 
     expect(await subscribe(await connect(), line.id)).toEqual({ ok: false });
+  });
+});
+
+describe('editar paraderos de un recorrido es atómico (C65)', () => {
+  it('si falla el reinicio de la geometría, los paraderos quedan como estaban', async () => {
+    const { route } = await lineWithRoute();
+    const geometry = {
+      type: 'LineString',
+      coordinates: [
+        [-70.4, -23.65],
+        [-70.41, -23.66],
+      ],
+    };
+    await Route.update(
+      { geometry, geometryStatus: 'READY', distanceM: 1500 },
+      { where: { id: route.id } },
+    );
+    const before = (
+      await RouteStop.findAll({ where: { routeId: route.id }, order: [['stopOrder', 'ASC']] })
+    ).map((routeStop) => routeStop.stopId);
+
+    vi.spyOn(Route, 'update').mockRejectedValueOnce(new Error('falla inyectada'));
+    await expect(
+      updateRoute(route.id, { stops: stops.map((stop) => ({ stopId: stop.id })) }, admin),
+    ).rejects.toThrow('falla inyectada');
+
+    const after = (
+      await RouteStop.findAll({ where: { routeId: route.id }, order: [['stopOrder', 'ASC']] })
+    ).map((routeStop) => routeStop.stopId);
+    expect(after).toEqual(before);
+    expect((await Route.scope('withGeometry').findByPk(route.id)).geometryStatus).toBe('READY');
   });
 });

@@ -377,6 +377,14 @@ export async function updateRoute(routeId, { stops, schedules }, adminUser) {
           { transaction },
         );
       }
+      if (stopsChanged) {
+        // C65: la geometría guardada ya no representa el recorrido: se descarta
+        // y vuelve a PENDING, en la misma transacción que los paraderos.
+        await Route.update(
+          { geometry: null, distanceM: null, estimatedDurationS: null, geometryStatus: 'PENDING' },
+          { where: { id: route.id }, transaction },
+        );
+      }
     }
     if (schedules) {
       assertSchedules(schedules);
@@ -395,13 +403,7 @@ export async function updateRoute(routeId, { stops, schedules }, adminUser) {
     }
   });
   if (stopsChanged) {
-    // C65: los paraderos cambiaron, así que la geometría guardada ya no
-    // representa el recorrido: se descarta y vuelve a PENDING (con proveedor
-    // se recalcula de inmediato y queda READY).
-    await Route.update(
-      { geometry: null, distanceM: null, estimatedDurationS: null, geometryStatus: 'PENDING' },
-      { where: { id: route.id } },
-    );
+    // Con proveedor se recalcula de inmediato y queda READY.
     try {
       await recalculateRoute(route.id);
     } catch (err) {
