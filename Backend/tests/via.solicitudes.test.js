@@ -4,7 +4,7 @@ import { sequelize, applySqlitePragmas } from '../src/db/connection.js';
 import { createMigrator, createSeeder } from '../src/db/migrator.js';
 import { createApp } from '../src/app.js';
 import { clearRateLimits } from '../src/shared/rateLimit.js';
-import { RouteStop, Stop, StopRequest, Trip } from '../src/db/models/index.js';
+import { Notification, RouteStop, Stop, StopRequest, Trip } from '../src/db/models/index.js';
 
 // Solicitudes de parada con escrituras concurrentes (auditoría): la clave de
 // idempotencia es por vinculación y cancelar no pisa una solicitud que el GPS
@@ -14,6 +14,8 @@ const app = createApp();
 const agent = () => request(app);
 
 let stops;
+let trip;
+let driverToken;
 
 async function newGuest() {
   const response = await agent().post('/api/v1/guest/sessions').expect(201);
@@ -39,13 +41,19 @@ beforeAll(async () => {
   await createMigrator(sequelize).up();
   await createSeeder(sequelize).up();
 
-  const trip = await Trip.findOne({ where: { status: 'IN_PROGRESS' }, order: [['id', 'ASC']] });
+  trip = await Trip.findOne({ where: { status: 'IN_PROGRESS' }, order: [['id', 'ASC']] });
   const routeStops = await RouteStop.findAll({
     where: { routeId: trip.routeId },
     order: [['stopOrder', 'ASC']],
     include: [{ model: Stop, required: true }],
   });
   stops = routeStops.map((routeStop) => routeStop.Stop);
+
+  const login = await agent()
+    .post('/api/v1/auth/login')
+    .send({ identifier: 'carolina.rojas@voybus.cl', password: process.env.ADMIN_SEED_PASSWORD });
+  expect(login.status).toBe(200);
+  driverToken = login.body.token;
 });
 
 beforeEach(() => {
@@ -128,5 +136,63 @@ describe('cancelar solicitud (C48)', () => {
     const stored = await StopRequest.findByPk(requestId);
     expect(stored.status).toBe('NEXT');
     expect(stored.closeReason).toBeNull();
+  });
+});
+
+describe('lote de GPS y cancelación simultánea (ciclos de vida)', () => {
+  const point = (stop, next, t = 0) => ({
+    latitude: Number(stop.latitude) + (Number(next.latitude) - Number(stop.latitude)) * t,
+    longitude: Number(stop.longitude) + (Number(next.longitude) - Number(stop.longitude)) * t,
+  });
+  const batch = (from, to, baseTime = Date.now()) =>
+    post(`/api/v1/driver/trips/${trip.id}/locations`, driverToken, {
+      locations: [
+        { ...from, accuracyM: 5, recordedAt: new Date(baseTime).toISOString() },
+        { ...to, accuracyM: 5, recordedAt: new Date(baseTime + 5000).toISOString() },
+      ],
+    });
+
+  it('si el pasajero cancela entre la lectura y la escritura, el lote no la pasa a PRÓXIMA', async () => {
+    const { guest, linkageId } = await newLinkage();
+    const created = await requestStop(linkageId, guest, stops[1].id, 'clave-gps-cancelar-01');
+    expect(created.status).toBe(201);
+    expect(created.body.request.status).toBe('SENT');
+    const requestId = created.body.request.id;
+
+    const findAll = StopRequest.findAll.bind(StopRequest);
+    let cancelled = false;
+    vi.spyOn(StopRequest, 'findAll').mockImplementation(async (options) => {
+      const found = await findAll(options);
+      if (!cancelled && found.some((row) => row.id === requestId)) {
+        cancelled = true;
+        const cancel = await post(
+          `/api/v1/links/${linkageId}/stop-requests/${requestId}/cancel`,
+          guest,
+          {},
+        );
+        expect(cancel.status).toBe(200);
+      }
+      return found;
+    });
+
+    // Supera P01: P02, el destino, pasa a ser el siguiente paradero.
+    const first = await batch(point(stops[0], stops[1]), point(stops[0], stops[1], 0.5));
+    expect(first.status).toBe(200);
+    expect(cancelled).toBe(true);
+
+    const stored = await StopRequest.findByPk(requestId);
+    expect(stored.status).toBe('CLOSED');
+    expect(stored.closeReason).toBe('CANCELLED_BY_PASSENGER');
+    expect(await Notification.count({ where: { dedupKey: `STOP_NEXT:${requestId}` } })).toBe(0);
+    vi.restoreAllMocks();
+
+    const another = await requestStop(linkageId, guest, stops[3].id, 'clave-gps-cancelar-02');
+    expect(another.status).toBe(201);
+    const second = await batch(
+      point(stops[0], stops[1], 0.6),
+      point(stops[0], stops[1], 0.7),
+      Date.now() + 10000,
+    );
+    expect(second.status).toBe(200);
   });
 });

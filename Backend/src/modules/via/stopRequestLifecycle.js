@@ -25,6 +25,19 @@ export function publishRequestEvents(events) {
   }
 }
 
+// Escribe la transición solo si la solicitud sigue en el estado leído: el
+// pasajero puede cancelarla entre la lectura y la escritura (C48). Devuelve
+// false si otra escritura se adelantó; entonces no se emite su evento.
+async function moveRequest(request, values, transaction) {
+  const [updated] = await StopRequest.update(values, {
+    where: { id: request.id, status: request.status },
+    transaction,
+  });
+  if (updated === 0) return false;
+  request.set(values);
+  return true;
+}
+
 // Cierra el contexto VIA de un viaje que termina o se cancela (ciclos de
 // vida): las vinculaciones activas quedan con endReason TRIP_FINISHED o
 // TRIP_CANCELLED y las solicitudes abiertas con el mismo closeReason. Corre
@@ -46,7 +59,8 @@ export async function closeTripContext({ tripId, reason, linkageId, transaction 
       transaction,
     });
     for (const request of open) {
-      await request.update({ status: 'CLOSED', closeReason: reason, closedAt }, { transaction });
+      const closed = { status: 'CLOSED', closeReason: reason, closedAt };
+      if (!(await moveRequest(request, closed, transaction))) continue;
       events.push(requestEvent(tripId, request, 'CLOSED', reason));
     }
   }
@@ -82,14 +96,15 @@ export async function advanceStopRequests({ tripId, transaction }) {
       // El vehículo superó el destino (o lo saltó sin registro): la
       // solicitud se cierra; no existe un estado «atendida» (VIA-03).
       const closeReason = destination.passStatus === 'PASSED' ? 'STOP_PASSED' : 'UNREGISTERED_PASS';
-      await request.update({ status: 'CLOSED', closeReason, closedAt: now }, { transaction });
+      const closed = { status: 'CLOSED', closeReason, closedAt: now };
+      if (!(await moveRequest(request, closed, transaction))) continue;
       events.push(requestEvent(tripId, request, 'CLOSED', closeReason));
     } else if (
       request.status === 'SENT' &&
       nextPending !== null &&
       nextPending.stopId === request.stopId
     ) {
-      await request.update({ status: 'NEXT' }, { transaction });
+      if (!(await moveRequest(request, { status: 'NEXT' }, transaction))) continue;
       events.push(requestEvent(tripId, request, 'NEXT'));
     }
   }
