@@ -108,16 +108,23 @@ export function syncActiveLink(linkId: number): Promise<void> {
       if (fetched.status === 'CLOSED' || !fetched.trip) {
         teardownTripRealtime();
         stopRefreshTimer();
-        await clearSavedLinkIfCurrent(linkId, seq);
-        if (seq !== syncSeq) return;
 
-        if (
-          (fetched.endReason === 'TRIP_FINISHED' || fetched.endReason === 'TRIP_CANCELLED') &&
-          fetched.trip
-        ) {
+        // El resumen de un viaje terminado conserva el id guardado: sobrevive a una recarga
+        // hasta que la persona lo cierra (dismissClosedTrip) o se vincula a otro viaje.
+        const endReason =
+          fetched.endReason === 'TRIP_FINISHED' || fetched.endReason === 'TRIP_CANCELLED'
+            ? fetched.endReason
+            : null;
+        const summaryTrip = endReason ? fetched.trip : null;
+        if (!summaryTrip) {
+          await clearSavedLinkIfCurrent(linkId, seq);
+          if (seq !== syncSeq) return;
+        }
+
+        if (summaryTrip && endReason) {
           const lineDetail =
-            getCachedLineDetail(fetched.trip.line.id) ??
-            (await fetchLineDetailCached(fetched.trip.line.id));
+            getCachedLineDetail(summaryTrip.line.id) ??
+            (await fetchLineDetailCached(summaryTrip.line.id));
           if (seq !== syncSeq) return;
           setState({
             phase: 'closed',
@@ -127,8 +134,8 @@ export function syncActiveLink(linkId: number): Promise<void> {
             loadError: null,
             closedSummary: buildClosedSummary(
               fetched.id,
-              fetched.endReason,
-              fetched.trip,
+              endReason,
+              summaryTrip,
               lineDetail,
               fetched.requests[0] ?? null,
             ),
@@ -350,6 +357,7 @@ async function resetAfterUnlink(): Promise<void> {
 
 export function dismissClosedTrip(): void {
   if (state.phase !== 'closed') return;
+  if (state.closedSummary) void clearSavedLinkIfCurrent(state.closedSummary.linkId, syncSeq);
   setState({
     phase: 'idle',
     closedSummary: null,

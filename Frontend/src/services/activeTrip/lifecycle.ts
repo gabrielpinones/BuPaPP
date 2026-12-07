@@ -1,7 +1,7 @@
 import { AppState, Platform } from 'react-native';
 
 import { SIGNAL_AGE_REFRESH_MS } from '@/components/passenger/stopRequestCopy';
-import { clearActiveLinkId, type LinkTripPosition } from '@/services/linksService';
+import type { LinkTripPosition } from '@/services/linksService';
 import {
   connectRealtime,
   onRealtime,
@@ -123,7 +123,6 @@ function ensureRealtimeListeners(): void {
     store.invalidateInFlightSync();
     teardownTripRealtime();
     stopRefreshTimer();
-    void clearActiveLinkId();
 
     store.setState({
       phase: 'closed',

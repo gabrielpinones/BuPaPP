@@ -161,7 +161,8 @@ export async function clearActiveLinkId(): Promise<void> {
 // con cuenta, la que siga abierta en el historial.
 export async function resolveExistingActiveLinkId(withHistory: boolean): Promise<number | null> {
   const stored = await readActiveLinkId();
-  if (stored) return stored;
+  // El id guardado puede ser el de un resumen de viaje ya cerrado: solo vale si sigue activo.
+  if (stored && (await isLinkActive(stored))) return stored;
   if (!withHistory) return null;
   try {
     const history = await getHistory({ page: 1, pageSize: 20 });
@@ -169,6 +170,14 @@ export async function resolveExistingActiveLinkId(withHistory: boolean): Promise
     return openItem?.linkageId ?? null;
   } catch {
     return null;
+  }
+}
+
+async function isLinkActive(linkId: number): Promise<boolean> {
+  try {
+    return (await getLink(linkId)).status === 'ACTIVE';
+  } catch {
+    return false;
   }
 }
 
