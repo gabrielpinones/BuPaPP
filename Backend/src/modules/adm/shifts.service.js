@@ -159,7 +159,7 @@ async function loadShiftWithTrips(shiftId) {
   const shift = await Shift.findByPk(shiftId, {
     include: [
       { model: Vehicle, required: true },
-      { model: Trip, order: [['sequence', 'ASC']] },
+      { model: Trip, separate: true, order: [['sequence', 'ASC']] },
     ],
   });
   if (!shift) throw new NotFoundError('El turno no existe');

@@ -17,6 +17,7 @@ import {
   cancelShift,
   cancelTrip,
   createShift,
+  getShift,
   listShifts,
   reassignVehicle,
   updateShift,
@@ -345,5 +346,29 @@ describe('estados que admiten el cambio aunque cambien entretanto (C55, C60, C75
     );
     await expect(cancelTrip(trip.id)).rejects.toMatchObject({ status: 409, code: 'TRIP_CLOSED' });
     expect(await Trip.findByPk(trip.id)).toMatchObject({ cancelReason: 'NOT_PERFORMED' });
+  });
+});
+
+describe('detalle de un turno (ADM-03)', () => {
+  it('entrega los viajes por secuencia aunque se hayan creado desordenados', async () => {
+    const shift = await makeShift(6);
+    for (const sequence of [3, 1, 2]) {
+      await Trip.create({
+        shiftId: shift.id,
+        routeId,
+        sequence,
+        scheduledStart: tomorrowAt(6, sequence * 10),
+      });
+    }
+    // En SQLite el índice único (shift_id, sequence) ya entrega los viajes
+    // ordenados: con el pragma, una consulta sin ORDER BY los da al revés.
+    const sqlite = sequelize.getDialect() === 'sqlite';
+    if (sqlite) await sequelize.query('PRAGMA reverse_unordered_selects = ON');
+    try {
+      const detail = await getShift(shift.id);
+      expect(detail.trips.map((trip) => trip.sequence)).toEqual([1, 2, 3]);
+    } finally {
+      if (sqlite) await sequelize.query('PRAGMA reverse_unordered_selects = OFF');
+    }
   });
 });
