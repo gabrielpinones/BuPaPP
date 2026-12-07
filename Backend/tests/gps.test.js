@@ -1,4 +1,4 @@
-import { beforeAll, afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import http from 'node:http';
 import { Op } from 'sequelize';
@@ -121,6 +121,10 @@ beforeEach(() => {
   clearRateLimits();
 });
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 afterAll(async () => {
   await new Promise((resolve) => httpServer.close(resolve));
   await sequelize.close();
@@ -140,6 +144,35 @@ describe('lotes de GPS del conductor (C79, C54)', () => {
     ]);
     expect(response.status).toBe(409);
     expect(response.body.error.code).toBe('TRIP_NOT_IN_PROGRESS');
+  });
+
+  it('rechaza el lote si el viaje se termina entre la lectura inicial y la transacción (409)', async () => {
+    const fresh = await Trip.create({
+      shiftId: driverTrip.shiftId,
+      routeId: driverTrip.routeId,
+      sequence: 9,
+      scheduledStart: new Date(),
+      actualStart: new Date(),
+      status: 'IN_PROGRESS',
+    });
+    await postLocations(fresh.id, driverToken, pair(AWAY, AWAY)).expect(200);
+
+    const lastStop = driverStops[driverStops.length - 1].Stop;
+    const terminal = { latitude: lastStop.latitude, longitude: lastStop.longitude };
+    const originalTx = sequelize.transaction;
+    vi.spyOn(sequelize, 'transaction').mockImplementationOnce(async (...args) => {
+      await fresh.update({ status: 'FINISHED', actualEnd: new Date() });
+      return originalTx.apply(sequelize, args);
+    });
+
+    const response = await postLocations(fresh.id, driverToken, pair(terminal, terminal));
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('TRIP_NOT_IN_PROGRESS');
+
+    const rows = await TripStop.findAll({ where: { tripId: fresh.id } });
+    expect(rows).toHaveLength(driverStops.length);
+    expect(rows.every((row) => row.passStatus === 'PENDING')).toBe(true);
+    expect((await Trip.findByPk(fresh.id)).arrivedTerminalAt).toBeNull();
   });
 
   it('devuelve 404 para un viaje inexistente o de otro conductor', async () => {

@@ -104,13 +104,13 @@ export async function submitLocations({ user, tripId, locations }) {
       'El viaje no existe o no está asignado a este conductor',
     );
   }
-  if (trip.status !== 'IN_PROGRESS') {
-    throw new AppError(
+  const notInProgress = () =>
+    new AppError(
       409,
       'TRIP_NOT_IN_PROGRESS',
       'El viaje no está en curso; no se registra la ubicación',
     );
-  }
+  if (trip.status !== 'IN_PROGRESS') throw notInProgress();
 
   const settings = await loadSettings();
   const { kept, discardedAccuracy, discardedFuture } = filterReadings(locations, Date.now());
@@ -125,7 +125,11 @@ export async function submitLocations({ user, tripId, locations }) {
   await sequelize.transaction(async (transaction) => {
     // Los lotes de un mismo viaje van en serie: si no, dos lotes simultáneos de un viaje
     // sin paraderos copiados los copian los dos y uno choca con el índice único (409).
-    await Trip.findByPk(trip.id, { transaction, lock: transaction.LOCK.NO_KEY_UPDATE });
+    const current = await Trip.findByPk(trip.id, {
+      transaction,
+      lock: transaction.LOCK.NO_KEY_UPDATE,
+    });
+    if (current?.status !== 'IN_PROGRESS') throw notInProgress();
     const tripStops = await loadTripStops(trip, transaction);
     const byId = new Map(tripStops.map((tripStop) => [tripStop.id, tripStop]));
     // Un paradero que el servidor marcó UNREGISTERED y el admin aún no revisó sigue
