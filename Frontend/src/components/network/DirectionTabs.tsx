@@ -34,6 +34,8 @@ export function DirectionTabs({ directions, value, onChange }: DirectionTabsProp
             color={selected ? theme.textSelected : theme.text}
             style={({ pressed }) => [
               styles.tab,
+              index === 0 && styles.firstTab,
+              index === directions.length - 1 && styles.lastTab,
               index > 0 && { borderLeftWidth: Border.thin, borderLeftColor: theme.border },
               { backgroundColor: selected ? theme.backgroundSelected : theme.background },
               pressed && styles.pressed,
@@ -50,7 +52,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     borderWidth: Border.thin,
     borderRadius: Radius.pill,
-    overflow: 'hidden',
   },
   tab: {
     flex: 1,
@@ -61,5 +62,8 @@ const styles = StyleSheet.create({
     minHeight: Touch.min,
     paddingHorizontal: 16,
   },
+  // Sin overflow hidden en la fila: recortaría el anillo de foco, que se dibuja fuera de la pestaña.
+  firstTab: { borderTopLeftRadius: Radius.pill, borderBottomLeftRadius: Radius.pill },
+  lastTab: { borderTopRightRadius: Radius.pill, borderBottomRightRadius: Radius.pill },
   pressed: { opacity: 0.85 },
 });
