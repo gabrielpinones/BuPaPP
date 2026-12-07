@@ -67,8 +67,10 @@ async function createSession(user) {
   return { token, expiresAt };
 }
 
-async function setNewPassword(user, password, transaction) {
-  user.passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+// Recibe el hash ya calculado: bcrypt tarda unos 250 ms y no debe correr con la
+// transacción abierta (retiene filas y, en SQLite, la cola de transacciones).
+async function setNewPassword(user, passwordHash, transaction) {
+  user.passwordHash = passwordHash;
   user.passwordVersion += 1;
   await user.save({ transaction });
 }
@@ -391,11 +393,12 @@ export async function requestPasswordReset({ email }) {
 export async function resetPasswordWithToken({ token, password }) {
   const invalid = new UnauthorizedError('El enlace no es válido o venció');
   const { record, user } = await findLinkToken('PASSWORD_RESET', token, invalid);
+  const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
   // Todo o nada: si algo falla a mitad, el enlace sigue sirviendo y nada cambió.
   await sequelize.transaction(async (transaction) => {
     // un solo uso (C19), también entre solicitudes simultáneas
     await claimToken(record, invalid, { transaction });
-    await setNewPassword(user, password, transaction);
+    await setNewPassword(user, passwordHash, transaction);
     await revokeAllSessions(user.id, { transaction }); // al usarlo se revocan las sesiones (C19)
   });
   return { reset: true };
@@ -428,9 +431,10 @@ export async function confirmPhoneRecovery({ phone, code, password }) {
   const record = await findActiveToken(user.id, 'PASSWORD_RESET');
   // El intento se cuenta fuera de la transacción: un código malo sigue contando.
   await assertValidCode(record, code, { maxAttempts: RECOVERY_SMS_CODE.MAX_ATTEMPTS });
+  const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
   await sequelize.transaction(async (transaction) => {
     await claimToken(record, generic, { transaction });
-    await setNewPassword(user, password, transaction);
+    await setNewPassword(user, passwordHash, transaction);
     await revokeAllSessions(user.id, { transaction });
   });
   return { reset: true };
@@ -443,8 +447,9 @@ export async function changePassword(user, { currentPassword, password }) {
     () => user.passwordHash && bcrypt.compare(currentPassword, user.passwordHash),
     'La contraseña actual no es correcta',
   );
+  const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
   await sequelize.transaction(async (transaction) => {
-    await setNewPassword(user, password, transaction);
+    await setNewPassword(user, passwordHash, transaction);
     // C16: la sesión se revoca al cambiar la contraseña
     await revokeAllSessions(user.id, { transaction });
   });
@@ -457,10 +462,11 @@ export async function activateDriver({ token, password }) {
   const invalid = new UnauthorizedError('El enlace de activación no es válido o venció');
   const { record, user } = await findLinkToken('ACCOUNT_ACTIVATION', token, invalid);
   if (user.role !== 'DRIVER') throw invalid;
+  const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
   await sequelize.transaction(async (transaction) => {
     // un solo uso, también entre solicitudes simultáneas
     await claimToken(record, invalid, { transaction });
-    user.passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+    user.passwordHash = passwordHash;
     if (!user.verifiedAt) user.verifiedAt = new Date(); // el enlace llegó a su correo
     await user.save({ transaction });
   });
