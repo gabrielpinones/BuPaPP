@@ -185,7 +185,12 @@ export default function MapView({
     mapInstance.on('zoomend', onZoomEnd);
     mapInstance.on('moveend', onDeclutter);
     mapInstance.on('resize', onDeclutter);
+    // Un tooltip montado después del frame programado no entró en esa pasada.
+    const tooltipObserver = new MutationObserver(onDeclutter);
+    const tooltipPane = mapInstance.getPane('tooltipPane');
+    if (tooltipPane) tooltipObserver.observe(tooltipPane, { childList: true });
     return () => {
+      tooltipObserver.disconnect();
       mapInstance.off('zoomend', onZoomEnd);
       mapInstance.off('moveend', onDeclutter);
       mapInstance.off('resize', onDeclutter);
