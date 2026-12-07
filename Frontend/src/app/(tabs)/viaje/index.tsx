@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { LogOut } from 'lucide-react-native';
+import { BellOff, LogOut } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -41,6 +41,8 @@ export default function ViajeScreen() {
   const [confirmUnlink, setConfirmUnlink] = useState(false);
   const [unlinking, setUnlinking] = useState(false);
   const [unlinkError, setUnlinkError] = useState<string | null>(null);
+  // Id de la solicitud que se pregunta cancelar: una solicitud nueva no hereda el diálogo.
+  const [confirmCancelId, setConfirmCancelId] = useState<number | null>(null);
 
   const link = activeTrip.link;
   const trip = link?.trip ?? null;
@@ -126,6 +128,11 @@ export default function ViajeScreen() {
     } finally {
       setUnlinking(false);
     }
+  };
+
+  const handleConfirmCancel = async () => {
+    await actions.cancelOpenRequest();
+    setConfirmCancelId(null);
   };
 
   if (activeTrip.phase === 'loading') {
@@ -247,7 +254,7 @@ export default function ViajeScreen() {
           submitting={submitting}
           cancelling={cancelling}
           onRequest={() => void actions.requestSelectedStop()}
-          onCancel={() => void actions.cancelOpenRequest()}
+          onCancel={() => setConfirmCancelId(openRequest?.id ?? null)}
         />
       ) : null}
     </>
@@ -287,6 +294,25 @@ export default function ViajeScreen() {
           </View>
         </>
       )}
+
+      <ConfirmDialog
+        visible={openRequest?.status === 'SENT' && openRequest.id === confirmCancelId}
+        destructive
+        icon={BellOff}
+        title="¿Cancelar tu solicitud de parada?"
+        message={
+          openRequest?.stop?.name
+            ? `Ya no te avisaremos antes de llegar a ${openRequest.stop.name}.`
+            : 'Ya no te avisaremos antes de llegar a tu parada.'
+        }
+        confirmLabel="Cancelar solicitud"
+        cancelLabel="Volver"
+        loading={cancelling}
+        onConfirm={() => void handleConfirmCancel()}
+        onCancel={() => {
+          if (!cancelling) setConfirmCancelId(null);
+        }}
+      />
 
       <ConfirmDialog
         visible={confirmUnlink}
