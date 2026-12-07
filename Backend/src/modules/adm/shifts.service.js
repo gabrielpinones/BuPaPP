@@ -59,7 +59,7 @@ const OVERLAP_MESSAGES = {
 
 const RESOURCE_MODELS = { driverId: Driver, vehicleId: Vehicle };
 
-// Corre dentro de la transacción que escribe el turno. Bloquear la fila del
+// Dentro de la transacción que escribe el turno, bloquear la fila del
 // conductor o del vehículo serializa a quienes asignan el mismo recurso: el
 // segundo espera el commit del primero y su chequeo ya ve el turno nuevo. En
 // SQLite el bloqueo se ignora y la cola de transacciones serializa igual. NO KEY
@@ -70,10 +70,12 @@ async function assertResourceFree(
   { scheduledStart, scheduledEnd, excludeShiftId },
   transaction,
 ) {
-  await RESOURCE_MODELS[column].findByPk(id, {
-    transaction,
-    lock: transaction.LOCK.NO_KEY_UPDATE,
-  });
+  if (transaction) {
+    await RESOURCE_MODELS[column].findByPk(id, {
+      transaction,
+      lock: transaction.LOCK.NO_KEY_UPDATE,
+    });
+  }
   const overlap = await Shift.findOne({
     where: { [column]: id, ...OVERLAP_WHERE(scheduledStart, scheduledEnd, excludeShiftId) },
     transaction,
@@ -219,6 +221,15 @@ export async function createShift(body, adminUser) {
       'El término del turno debe ser posterior al inicio',
     );
   }
+  // El solape se informa antes que los errores de los viajes; sin bloqueo, se
+  // repite con bloqueo dentro de la transacción.
+  const resources = {
+    driverId: driver.userId,
+    vehicleId: vehicle.id,
+    scheduledStart,
+    scheduledEnd,
+  };
+  await assertNoOverlap(resources);
 
   // C76 en memoria: hora dentro del turno, secuencias únicas y orden
   // creciente (secuencia menor ⇒ hora menor o igual).
@@ -258,10 +269,7 @@ export async function createShift(body, adminUser) {
 
   let shift;
   await sequelize.transaction(async (transaction) => {
-    await assertNoOverlap(
-      { driverId: driver.userId, vehicleId: vehicle.id, scheduledStart, scheduledEnd },
-      transaction,
-    );
+    await assertNoOverlap(resources, transaction);
     shift = await Shift.create(
       {
         driverId: driver.userId,

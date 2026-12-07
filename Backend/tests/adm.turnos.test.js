@@ -247,3 +247,21 @@ describe('avisos de cambios al conductor (C75, NTF-02)', () => {
     expect(notices).toBe(2);
   });
 });
+
+describe('precedencia de las validaciones al crear un turno (C76)', () => {
+  it('con solape y un recorrido inexistente responde el 409 del solape', async () => {
+    await makeShift(21);
+    await expect(
+      createShift(
+        {
+          driverId: drivers.ana.id,
+          vehicleId: vehicles[2].id,
+          scheduledStart: tomorrowAt(21).toISOString(),
+          scheduledEnd: tomorrowAt(22).toISOString(),
+          trips: [{ routeId: 999999, scheduledStart: tomorrowAt(21, 10).toISOString() }],
+        },
+        admin,
+      ),
+    ).rejects.toMatchObject({ status: 409, code: 'CONFLICT' });
+  });
+});
