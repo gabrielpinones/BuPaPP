@@ -175,7 +175,7 @@ export default function AppTabs() {
       </TabList>
 
       <View style={styles.content}>
-        <TabSlot />
+        <TabSlot style={styles.slot} />
       </View>
     </Tabs>
   );
@@ -297,5 +297,11 @@ const styles = StyleSheet.create({
   content: {
     flex: 1,
     minWidth: 0,
+  },
+  // TabSlot trae flexShrink 0 y base auto: crecería al alto de una lista larga y la pantalla
+  // perdería su propio scroll (el body no desplaza).
+  slot: {
+    flexShrink: 1,
+    flexBasis: 0,
   },
 });
