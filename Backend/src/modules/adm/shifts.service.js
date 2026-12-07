@@ -487,17 +487,24 @@ export async function cancelTrip(tripId) {
   if (!trip) throw new NotFoundError('El viaje no existe');
   const tripClosed = () => new AppError(409, 'TRIP_CLOSED', 'El viaje ya está cerrado');
   if (!['SCHEDULED', 'IN_PROGRESS'].includes(trip.status)) throw tripClosed();
-  const wasInProgress = trip.status === 'IN_PROGRESS';
+  let { status } = trip;
   let events = [];
   await sequelize.transaction(async (transaction) => {
     // Condicionado al estado leído: si cambió entretanto, no se cancela ni se
     // cierra un contexto VIA que ya no corresponde.
-    const [updated] = await Trip.update(
-      { status: 'CANCELLED', cancelReason: 'ADMIN', actualEnd: new Date() },
-      { where: { id: trip.id, status: trip.status }, transaction },
-    );
+    const cancel = () =>
+      Trip.update(
+        { status: 'CANCELLED', cancelReason: 'ADMIN', actualEnd: new Date() },
+        { where: { id: trip.id, status }, transaction },
+      );
+    let [updated] = await cancel();
+    if (updated === 0 && status === 'SCHEDULED') {
+      // El conductor lo inició entretanto: se cancela como viaje en curso.
+      ({ status } = await Trip.findByPk(trip.id, { transaction }));
+      if (status === 'IN_PROGRESS') [updated] = await cancel();
+    }
     if (updated === 0) throw tripClosed();
-    if (wasInProgress) {
+    if (status === 'IN_PROGRESS') {
       const closed = await closeTripContext({
         tripId: trip.id,
         reason: 'TRIP_CANCELLED',
@@ -510,7 +517,7 @@ export async function cancelTrip(tripId) {
   await publishTripEnd({
     tripId: trip.id,
     events,
-    announce: wasInProgress,
+    announce: status === 'IN_PROGRESS',
     notifyKind: 'TRIP_CANCELLED',
   });
   await notifyDriverChange(trip.Shift, `viaje ${trip.sequence} cancelado por el administrador`);
@@ -530,9 +537,11 @@ export async function reassignVehicle(shiftId, body) {
   if (vehicle.id === shift.vehicleId) {
     throw new ConflictError('El turno ya usa ese vehículo');
   }
-  const { detail, changes } = describeVehicleReassigned(shift, vehicle);
   await sequelize.transaction(async (transaction) => {
-    await Shift.findByPk(shift.id, { transaction, lock: transaction.LOCK.NO_KEY_UPDATE });
+    const current = await Shift.findByPk(shift.id, {
+      transaction,
+      lock: transaction.LOCK.NO_KEY_UPDATE,
+    });
     // El conductor no cambia: solo importa que el vehículo nuevo esté libre.
     await assertResourceFree(
       'vehicleId',
@@ -544,13 +553,15 @@ export async function reassignVehicle(shiftId, body) {
       },
       transaction,
     );
-    // Condicionado al estado leído, del que depende el texto del aviso.
     const [updated] = await Shift.update(
       { vehicleId: vehicle.id },
-      { where: { id: shift.id, status: shift.status }, transaction },
+      { where: { id: shift.id, status: ['SCHEDULED', 'IN_PROGRESS'] }, transaction },
     );
     if (updated === 0) throw closed();
+    // El texto del aviso depende del estado vigente (pudo iniciarse entretanto).
+    shift.status = current.status;
   });
+  const { detail, changes } = describeVehicleReassigned(shift, vehicle);
   await notifyDriverChange(shift, detail, { changes });
   return serializeShift(await loadShiftWithTrips(shift.id));
 }

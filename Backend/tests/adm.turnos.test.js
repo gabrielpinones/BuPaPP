@@ -2,7 +2,16 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import bcrypt from 'bcrypt';
 import { sequelize, applySqlitePragmas } from '../src/db/connection.js';
 import { createMigrator, createSeeder } from '../src/db/migrator.js';
-import { Driver, Notification, Route, Shift, Trip, User, Vehicle } from '../src/db/models/index.js';
+import {
+  Driver,
+  Linkage,
+  Notification,
+  Route,
+  Shift,
+  Trip,
+  User,
+  Vehicle,
+} from '../src/db/models/index.js';
 import { BCRYPT_ROUNDS } from '../src/config/constants.js';
 import {
   cancelShift,
@@ -42,6 +51,15 @@ const makeShift = (hour, overrides = {}) =>
     status: 'SCHEDULED',
     ...overrides,
   });
+
+// Corre `change` justo antes de la primera llamada a `method` y luego el original.
+function changeBefore(target, method, change) {
+  const original = target[method];
+  return vi.spyOn(target, method).mockImplementationOnce(async (...args) => {
+    await change();
+    return original.apply(target, args);
+  });
+}
 
 beforeAll(async () => {
   await applySqlitePragmas(sequelize);
@@ -110,15 +128,6 @@ describe('solape de turnos con creaciones simultáneas (C76)', () => {
 // Entre la lectura del estado y la escritura, el conductor inicia o termina
 // el turno o el viaje: la escritura del admin no debe pisar ese estado.
 describe('cambios de estado concurrentes (C55, C75)', () => {
-  // Corre `change` justo antes de la primera llamada a `method` y luego el original.
-  function changeBefore(target, method, change) {
-    const original = target[method];
-    return vi.spyOn(target, method).mockImplementationOnce(async (...args) => {
-      await change();
-      return original.apply(target, args);
-    });
-  }
-
   it('editar un turno que el conductor acaba de iniciar da 409 y no lo toca', async () => {
     const shift = await makeShift(14);
     changeBefore(Vehicle, 'findByPk', () =>
@@ -263,5 +272,78 @@ describe('precedencia de las validaciones al crear un turno (C76)', () => {
         admin,
       ),
     ).rejects.toMatchObject({ status: 409, code: 'CONFLICT' });
+  });
+});
+
+describe('estados que admiten el cambio aunque cambien entretanto (C55, C60, C75)', () => {
+  it('cambiar el vehículo de un turno que el conductor acaba de iniciar se aplica', async () => {
+    const shift = await makeShift(22);
+    changeBefore(Vehicle, 'findByPk', () =>
+      Shift.update({ status: 'IN_PROGRESS' }, { where: { id: shift.id } }),
+    );
+    await reassignVehicle(shift.id, { vehicleId: vehicles[5].id });
+    expect(await Shift.findByPk(shift.id)).toMatchObject({
+      status: 'IN_PROGRESS',
+      vehicleId: vehicles[5].id,
+    });
+    const notice = await Notification.findOne({
+      where: { userId: drivers.ana.id, relatedType: 'shift', relatedId: shift.id },
+    });
+    expect(notice.payload.detail).toContain('vuelven a estar disponibles');
+  });
+
+  it('cancelar un viaje que el conductor acaba de iniciar lo cancela y cierra su contexto VIA', async () => {
+    const shift = await makeShift(23, { status: 'IN_PROGRESS' });
+    const trip = await Trip.create({
+      shiftId: shift.id,
+      routeId,
+      sequence: 1,
+      scheduledStart: tomorrowAt(23, 10),
+    });
+    const passenger = await User.create({
+      role: 'PASSENGER',
+      name: 'Pasajera Cancelación',
+      email: 'pasajera.cancelacion@voybus.cl',
+      authProvider: 'EMAIL',
+      passwordHash: await bcrypt.hash('Can#Clave123', BCRYPT_ROUNDS),
+      verifiedAt: new Date(),
+      termsAcceptedAt: new Date(),
+    });
+    const linkage = await Linkage.create({
+      tripId: trip.id,
+      userId: passenger.id,
+      method: 'QR',
+      linkedAt: new Date(),
+    });
+    changeBefore(sequelize, 'transaction', () =>
+      Trip.update({ status: 'IN_PROGRESS', actualStart: new Date() }, { where: { id: trip.id } }),
+    );
+    const result = await cancelTrip(trip.id);
+    expect(result.status).toBe('CANCELLED');
+    expect(await Trip.findByPk(trip.id)).toMatchObject({
+      status: 'CANCELLED',
+      cancelReason: 'ADMIN',
+    });
+    const stored = await Linkage.findByPk(linkage.id);
+    expect(stored.endReason).toBe('TRIP_CANCELLED');
+    expect(stored.unlinkedAt).toBeTruthy();
+  });
+
+  it('cancelar un viaje que se cerró antes de iniciar da 409 TRIP_CLOSED', async () => {
+    const shift = await makeShift(7);
+    const trip = await Trip.create({
+      shiftId: shift.id,
+      routeId,
+      sequence: 1,
+      scheduledStart: tomorrowAt(7, 10),
+    });
+    changeBefore(sequelize, 'transaction', () =>
+      Trip.update(
+        { status: 'CANCELLED', cancelReason: 'NOT_PERFORMED' },
+        { where: { id: trip.id } },
+      ),
+    );
+    await expect(cancelTrip(trip.id)).rejects.toMatchObject({ status: 409, code: 'TRIP_CLOSED' });
+    expect(await Trip.findByPk(trip.id)).toMatchObject({ cancelReason: 'NOT_PERFORMED' });
   });
 });
