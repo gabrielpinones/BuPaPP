@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MapView from '@/components/map/MapView';
 import type { MapMarker } from '@/components/map/types';
 import { Border, Radius, Type } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 
 const WIDE_BREAKPOINT = 900;
@@ -31,6 +32,7 @@ export default function MapPanelLayout({
   const insets = useSafeAreaInsets();
   const [expanded, setExpanded] = useState(false);
   const theme = useTheme();
+  const dark = useColorScheme() === 'dark';
   const titleStyle = [Type.heading, { color: theme.text }];
 
   const profileButton = (
@@ -49,7 +51,7 @@ export default function MapPanelLayout({
     return (
       <View style={[styles.wideScreen, { backgroundColor: theme.background }]}>
         <View style={styles.mapWide}>
-          <MapView markers={markers} onMarkerPress={onMarkerPress} />
+          <MapView markers={markers} onMarkerPress={onMarkerPress} dark={dark} />
         </View>
         <View style={[styles.sidePanel, { backgroundColor: theme.background, borderLeftColor: theme.border }]}>
           <View
@@ -68,7 +70,7 @@ export default function MapPanelLayout({
   return (
     <View style={[styles.narrowScreen, { backgroundColor: theme.background }]}>
       <View style={StyleSheet.absoluteFill}>
-        <MapView markers={markers} onMarkerPress={onMarkerPress} />
+        <MapView markers={markers} onMarkerPress={onMarkerPress} dark={dark} />
       </View>
 
       <View style={[styles.floatingProfile, { top: insets.top + 12 }]}>{profileButton}</View>
