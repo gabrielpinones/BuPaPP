@@ -155,10 +155,19 @@ const flows = {
   },
 };
 
-// Registra, en orden, la apertura de la transacción, el hash y la primera
-// escritura de cada tabla que toca el flujo.
+const EXPECTED_IN_TX = {
+  'recuperar con enlace': ['lock-user', 'token', 'user', 'sessions', 'token'],
+  'recuperar con SMS': ['lock-user', 'token', 'user', 'sessions', 'token'],
+  'cambiar la clave': ['lock-user', 'user', 'sessions', 'token'],
+  'activar al conductor': ['lock-user', 'token', 'user'],
+};
+
+// Registra, en orden, la apertura de la transacción, el hash y las operaciones
+// de bloqueo y escritura de cada tabla que toca el flujo.
 function traceCalls() {
   const events = [];
+  const locks = [];
+  let tx;
   const record = (name) => events.push(name);
   const spy = (target, method, name, when = () => true) => {
     const original = target[method];
@@ -167,19 +176,35 @@ function traceCalls() {
       return original.apply(this, args);
     });
   };
-  spy(sequelize, 'transaction', 'tx');
+  const originalTx = sequelize.transaction;
+  vi.spyOn(sequelize, 'transaction').mockImplementation(function tracedTx(...args) {
+    record('tx');
+    const nextArgs = [...args];
+    const cb = nextArgs.at(-1);
+    if (typeof cb === 'function') {
+      nextArgs[nextArgs.length - 1] = (transaction) => {
+        tx = transaction;
+        return cb(transaction);
+      };
+    }
+    return originalTx.apply(this, nextArgs);
+  });
   spy(bcrypt, 'hash', 'hash');
-  spy(User, 'findByPk', 'lock-user', (_id, options) => Boolean(options?.lock));
+  spy(User, 'findByPk', 'lock-user', (_id, options) => {
+    if (!options?.lock) return false;
+    locks.push(options);
+    return true;
+  });
   spy(User.prototype, 'save', 'user');
   spy(VerificationToken, 'update', 'token');
   spy(Session, 'update', 'sessions');
-  return events;
+  return { events, locks, getTx: () => tx };
 }
 
 describe.each(Object.keys(flows))('%s', (name) => {
   it('calcula el hash de bcrypt antes de abrir la transacción', async () => {
     const run = await flows[name]();
-    const events = traceCalls();
+    const { events } = traceCalls();
     await run().expect(200);
     expect(events.indexOf('hash')).toBeGreaterThanOrEqual(0);
     expect(events.indexOf('hash')).toBeLessThan(events.indexOf('tx'));
@@ -187,11 +212,14 @@ describe.each(Object.keys(flows))('%s', (name) => {
 
   it('bloquea la fila del usuario antes que el token y las sesiones', async () => {
     const run = await flows[name]();
-    const events = traceCalls();
+    const { events, locks, getTx } = traceCalls();
     await run().expect(200);
     const inTx = events.slice(events.indexOf('tx') + 1);
-    expect(inTx[0]).toBe('lock-user');
-    expect(inTx.indexOf('lock-user')).toBeLessThan(inTx.indexOf('token'));
+    expect(inTx).toEqual(EXPECTED_IN_TX[name]);
+    expect(locks).toHaveLength(1);
+    expect(locks[0].transaction).toBeDefined();
+    expect(locks[0].transaction).toBe(getTx());
+    expect(locks[0].lock).toBe(getTx().LOCK.NO_KEY_UPDATE);
   });
 });
 

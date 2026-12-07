@@ -69,12 +69,13 @@ async function createSession(user) {
 
 // Primer paso de toda transacción que cambia credenciales: bloquea la fila del
 // usuario antes que sus tokens y sesiones. Todos los flujos toman los locks en
-// este orden (usuario, token, sesiones); si no, uno que reclama el token y luego
-// escribe al usuario se cruza en PostgreSQL con otro que hace lo inverso.
+// este orden (usuario → token → sesiones → tokens de recuperación); si no, uno
+// que reclama el token y luego escribe al usuario se cruza en PostgreSQL con
+// otro que hace lo inverso.
 // Devuelve la fila bloqueada: se escribe sobre ella, no sobre el objeto leído antes
 // de la transacción, para que passwordVersion parta del valor actual.
 const lockUser = (userId, transaction) =>
-  User.findByPk(userId, { transaction, lock: transaction.LOCK.UPDATE });
+  User.findByPk(userId, { transaction, lock: transaction.LOCK.NO_KEY_UPDATE });
 
 // Recibe el hash ya calculado: bcrypt tarda unos 250 ms y no debe correr con la
 // transacción abierta (retiene filas y, en SQLite, la cola de transacciones).
