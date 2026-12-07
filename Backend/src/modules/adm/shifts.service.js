@@ -182,11 +182,12 @@ export async function listShifts(query) {
     where,
     include: [
       { model: Vehicle, required: true },
-      { model: Trip, order: [['sequence', 'ASC']] },
+      { model: Trip, separate: true, order: [['sequence', 'ASC']] },
     ],
     order: [['scheduledStart', 'DESC']],
     limit,
     offset,
+    distinct: true,
   });
   return toPagedList(
     rows.map((shift) => serializeShift(shift)),

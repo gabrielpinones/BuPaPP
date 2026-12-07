@@ -1,11 +1,14 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import bcrypt from 'bcrypt';
 import { sequelize, applySqlitePragmas } from '../src/db/connection.js';
 import { createMigrator, createSeeder } from '../src/db/migrator.js';
-import { Route, Shift, Trip, User, Vehicle } from '../src/db/models/index.js';
+import { Driver, Route, Shift, Trip, User, Vehicle } from '../src/db/models/index.js';
+import { BCRYPT_ROUNDS } from '../src/config/constants.js';
 import {
   cancelShift,
   cancelTrip,
   createShift,
+  listShifts,
   reassignVehicle,
   updateShift,
   updateTrip,
@@ -196,5 +199,33 @@ describe('cambios de estado concurrentes (C55, C75)', () => {
       status: 'FINISHED',
       vehicleId: vehicles[1].id,
     });
+  });
+});
+
+describe('listado de turnos (ADM-03)', () => {
+  it('cuenta cada turno una vez y entrega sus viajes por secuencia', async () => {
+    const user = await User.create({
+      role: 'DRIVER',
+      name: 'Conductor Listado',
+      email: 'conductor.listado@voybus.cl',
+      authProvider: 'EMAIL',
+      passwordHash: await bcrypt.hash('Lis#Clave123', BCRYPT_ROUNDS),
+      verifiedAt: new Date(),
+      termsAcceptedAt: new Date(),
+    });
+    await Driver.create({ userId: user.id, rut: '17890123-4' });
+    const shift = await makeShift(19, { driverId: user.id, vehicleId: vehicles[9].id });
+    for (const sequence of [3, 1, 2]) {
+      await Trip.create({
+        shiftId: shift.id,
+        routeId,
+        sequence,
+        scheduledStart: tomorrowAt(19, sequence * 10),
+      });
+    }
+    const list = await listShifts({ driverId: user.id });
+    expect(list.total).toBe(1);
+    expect(list.items).toHaveLength(1);
+    expect(list.items[0].trips.map((trip) => trip.sequence)).toEqual([1, 2, 3]);
   });
 });
