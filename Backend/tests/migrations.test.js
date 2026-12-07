@@ -5,6 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { Sequelize } from 'sequelize';
+import { applySqlitePragmas, runTransactionsOneAtATime } from '../src/db/connection.js';
+import { createMigrator } from '../src/db/migrator.js';
 
 // Prueba de punta a punta sobre un archivo SQLite temporal: migra, siembra,
 // deshace y rehace, usando los mismos scripts de npm que usa el equipo.
@@ -69,5 +71,45 @@ describe('migración y seeder de operation_settings', () => {
 
     await sequelize.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+});
+
+describe('migración 012 en SQLite', () => {
+  it('si falla la copia de stop_requests, deshace la reconstrucción completa', async () => {
+    const sequelize = new Sequelize({ dialect: 'sqlite', storage: ':memory:', logging: false });
+    runTransactionsOneAtATime(sequelize);
+    await applySqlitePragmas(sequelize);
+    const migrator = createMigrator(sequelize);
+    await migrator.up({ to: '011-password-version.js' });
+
+    // Fila huérfana (vinculación y paradero inexistentes): la copia a la tabla
+    // nueva, con las claves foráneas activas, la rechaza.
+    await sequelize.query('PRAGMA foreign_keys = OFF;');
+    await sequelize.query(
+      "INSERT INTO stop_requests (linkage_id, stop_id, status, idempotency_key, requested_at) VALUES (999, 999, 'SENT', 'clave-huerfana', '2026-01-01 00:00:00')",
+    );
+    await sequelize.query('PRAGMA foreign_keys = ON;');
+
+    await expect(migrator.up()).rejects.toThrow();
+
+    const tables = await sequelize.query(
+      "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name LIKE 'stop_requests%'",
+      { type: sequelize.QueryTypes.SELECT },
+    );
+    expect(tables.map((table) => table.name)).toEqual(['stop_requests']);
+    expect(tables[0].sql).toContain('`idempotency_key` VARCHAR(255) UNIQUE');
+    const [{ rows }] = await sequelize.query('SELECT COUNT(*) AS rows FROM stop_requests', {
+      type: sequelize.QueryTypes.SELECT,
+    });
+    expect(rows).toBe(1);
+    const indexes = await sequelize.query(
+      "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'uq_stop_requests_open_per_linkage'",
+      { type: sequelize.QueryTypes.SELECT },
+    );
+    expect(indexes).toHaveLength(1);
+    expect((await migrator.executed()).map((m) => m.name)).not.toContain(
+      '012-stop-requests-idempotency-per-linkage.js',
+    );
+    await sequelize.close();
   });
 });
