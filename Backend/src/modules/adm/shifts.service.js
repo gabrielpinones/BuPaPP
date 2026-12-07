@@ -62,14 +62,18 @@ const RESOURCE_MODELS = { driverId: Driver, vehicleId: Vehicle };
 // Corre dentro de la transacción que escribe el turno. Bloquear la fila del
 // conductor o del vehículo serializa a quienes asignan el mismo recurso: el
 // segundo espera el commit del primero y su chequeo ya ve el turno nuevo. En
-// SQLite el bloqueo se ignora y la cola de transacciones serializa igual.
+// SQLite el bloqueo se ignora y la cola de transacciones serializa igual. NO KEY
+// UPDATE alcanza y no frena los inserts que apuntan a la fila por clave foránea.
 async function assertResourceFree(
   column,
   id,
   { scheduledStart, scheduledEnd, excludeShiftId },
   transaction,
 ) {
-  await RESOURCE_MODELS[column].findByPk(id, { transaction, lock: transaction.LOCK.UPDATE });
+  await RESOURCE_MODELS[column].findByPk(id, {
+    transaction,
+    lock: transaction.LOCK.NO_KEY_UPDATE,
+  });
   const overlap = await Shift.findOne({
     where: { [column]: id, ...OVERLAP_WHERE(scheduledStart, scheduledEnd, excludeShiftId) },
     transaction,
@@ -83,8 +87,10 @@ async function assertResourceFree(
   }
 }
 
-// Siempre conductor y luego vehículo: con un orden fijo de bloqueo dos
-// asignaciones no se esperan mutuamente (deadlock en PostgreSQL).
+// Orden global de bloqueos: turno → conductor → vehículo. startShift,
+// finishShift y startTrip (veh) toman primero la fila del turno; aquí, quien
+// edita un turno existente también. Con un orden fijo dos operaciones no se
+// esperan mutuamente (deadlock en PostgreSQL).
 async function assertNoOverlap({ driverId, vehicleId, ...window }, transaction) {
   await assertResourceFree('driverId', driverId, window, transaction);
   await assertResourceFree('vehicleId', vehicleId, window, transaction);
@@ -329,6 +335,7 @@ export async function updateShift(shiftId, body) {
   const previousDriverId = shift.driverId;
   const previousStart = shift.scheduledStart;
   await sequelize.transaction(async (transaction) => {
+    await Shift.findByPk(shift.id, { transaction, lock: transaction.LOCK.NO_KEY_UPDATE });
     await assertNoOverlap(
       {
         driverId: nextDriverId,
@@ -517,6 +524,7 @@ export async function reassignVehicle(shiftId, body) {
   }
   const { detail, changes } = describeVehicleReassigned(shift, vehicle);
   await sequelize.transaction(async (transaction) => {
+    await Shift.findByPk(shift.id, { transaction, lock: transaction.LOCK.NO_KEY_UPDATE });
     // El conductor no cambia: solo importa que el vehículo nuevo esté libre.
     await assertResourceFree(
       'vehicleId',
