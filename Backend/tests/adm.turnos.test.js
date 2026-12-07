@@ -210,6 +210,22 @@ describe('cambios de estado concurrentes (C55, C75)', () => {
       vehicleId: vehicles[1].id,
     });
   });
+
+  it('cambiar el vehículo si otro proceso mueve el horario del turno a uno con solape da 409', async () => {
+    const shift = await makeShift(2);
+    await makeShift(4, { driverId: drivers.pedro.id, vehicleId: vehicles[5].id });
+    changeBefore(sequelize, 'transaction', () =>
+      Shift.update(
+        { scheduledStart: tomorrowAt(4), scheduledEnd: tomorrowAt(5) },
+        { where: { id: shift.id } },
+      ),
+    );
+    await expect(reassignVehicle(shift.id, { vehicleId: vehicles[5].id })).rejects.toMatchObject({
+      status: 409,
+      code: 'CONFLICT',
+    });
+    expect(await Shift.findByPk(shift.id)).toMatchObject({ vehicleId: vehicles[1].id });
+  });
 });
 
 describe('listado de turnos (ADM-03)', () => {

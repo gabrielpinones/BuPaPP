@@ -542,24 +542,36 @@ export async function reassignVehicle(shiftId, body) {
       transaction,
       lock: transaction.LOCK.NO_KEY_UPDATE,
     });
+    if (!current || !['SCHEDULED', 'IN_PROGRESS'].includes(current.status)) throw closed();
+    if (vehicle.id === current.vehicleId) {
+      throw new ConflictError('El turno ya usa ese vehículo');
+    }
     // El conductor no cambia: solo importa que el vehículo nuevo esté libre.
     await assertResourceFree(
       'vehicleId',
       vehicle.id,
       {
-        scheduledStart: shift.scheduledStart,
-        scheduledEnd: shift.scheduledEnd,
+        scheduledStart: current.scheduledStart,
+        scheduledEnd: current.scheduledEnd,
         excludeShiftId: shift.id,
       },
       transaction,
     );
+    if (current.vehicleId !== shift.vehicleId) {
+      shift.Vehicle = await Vehicle.findByPk(current.vehicleId, { transaction });
+    }
     const [updated] = await Shift.update(
       { vehicleId: vehicle.id },
       { where: { id: shift.id, status: ['SCHEDULED', 'IN_PROGRESS'] }, transaction },
     );
     if (updated === 0) throw closed();
-    // El texto del aviso depende del estado vigente (pudo iniciarse entretanto).
-    shift.status = current.status;
+    // El aviso usa la fila bloqueada: horario, conductor o estado pudieron cambiar entretanto.
+    shift.set({
+      status: current.status,
+      driverId: current.driverId,
+      scheduledStart: current.scheduledStart,
+      scheduledEnd: current.scheduledEnd,
+    });
   });
   const { detail, changes } = describeVehicleReassigned(shift, vehicle);
   await notifyDriverChange(shift, detail, { changes });
