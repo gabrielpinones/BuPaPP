@@ -90,7 +90,12 @@ export async function createLine({ code, name, color }) {
 
 export async function updateLine(lineId, { name, color }) {
   const line = await loadLine(lineId);
-  await line.update({ name: name ?? line.name, color: color ?? line.color });
+  const nextName = name ?? line.name;
+  await line.update({
+    name: nextName,
+    color: color ?? line.color,
+    ...(nextName !== line.name && { searchText: normalizeSearchText(line.code, nextName) }),
+  });
   return lineSummary(line);
 }
 
@@ -241,8 +246,10 @@ export async function updateStop(stopId, { name, latitude, longitude, isActive }
       );
     }
   }
+  const nextName = name ?? stop.name;
   await stop.update({
-    name: name ?? stop.name,
+    name: nextName,
+    ...(nextName !== stop.name && { searchText: normalizeSearchText(stop.code, nextName) }),
     latitude: latitude ?? stop.latitude,
     longitude: longitude ?? stop.longitude,
     isActive: isActive ?? stop.isActive,

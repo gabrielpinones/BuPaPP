@@ -5,9 +5,13 @@ import { Notification, Shift, Stop, Trip, User, Vehicle } from '../src/db/models
 import {
   createLine,
   createRoute,
+  createStop,
   deactivateLine,
   deactivateRoute,
+  updateLine,
+  updateStop,
 } from '../src/modules/adm/network.service.js';
+import { search } from '../src/modules/red/search.service.js';
 
 // Regresiones de la gestión de red (ADM-01) de la Fase 6: cancelación de
 // viajes futuros, texto de búsqueda, caché de líneas del tiempo real y
@@ -121,4 +125,27 @@ describe('desactivar con force cancela solo los viajes que siguen programados (C
       expect(notified.map((notice) => notice.userId)).toEqual([drivers.ana.id]);
     },
   );
+});
+
+describe('búsqueda tras renombrar (C38)', () => {
+  it('encuentra una línea por su nombre nuevo', async () => {
+    const line = await createLine({ code: nextCode(), name: 'Nombre viejo', color: '#112233' });
+    await updateLine(line.id, { name: 'Costanera Austral' });
+    const found = await search('costanera austral');
+    expect(found.lines.map((item) => item.id)).toContain(line.id);
+    expect((await search('nombre viejo')).lines.map((item) => item.id)).not.toContain(line.id);
+  });
+
+  it('encuentra un paradero por su nombre nuevo', async () => {
+    const stop = await createStop({
+      code: nextCode(),
+      name: 'Plaza vieja',
+      latitude: -23.65,
+      longitude: -70.4,
+    });
+    await updateStop(stop.id, { name: 'Ñuñoa Poniente' });
+    const found = await search('nunoa poniente');
+    expect(found.stops.map((item) => item.id)).toContain(stop.id);
+    expect((await search('plaza vieja')).stops.map((item) => item.id)).not.toContain(stop.id);
+  });
 });
