@@ -83,6 +83,8 @@ export default function DriverView() {
   const finishTripRef = useRef<ComponentRef<typeof Pressable>>(null);
   const finishShiftRef = useRef<ComponentRef<typeof Pressable>>(null);
   const pendingFocusRef = useRef<{ from: FocusTargetKey | null } | null>(null);
+  const startShiftRef = useRef<ComponentRef<typeof Pressable>>(null);
+  const noShiftsHeadingRef = useRef<ComponentRef<typeof Text>>(null);
 
   // Lee el turno. `isActive` evita escribir en la vista si se desmontó antes de la respuesta.
   const load = useCallback(
@@ -131,6 +133,12 @@ export default function DriverView() {
       case 'finishShift':
         focusNode(finishShiftRef.current);
         break;
+      case 'startShift':
+        focusNode(startShiftRef.current);
+        break;
+      case 'noShifts':
+        focusNode(noShiftsHeadingRef.current);
+        break;
     }
   }, [busy, nextTrip, shift, tripInProgress]);
 
@@ -162,6 +170,7 @@ export default function DriverView() {
     void run(
       () => startShift(shift.id, selected, needsNote(selected) ? statusNote.trim() : undefined),
       'Turno iniciado.',
+      { moveFocus: true },
     );
   };
 
@@ -229,7 +238,7 @@ export default function DriverView() {
         {loading && <Text style={muted}>Cargando turno…</Text>}
 
         {!loading && !shift && (
-          <SectionCard title="Sin turnos">
+          <SectionCard title="Sin turnos" headingRef={noShiftsHeadingRef}>
             <Text style={muted}>No tienes turnos asignados por el administrador.</Text>
           </SectionCard>
         )}
@@ -241,7 +250,12 @@ export default function DriverView() {
                 <>
                   <SectionLabel>Estado en que recibes el vehículo</SectionLabel>
                   {statusPicker('Estado en que recibes el vehículo')}
-                  <Button label="Iniciar turno" disabled={busy} onPress={handleStartShift} />
+                  <Button
+                    ref={startShiftRef}
+                    label="Iniciar turno"
+                    disabled={busy}
+                    onPress={handleStartShift}
+                  />
                 </>
               )}
 
@@ -267,7 +281,9 @@ export default function DriverView() {
                       { moveFocus: true },
                     )
                   }
-                  onFinishShift={() => void run(() => finishShift(shift.id), 'Turno finalizado.')}
+                  onFinishShift={() =>
+                    void run(() => finishShift(shift.id), 'Turno finalizado.', { moveFocus: true })
+                  }
                 />
               )}
             </ShiftCard>

@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import type { ComponentRef, ReactNode, Ref } from 'react';
+import { Platform, StyleSheet, Text } from 'react-native';
 
 import { Card } from '@/components/ui';
 import { Spacing, Type } from '@/constants/theme';
@@ -7,15 +7,22 @@ import { useTheme } from '@/hooks/use-theme';
 
 export interface SectionCardProps {
   title: string;
+  headingRef?: Ref<ComponentRef<typeof Text>>;
   children: ReactNode;
 }
 
-export function SectionCard({ title, children }: SectionCardProps) {
+export function SectionCard({ title, headingRef, children }: SectionCardProps) {
   const theme = useTheme();
 
   return (
     <Card>
-      <Text role="heading" aria-level={2} style={[Type.heading, styles.title, { color: theme.text }]}>
+      <Text
+        ref={headingRef}
+        role="heading"
+        aria-level={2}
+        tabIndex={headingRef && Platform.OS === 'web' ? -1 : undefined}
+        style={[Type.heading, styles.title, { color: theme.text }]}
+      >
         {title}
       </Text>
       {children}
