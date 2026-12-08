@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Banner } from '@/components/ui';
 import { Border, Radius, Spacing, Touch, Type } from '@/constants/theme';
+import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
 
 const LABEL = 'Acepto los términos de privacidad';
@@ -18,6 +19,7 @@ interface TermsCheckboxProps {
 /** Casilla de términos. La marca (ícono) se ve además del relleno; en web se opera con Espacio y Enter. */
 export function TermsCheckbox({ checked, onChange, onBlur, error, disabled = false }: TermsCheckboxProps) {
   const theme = useTheme();
+  const { handlers, ringStyle } = useKeyboardFocusRing();
 
   return (
     <View style={styles.wrapper}>
@@ -35,8 +37,12 @@ export function TermsCheckbox({ checked, onChange, onBlur, error, disabled = fal
             if (!disabled) onChange(!checked);
           }
         }}
-        onBlur={onBlur}
-        style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+        onFocus={handlers.onFocus}
+        onBlur={(event) => {
+          handlers.onBlur(event);
+          onBlur?.();
+        }}
+        style={({ pressed }) => [styles.row, pressed && styles.pressed, ringStyle]}
       >
         <View
           aria-hidden

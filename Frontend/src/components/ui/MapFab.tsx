@@ -2,6 +2,7 @@ import { ScanLine, type LucideIcon } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native';
 
 import { Border, Elevation, Radius, Touch, Type } from '@/constants/theme';
+import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
 
 export interface MapFabProps {
@@ -19,6 +20,7 @@ export interface MapFabProps {
  */
 export function MapFab({ onPress, label = 'Subir al bus', icon: Icon = ScanLine, disabled = false, style }: MapFabProps) {
   const theme = useTheme();
+  const { handlers, ringStyle } = useKeyboardFocusRing();
   const background = disabled ? theme.surface : theme.primary;
   const foreground = disabled ? theme.text : theme.onPrimary;
 
@@ -29,6 +31,7 @@ export function MapFab({ onPress, label = 'Subir al bus', icon: Icon = ScanLine,
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
+      {...handlers}
       style={({ pressed }) => [
         styles.base,
         !disabled && Elevation.fab,
@@ -40,6 +43,7 @@ export function MapFab({ onPress, label = 'Subir al bus', icon: Icon = ScanLine,
         },
         pressed && styles.pressed,
         style,
+        ringStyle,
       ]}
     >
       <Icon size={24} color={foreground} strokeWidth={2} aria-hidden />

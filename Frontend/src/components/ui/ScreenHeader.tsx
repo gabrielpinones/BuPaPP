@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Touch, Type } from '@/constants/theme';
+import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
 
 export interface ScreenHeaderProps {
@@ -28,6 +29,7 @@ export function ScreenHeader({
 }: ScreenHeaderProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const { handlers, ringStyle } = useKeyboardFocusRing();
   const BackIcon = backIcon === 'close' ? X : ArrowLeft;
   const label = backLabel ?? (backIcon === 'close' ? 'Cerrar' : 'Volver');
 
@@ -44,7 +46,8 @@ export function ScreenHeader({
           accessibilityLabel={label}
           onPress={onBack}
           hitSlop={4}
-          style={({ pressed }) => [styles.back, pressed && styles.pressed]}
+          {...handlers}
+          style={({ pressed }) => [styles.back, pressed && styles.pressed, ringStyle]}
         >
           <BackIcon size={26} color={theme.text} strokeWidth={2} aria-hidden />
         </Pressable>

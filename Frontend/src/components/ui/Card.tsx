@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { Border, Elevation, Radius } from '@/constants/theme';
+import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
 
 export interface CardProps {
@@ -17,6 +18,7 @@ export interface CardProps {
 /** Superficie secundaria: mist con borde en claro, ink con borde mist en oscuro. */
 export function Card({ children, raised = false, onPress, accessibilityLabel, style }: CardProps) {
   const theme = useTheme();
+  const { handlers, ringStyle } = useKeyboardFocusRing();
   const surfaceStyle = [
     styles.card,
     { backgroundColor: theme.surface, borderColor: theme.border },
@@ -32,7 +34,8 @@ export function Card({ children, raised = false, onPress, accessibilityLabel, st
       role="button"
       accessibilityLabel={accessibilityLabel}
       onPress={onPress}
-      style={({ pressed }) => [surfaceStyle, pressed && styles.pressed, style]}
+      {...handlers}
+      style={({ pressed }) => [surfaceStyle, pressed && styles.pressed, style, ringStyle]}
     >
       {children}
     </Pressable>

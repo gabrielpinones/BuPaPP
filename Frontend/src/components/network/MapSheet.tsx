@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 're
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Border, MaxContentWidth, Radius, Spacing, Touch } from '@/constants/theme';
+import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
 
 export interface MapSheetProps {
@@ -20,6 +21,7 @@ export function MapSheet({ map, mapRatio = 0.4, onBack, children }: MapSheetProp
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  const { handlers, ringStyle } = useKeyboardFocusRing();
   const mapHeight = Math.round((height - Touch.min - Spacing.three - insets.top) * mapRatio);
 
   return (
@@ -30,10 +32,12 @@ export function MapSheet({ map, mapRatio = 0.4, onBack, children }: MapSheetProp
           accessibilityLabel="Volver"
           onPress={onBack}
           hitSlop={4}
+          {...handlers}
           style={({ pressed }) => [
             styles.back,
             { borderColor: theme.border, backgroundColor: theme.background },
             pressed && styles.pressed,
+            ringStyle,
           ]}
         >
           <ArrowLeft size={26} color={theme.text} strokeWidth={2} aria-hidden />

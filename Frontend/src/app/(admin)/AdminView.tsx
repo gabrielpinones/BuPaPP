@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { Colors } from '@/constants/theme';
+import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
+import { useSignOut } from '@/hooks/use-sign-out';
 import { getAdminSummary } from '@/services/adminOpsServices';
 import { ApiError } from '@/services/api';
-import { useSignOut } from '@/hooks/use-sign-out';
 import { useSession } from '@/services/session';
 
 type Summary = { drivers: number; vehicles: number; activeShifts: number };
@@ -27,6 +29,8 @@ const SECTIONS: {
 export default function AdminView() {
   const { user } = useSession();
   const confirmSignOut = useSignOut();
+  const backFocus = useKeyboardFocusRing(Colors.dark.border);
+  const logoutFocus = useKeyboardFocusRing(Colors.light.border);
 
   const [summary, setSummary] = useState<Summary | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -44,7 +48,8 @@ export default function AdminView() {
       <View style={styles.topBar}>
         <Pressable
           onPress={confirmSignOut}
-          style={styles.backButton}
+          {...backFocus.handlers}
+          style={[styles.backButton, backFocus.ringStyle]}
           accessibilityLabel="Cerrar sesión"
         >
           <Text style={styles.backText}>←</Text>
@@ -78,7 +83,11 @@ export default function AdminView() {
             ))}
           </View>
 
-          <Pressable style={styles.logoutButton} onPress={confirmSignOut}>
+          <Pressable
+            {...logoutFocus.handlers}
+            style={[styles.logoutButton, logoutFocus.ringStyle]}
+            onPress={confirmSignOut}
+          >
             <Text style={styles.logoutText}>Cerrar sesión</Text>
           </Pressable>
         </View>

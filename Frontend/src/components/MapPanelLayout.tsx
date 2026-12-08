@@ -5,8 +5,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import MapView from '@/components/map/MapView';
 import type { MapMarker } from '@/components/map/types';
-import { Border, Radius, Type } from '@/constants/theme';
+import { Border, Radius, Spacing, Type } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
 
 const WIDE_BREAKPOINT = 900;
@@ -35,12 +36,19 @@ export default function MapPanelLayout({
   const [sheetHeight, setSheetHeight] = useState(0);
   const theme = useTheme();
   const dark = useColorScheme() === 'dark';
+  const profileFocus = useKeyboardFocusRing();
+  const handleFocus = useKeyboardFocusRing();
   const titleStyle = [Type.heading, { color: theme.text }];
 
   const profileButton = (
     <Pressable
       onPress={onProfile}
-      style={[styles.profileButton, { backgroundColor: theme.surface, borderColor: theme.border }]}
+      {...profileFocus.handlers}
+      style={[
+        styles.profileButton,
+        { backgroundColor: theme.surface, borderColor: theme.border },
+        profileFocus.ringStyle,
+      ]}
       accessibilityRole="button"
       accessibilityLabel="Abrir mi perfil"
     >
@@ -87,7 +95,8 @@ export default function MapPanelLayout({
       >
         <Pressable
           onPress={() => setExpanded(!expanded)}
-          style={styles.handleArea}
+          {...handleFocus.handlers}
+          style={[styles.handleArea, handleFocus.ringStyle]}
           accessibilityRole="button"
           accessibilityLabel={expanded ? 'Ocultar panel' : 'Ver panel completo'}
         >
@@ -139,7 +148,7 @@ const styles = StyleSheet.create({
   sheetExpanded: { height: '85%' },
   sheetScroll: { flex: 1 },
   sheetContent: { paddingHorizontal: 20, paddingBottom: 20, gap: 8 },
-  handleArea: { alignItems: 'center', paddingVertical: 10 },
+  handleArea: { alignItems: 'center', paddingVertical: 10, marginHorizontal: Spacing.three },
   handle: { width: 38, height: 4, borderRadius: 4 },
   handleText: { marginTop: 6 },
 

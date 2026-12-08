@@ -8,6 +8,7 @@ import { LineCode } from '@/components/network/LineCode';
 import { messageFor } from '@/components/network/errors';
 import { Banner, BANNER_ICONS, Button, Card, ScreenHeader } from '@/components/ui';
 import { Border, MaxContentWidth, Radius, Spacing, Touch, Type } from '@/constants/theme';
+import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
 import {
   addFavoriteLine,
@@ -25,15 +26,18 @@ const UNDO_MS = 5000;
 
 function RemoveButton({ label, onPress }: { label: string; onPress: () => void }) {
   const theme = useTheme();
+  const { handlers, ringStyle } = useKeyboardFocusRing();
   return (
     <Pressable
       role="button"
       accessibilityLabel={label}
       onPress={onPress}
+      {...handlers}
       style={({ pressed }) => [
         styles.remove,
         { backgroundColor: theme.surface, borderColor: theme.border },
         pressed && styles.pressed,
+        ringStyle,
       ]}
     >
       <X size={20} color={theme.text} strokeWidth={2} aria-hidden />

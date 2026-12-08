@@ -2,6 +2,7 @@ import { Star } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Border, Radius, Touch } from '@/constants/theme';
+import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
 
 export interface FavoriteButtonProps {
@@ -15,6 +16,7 @@ export interface FavoriteButtonProps {
 /** Estrella de favorito: llena y con marco cuando está guardado, vacía si no. */
 export function FavoriteButton({ active, subject, busy = false, onPress }: FavoriteButtonProps) {
   const theme = useTheme();
+  const { handlers, ringStyle } = useKeyboardFocusRing();
 
   return (
     <Pressable
@@ -25,6 +27,7 @@ export function FavoriteButton({ active, subject, busy = false, onPress }: Favor
       disabled={busy}
       onPress={onPress}
       hitSlop={4}
+      {...handlers}
       style={({ pressed }) => [
         styles.button,
         {
@@ -32,6 +35,7 @@ export function FavoriteButton({ active, subject, busy = false, onPress }: Favor
           backgroundColor: active ? theme.surface : theme.background,
         },
         pressed && styles.pressed,
+        ringStyle,
       ]}
     >
       <View>
