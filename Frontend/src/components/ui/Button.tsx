@@ -3,6 +3,7 @@ import type { ComponentRef, Ref } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { Border, Colors, Radius, Touch, Type } from '@/constants/theme';
+import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'text';
@@ -47,6 +48,7 @@ export function Button({
 }: ButtonProps) {
   const themeColors = useTheme();
   const c = surface === 'notice' ? Colors.light : themeColors;
+  const { handlers, ringStyle } = useKeyboardFocusRing(c.border);
   const inactive = disabled || loading;
 
   let background: string = c.primary;
@@ -91,6 +93,7 @@ export function Button({
         accessibilityState={{ disabled: inactive, busy: loading }}
         disabled={inactive}
         onPress={onPress}
+        {...handlers}
         style={({ pressed }) => [
           styles.base,
           {
@@ -101,6 +104,7 @@ export function Button({
             minHeight: variant === 'text' ? Touch.min : Touch.min + 4,
           },
           pressed && styles.pressed,
+          ringStyle,
         ]}
       >
         {loading ? (

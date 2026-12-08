@@ -50,7 +50,7 @@ function isKeyboardFocusEvent(event: unknown): boolean {
 }
 
 /** Anillo de foco visible solo con navegación por teclado (:focus-visible en web). */
-export function useKeyboardFocusRing() {
+export function useKeyboardFocusRing(color?: string) {
   ensureInputModalityListeners();
   const theme = useTheme();
   const [focused, setFocused] = useState(false);
@@ -69,7 +69,7 @@ export function useKeyboardFocusRing() {
       ? ({
           outlineWidth: Border.focus,
           outlineStyle: 'solid',
-          outlineColor: theme.border,
+          outlineColor: color ?? theme.border,
           outlineOffset: 2,
         } as const)
       : undefined,
