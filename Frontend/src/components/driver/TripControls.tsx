@@ -1,4 +1,5 @@
-import { StyleSheet, Text } from 'react-native';
+import type { ComponentRef, Ref } from 'react';
+import { StyleSheet, Text, type Pressable } from 'react-native';
 
 import { Button, TextField } from '@/components/ui';
 import { Spacing, Type } from '@/constants/theme';
@@ -14,6 +15,9 @@ export interface TripControlsProps {
   onStartTrip: () => void;
   onFinishTrip: () => void;
   onFinishShift: () => void;
+  startTripRef?: Ref<ComponentRef<typeof Pressable>>;
+  finishTripRef?: Ref<ComponentRef<typeof Pressable>>;
+  finishShiftRef?: Ref<ComponentRef<typeof Pressable>>;
 }
 
 /** Acciones del turno en curso: un viaje a la vez y el cierre del turno sin viaje abierto. */
@@ -26,6 +30,9 @@ export function TripControls({
   onStartTrip,
   onFinishTrip,
   onFinishShift,
+  startTripRef,
+  finishTripRef,
+  finishShiftRef,
 }: TripControlsProps) {
   const theme = useTheme();
 
@@ -46,12 +53,24 @@ export function TripControls({
             multiline
             textAlignVertical="top"
           />
-          <Button variant="secondary" label="Finalizar viaje" disabled={busy} onPress={onFinishTrip} />
+          <Button
+            ref={finishTripRef}
+            variant="secondary"
+            label="Finalizar viaje"
+            disabled={busy}
+            onPress={onFinishTrip}
+          />
         </>
       ) : (
-        <Button label="Iniciar viaje" disabled={busy || !nextTrip} onPress={onStartTrip} />
+        <Button
+          ref={startTripRef}
+          label="Iniciar viaje"
+          disabled={busy || !nextTrip}
+          onPress={onStartTrip}
+        />
       )}
       <Button
+        ref={finishShiftRef}
         variant="secondary"
         label="Finalizar turno"
         disabled={busy || !!tripInProgress}
