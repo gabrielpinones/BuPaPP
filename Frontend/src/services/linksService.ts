@@ -1,6 +1,10 @@
 import * as Crypto from 'expo-crypto';
 
+<<<<<<< HEAD
 import { api, qs } from './api';
+=======
+import { api, qs, type RequestOptions } from './api';
+>>>>>>> origin/front/pasajero
 import type { RouteDirection } from './networkService';
 import type { StopRequestCloseReason } from './realtime';
 import { readItem, removeItem, saveItem } from './storage';
@@ -119,8 +123,13 @@ export function getLink(linkId: number) {
   return api.get<LinkState>(`/links/${linkId}`);
 }
 
+<<<<<<< HEAD
 export function unlink(linkId: number) {
   return api.post<UnlinkResponse>(`/links/${linkId}/unlink`);
+=======
+export function unlink(linkId: number, options?: RequestOptions) {
+  return api.post<UnlinkResponse>(`/links/${linkId}/unlink`, undefined, options);
+>>>>>>> origin/front/pasajero
 }
 
 // Genera una clave UUID por intento del usuario para reutilizarla en reintentos.

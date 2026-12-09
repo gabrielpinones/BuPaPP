@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 
 # ==========================================
 # DEPENDENCIAS Y EDITORES
@@ -71,3 +72,7 @@ yarn-error.*
 # ARCHIVOS LOCALES
 # ==========================================
 **/*.local
+=======
+# Grafo de conocimiento de graphify (se regenera con /graphify o `graphify update .`)
+graphify-out/
+>>>>>>> origin/front/pasajero

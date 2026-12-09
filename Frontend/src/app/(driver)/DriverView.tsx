@@ -51,7 +51,10 @@ export default function DriverView() {
   const { user } = useSession();
   const confirmSignOut = useSignOut();
 
+<<<<<<< HEAD
   const [photo, setPhoto] = useState<ImagePicker.ImagePickerAsset | null>(null);
+=======
+>>>>>>> origin/front/pasajero
   const [shift, setShift] = useState<Shift | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -149,6 +152,7 @@ export default function DriverView() {
     });
   };
 
+<<<<<<< HEAD
   const pickPhoto = async () => {
   const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
   if (result.canceled) return;
@@ -168,6 +172,19 @@ export default function DriverView() {
       await reportIncident({ type: incidentType, severity, description: incidentText.trim(), photo });
       setIncidentText('');
       setPhoto(null);
+=======
+  const handleIncident = () => {
+    if (!incidentText.trim()) return setMessage('Escribe la descripción de la incidencia.');
+    void run(async () => {
+      await reportIncident({
+        type: incidentType,
+        severity,
+        description: incidentText.trim(),
+        photo: incidentPhoto ?? undefined,
+      });
+      setIncidentText('');
+      setIncidentPhoto(null);
+>>>>>>> origin/front/pasajero
     }, 'Incidencia enviada al administrador.');
   };
 
@@ -409,6 +426,7 @@ export default function DriverView() {
                     >
                       <Text style={styles.secondaryText}>Enviar al administrador</Text>
                     </Pressable>
+<<<<<<< HEAD
                     <Pressable style={styles.secondaryButton} onPress={pickPhoto} disabled={busy}>
                       <Text style={styles.secondaryText}>{photo ? 'Cambiar foto' : 'Adjuntar foto (opcional)'}</Text>
                     </Pressable>
@@ -417,6 +435,8 @@ export default function DriverView() {
                         <Text style={styles.secondaryText}>Quitar foto ({photo.fileName ?? 'imagen'})</Text>
                       </Pressable>
                     )}
+=======
+>>>>>>> origin/front/pasajero
                   </View>
                 </>
               )}

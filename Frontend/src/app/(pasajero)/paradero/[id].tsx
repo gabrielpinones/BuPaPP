@@ -99,6 +99,10 @@ export default function StopDetailScreen() {
               subtitle: stop.code,
               label: stop.name,
               labelAlways: true,
+<<<<<<< HEAD
+=======
+              labelPriority: 2,
+>>>>>>> origin/front/pasajero
             },
           ]
         : [],

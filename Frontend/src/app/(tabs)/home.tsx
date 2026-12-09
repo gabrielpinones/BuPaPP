@@ -311,6 +311,10 @@ export default function HomeScreen() {
       subtitle: stop.code,
       label: stop.name,
       labelAlways: openStopIds.has(stop.id),
+<<<<<<< HEAD
+=======
+      ...(favorites.hasStop(stop.id) ? { labelPriority: 1 } : {}),
+>>>>>>> origin/front/pasajero
     }));
 
     if (selectedLineId === null) return stopMarkers;
@@ -330,7 +334,11 @@ export default function HomeScreen() {
     }));
 
     return [...stopMarkers, ...vehicleMarkers];
+<<<<<<< HEAD
   }, [stops, vehicles, selectedLine, selectedLineId, openLine]);
+=======
+  }, [stops, vehicles, selectedLine, selectedLineId, openLine, favorites]);
+>>>>>>> origin/front/pasajero
 
   const polylines = useMemo<MapPolyline[]>(
     () =>

@@ -1,6 +1,12 @@
 // Simulador de vehículos en viaje (C44): mueve los viajes en curso sembrados
+<<<<<<< HEAD
 // por la polilínea de paraderos de su recorrido y envía lotes de GPS con el
 // login real de cada conductor, para demos y pruebas de tiempo real.
+=======
+// por el trazado de su recorrido (o la polilínea de paraderos si no tiene
+// geometría) y envía lotes de GPS con el login real de cada conductor, para
+// demos y pruebas de tiempo real.
+>>>>>>> origin/front/pasajero
 //
 // Requisitos: API corriendo (npm run dev) y la misma ADMIN_SEED_PASSWORD con
 // que se sembró (los conductores del seed comparten esa clave). Sin ella, la
@@ -9,7 +15,11 @@
 // Variables: API_URL (http://localhost:3000), SIMULATE_INTERVAL_MS (3000),
 // SIMULATE_STEP_M (25).
 import { connectDatabase, sequelize } from '../src/db/connection.js';
+<<<<<<< HEAD
 import { Driver, RouteStop, Shift, Stop, Trip, User } from '../src/db/models/index.js';
+=======
+import { Driver, Route, RouteStop, Shift, Stop, Trip, User } from '../src/db/models/index.js';
+>>>>>>> origin/front/pasajero
 import { env } from '../src/config/env.js';
 
 const API_URL = process.env.API_URL ?? 'http://localhost:3000';
@@ -22,7 +32,16 @@ function polylineLength(points) {
   return total;
 }
 
+<<<<<<< HEAD
 // Punto a `distanceM` del inicio de la polilínea (lista de paraderos).
+=======
+const isLineString = (geometry) =>
+  geometry?.type === 'LineString' &&
+  Array.isArray(geometry.coordinates) &&
+  geometry.coordinates.length >= 2;
+
+// Punto a `distanceM` del inicio de la polilínea.
+>>>>>>> origin/front/pasajero
 function interpolate(points, distanceM) {
   let remaining = distanceM;
   for (let i = 1; i < points.length; i += 1) {
@@ -62,7 +81,11 @@ async function main() {
   }
 
   await connectDatabase();
+<<<<<<< HEAD
   const trips = await Trip.findAll({
+=======
+  const trips = await Trip.scope('withGeometry').findAll({
+>>>>>>> origin/front/pasajero
     where: { status: 'IN_PROGRESS' },
     include: [
       {
@@ -82,6 +105,7 @@ async function main() {
   // Estado por vehículo: token, polilínea del recorrido y avance en metros.
   const vehicles = [];
   for (const trip of trips) {
+<<<<<<< HEAD
     const routeStops = await RouteStop.findAll({
       where: { routeId: trip.routeId },
       order: [['stopOrder', 'ASC']],
@@ -96,6 +120,39 @@ async function main() {
       longitude: routeStop.Stop.longitude,
       distFromPrev: 0,
     }));
+=======
+    let geometry = trip.routeGeometry;
+    if (!isLineString(geometry)) {
+      geometry = (await Route.scope('withGeometry').findByPk(trip.routeId))?.geometry;
+    }
+
+    let points;
+    let sourceLabel;
+    if (isLineString(geometry)) {
+      points = geometry.coordinates.map(([longitude, latitude]) => ({
+        latitude,
+        longitude,
+        distFromPrev: 0,
+      }));
+      sourceLabel = 'trazado';
+    } else {
+      const routeStops = await RouteStop.findAll({
+        where: { routeId: trip.routeId },
+        order: [['stopOrder', 'ASC']],
+        include: [{ model: Stop, required: true }],
+      });
+      if (routeStops.length < 2) {
+        console.warn(`Viaje ${trip.id}: su recorrido no tiene paraderos suficientes; se omite.`);
+        continue;
+      }
+      points = routeStops.map((routeStop) => ({
+        latitude: routeStop.Stop.latitude,
+        longitude: routeStop.Stop.longitude,
+        distFromPrev: 0,
+      }));
+      sourceLabel = 'polilínea de paraderos';
+    }
+>>>>>>> origin/front/pasajero
     for (let i = 1; i < points.length; i += 1) {
       const prev = points[i - 1];
       const current = points[i];
@@ -117,17 +174,28 @@ async function main() {
       await sequelize.close();
       process.exit(1);
     }
+<<<<<<< HEAD
+=======
+    const lengthM = polylineLength(points);
+>>>>>>> origin/front/pasajero
     vehicles.push({
       tripId: trip.id,
       driver: trip.Shift.Driver.User.name,
       token: login.data.token,
       points,
+<<<<<<< HEAD
       lengthM: polylineLength(points),
       distanceM: 0,
     });
     console.log(
       `Viaje ${trip.id} (${email}): polilínea de ${Math.round(polylineLength(points))} m.`,
     );
+=======
+      lengthM,
+      distanceM: 0,
+    });
+    console.log(`Viaje ${trip.id} (${email}): ${sourceLabel} de ${Math.round(lengthM)} m.`);
+>>>>>>> origin/front/pasajero
   }
 
   if (vehicles.length === 0) {

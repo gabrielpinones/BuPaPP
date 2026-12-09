@@ -12,6 +12,11 @@ export interface MapMarker {
   // Muestra el rótulo siempre, aunque el zoom sea menor (paradero seleccionado
   // o paraderos de la línea abierta; lo marca quien arma los marcadores).
   labelAlways?: boolean;
+<<<<<<< HEAD
+=======
+  // Prioridad cuando dos rótulos se tapan (mayor gana; 0 por defecto).
+  labelPriority?: number;
+>>>>>>> origin/front/pasajero
   // Vehículo sin señal (solo con kind === 'vehicle'): se dibuja distinto, con reloj y rótulo «Sin señal».
   stale?: boolean;
 }

@@ -9,6 +9,10 @@ import { describeError, type AuthErrorInfo } from '@/components/auth/errors';
 import { GoogleButton } from '@/components/auth/GoogleButton';
 import { MethodSwitch, type Method } from '@/components/auth/MethodSwitch';
 import { nextParams, safeNext } from '@/components/auth/safeNext';
+<<<<<<< HEAD
+=======
+import '@/components/passenger/session-cleanup';
+>>>>>>> origin/front/pasajero
 import { TermsCheckbox } from '@/components/auth/TermsCheckbox';
 import { useCountdown } from '@/components/auth/useCountdown';
 import {
@@ -44,7 +48,11 @@ export default function RegisterScreen() {
   const router = useRouter();
   const theme = useTheme();
   const params = useLocalSearchParams<{ next?: string | string[]; verificar?: string | string[] }>();
+<<<<<<< HEAD
   const { status, signIn } = useSession();
+=======
+  const { status, signIn, continueAsGuest } = useSession();
+>>>>>>> origin/front/pasajero
 
   const next = safeNext(params.next);
   // `verificar` viene del login con una cuenta sin verificar: se abre directo el paso del código.
@@ -68,7 +76,13 @@ export default function RegisterScreen() {
   const [identifierError, setIdentifierError] = useState<string | null>(null);
   const [message, setMessage] = useState<AuthErrorInfo | null>(null);
   const [resent, setResent] = useState(false);
+<<<<<<< HEAD
   const [phase, setPhase] = useState<'idle' | 'registering' | 'verifying' | 'entering' | 'resending'>('idle');
+=======
+  const [phase, setPhase] = useState<'idle' | 'registering' | 'verifying' | 'entering' | 'resending' | 'guest'>(
+    'idle',
+  );
+>>>>>>> origin/front/pasajero
   const busy = useRef(false);
   const fields = useFieldState<FieldName>();
   const countdown = useCountdown();
@@ -220,6 +234,25 @@ export default function RegisterScreen() {
     }
   };
 
+<<<<<<< HEAD
+=======
+  const handleGuest = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setPhase('guest');
+    setMessage(null);
+    try {
+      await continueAsGuest();
+      router.replace(next as Href);
+    } catch (error) {
+      setMessage(describeError(error, 'verify'));
+    } finally {
+      busy.current = false;
+      setPhase('idle');
+    }
+  };
+
+>>>>>>> origin/front/pasajero
   const showSummary = fields.attempted && hasProblems;
   const passwordProps = {
     secureTextEntry: !showPassword,
@@ -294,6 +327,10 @@ export default function RegisterScreen() {
           disabled={loading}
           onPress={backToForm}
         />
+<<<<<<< HEAD
+=======
+        <Button variant="text" label="Continuar sin cuenta" disabled={loading} onPress={handleGuest} />
+>>>>>>> origin/front/pasajero
       </AuthScreen>
     );
   }

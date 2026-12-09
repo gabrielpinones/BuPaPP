@@ -40,7 +40,10 @@ export const isAdmin = (user: User | null) => user?.role === 'ADMIN';
 
 export const isDriver = (user: User | null) => user?.role === 'DRIVER';
 
+<<<<<<< HEAD
 export const isPassenger = (user: User | null) => user?.role === 'PASSENGER';
+=======
+>>>>>>> origin/front/pasajero
 
 // Normaliza correo o teléfono chileno al formato E.164 esperado por el backend (+569...).
 export function normalizeIdentifier(input: string): string {

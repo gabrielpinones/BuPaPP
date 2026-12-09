@@ -3,6 +3,11 @@ import { io, type Socket } from 'socket.io-client';
 import { API_ORIGIN, getBearerToken } from './api';
 
 const ACK_TIMEOUT_MS = 5000;
+<<<<<<< HEAD
+=======
+const SERVER_DISCONNECT_COOLDOWN_MS = 30_000;
+const RATE_LIMIT_DELAYS_MS = [1000, 2000, 4000];
+>>>>>>> origin/front/pasajero
 
 export type RealtimeDirection = 'OUTBOUND' | 'INBOUND';
 
@@ -112,6 +117,16 @@ type AnyRealtimeListener = (payload: never) => void;
 
 let socket: RealtimeSocket | null = null;
 let currentToken: string | null = null;
+<<<<<<< HEAD
+=======
+let lastServerDisconnectRetryAt = 0;
+let serverDisconnectRetryTimer: ReturnType<typeof setTimeout> | null = null;
+let onAuthLost: (() => void) | null = null;
+
+export function setRealtimeAuthLostHandler(handler: (() => void) | null): void {
+  onAuthLost = handler;
+}
+>>>>>>> origin/front/pasajero
 
 // Salas activas que se re-suscriben automáticamente tras una reconexión.
 const activeLines = new Set<number>();
@@ -136,6 +151,7 @@ function dispatch<K extends RealtimeEventName>(event: K, payload: RealtimeEventM
   }
 }
 
+<<<<<<< HEAD
 function emitLineSubscribe(target: RealtimeSocket, lineId: number): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
     target.timeout(ACK_TIMEOUT_MS).emit('line:subscribe', { lineId }, (err, response) => {
@@ -144,10 +160,25 @@ function emitLineSubscribe(target: RealtimeSocket, lineId: number): Promise<bool
         return;
       }
       resolve(Boolean(response?.ok));
+=======
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function emitLineSubscribe(target: RealtimeSocket, lineId: number): Promise<RoomAck | null> {
+  return new Promise<RoomAck | null>((resolve) => {
+    target.timeout(ACK_TIMEOUT_MS).emit('line:subscribe', { lineId }, (err, response) => {
+      if (err) {
+        resolve(null);
+        return;
+      }
+      resolve(response ?? null);
+>>>>>>> origin/front/pasajero
     });
   });
 }
 
+<<<<<<< HEAD
 function emitTripSubscribe(target: RealtimeSocket, tripId: number): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
     target.timeout(ACK_TIMEOUT_MS).emit('trip:subscribe', { tripId }, (err, response) => {
@@ -156,30 +187,92 @@ function emitTripSubscribe(target: RealtimeSocket, tripId: number): Promise<bool
         return;
       }
       resolve(Boolean(response?.ok));
+=======
+function emitTripSubscribe(target: RealtimeSocket, tripId: number): Promise<RoomAck | null> {
+  return new Promise<RoomAck | null>((resolve) => {
+    target.timeout(ACK_TIMEOUT_MS).emit('trip:subscribe', { tripId }, (err, response) => {
+      if (err) {
+        resolve(null);
+        return;
+      }
+      resolve(response ?? null);
+>>>>>>> origin/front/pasajero
     });
   });
 }
 
+<<<<<<< HEAD
+=======
+async function subscribeWithRetry(
+  target: RealtimeSocket,
+  activeSet: Set<number>,
+  id: number,
+  emit: (target: RealtimeSocket, id: number) => Promise<RoomAck | null>,
+  unsubscribeEvent: 'line:unsubscribe' | 'trip:unsubscribe',
+): Promise<boolean> {
+  let ack = await emit(target, id);
+  for (const delayMs of RATE_LIMIT_DELAYS_MS) {
+    if (ack?.ok || ack?.error !== 'RATE_LIMITED') break;
+    if (socket !== target || !activeSet.has(id)) return false;
+    await waitMs(delayMs);
+    if (socket !== target || !activeSet.has(id)) return false;
+    ack = await emit(target, id);
+  }
+  if (ack?.ok) {
+    // Si se desuscribió mientras llegaba el ack, el servidor ya unió el socket a la sala.
+    if (socket === target && !activeSet.has(id)) {
+      if (unsubscribeEvent === 'line:unsubscribe') {
+        target.emit('line:unsubscribe', { lineId: id });
+      } else {
+        target.emit('trip:unsubscribe', { tripId: id });
+      }
+      return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+>>>>>>> origin/front/pasajero
 async function resubscribeRooms(target: RealtimeSocket): Promise<void> {
   for (const lineId of [...activeLines]) {
     if (socket !== target) return;
     if (inFlightLines.has(lineId)) continue;
+<<<<<<< HEAD
     void emitLineSubscribe(target, lineId);
+=======
+    void subscribeWithRetry(target, activeLines, lineId, emitLineSubscribe, 'line:unsubscribe');
+>>>>>>> origin/front/pasajero
   }
   // El servidor autoriza una suscripción a viaje a la vez por socket, así que se envían en serie.
   for (const tripId of [...activeTrips]) {
     if (socket !== target) return;
     if (inFlightTrips.has(tripId)) continue;
+<<<<<<< HEAD
     await emitTripSubscribe(target, tripId);
+=======
+    await subscribeWithRetry(target, activeTrips, tripId, emitTripSubscribe, 'trip:unsubscribe');
+>>>>>>> origin/front/pasajero
   }
 }
 
 function teardownSocket(): void {
+<<<<<<< HEAD
+=======
+  if (serverDisconnectRetryTimer !== null) {
+    clearTimeout(serverDisconnectRetryTimer);
+    serverDisconnectRetryTimer = null;
+  }
+>>>>>>> origin/front/pasajero
   if (!socket) return;
   socket.removeAllListeners();
   socket.disconnect();
   socket = null;
   currentToken = null;
+<<<<<<< HEAD
+=======
+  lastServerDisconnectRetryAt = 0;
+>>>>>>> origin/front/pasajero
   inFlightLines.clear();
   inFlightTrips.clear();
 }
@@ -211,6 +304,43 @@ export function connectRealtime(): void {
     void resubscribeRooms(nextSocket);
   });
 
+<<<<<<< HEAD
+=======
+  nextSocket.on('connect_error', (err) => {
+    if (socket !== nextSocket) return;
+    if (err.message === 'unauthorized') {
+      const failedToken = currentToken;
+      teardownSocket();
+      // Evita que un socket de la sesión anterior cierre la sesión nueva.
+      if (failedToken !== null && failedToken === getBearerToken()) {
+        onAuthLost?.();
+      }
+    }
+  });
+
+  nextSocket.on('disconnect', (reason) => {
+    if (socket !== nextSocket) return;
+    // El servidor cierra el socket al vencer o revocarse el token; un reintento confirma si sigue válido.
+    if (reason === 'io server disconnect') {
+      const now = Date.now();
+      const elapsed = now - lastServerDisconnectRetryAt;
+      if (elapsed < SERVER_DISCONNECT_COOLDOWN_MS) {
+        if (serverDisconnectRetryTimer !== null) return;
+        serverDisconnectRetryTimer = setTimeout(() => {
+          serverDisconnectRetryTimer = null;
+          if (socket === nextSocket && !nextSocket.connected) {
+            lastServerDisconnectRetryAt = Date.now();
+            nextSocket.connect();
+          }
+        }, SERVER_DISCONNECT_COOLDOWN_MS - elapsed);
+        return;
+      }
+      lastServerDisconnectRetryAt = now;
+      nextSocket.connect();
+    }
+  });
+
+>>>>>>> origin/front/pasajero
   nextSocket.on('vehicle:position', (payload) => dispatch('vehicle:position', payload));
   nextSocket.on('trip:ended', (payload) => dispatch('trip:ended', payload));
   nextSocket.on('request:status', (payload) => dispatch('request:status', payload));
@@ -236,7 +366,17 @@ export async function subscribeLine(lineId: number): Promise<boolean> {
   activeLines.add(lineId);
   inFlightLines.add(lineId);
   try {
+<<<<<<< HEAD
     const ok = await emitLineSubscribe(target, lineId);
+=======
+    const ok = await subscribeWithRetry(
+      target,
+      activeLines,
+      lineId,
+      emitLineSubscribe,
+      'line:unsubscribe',
+    );
+>>>>>>> origin/front/pasajero
     if (!ok && socket === target && target.connected) {
       activeLines.delete(lineId);
     }
@@ -263,7 +403,17 @@ export async function subscribeTrip(tripId: number): Promise<boolean> {
   activeTrips.add(tripId);
   inFlightTrips.add(tripId);
   try {
+<<<<<<< HEAD
     const ok = await emitTripSubscribe(target, tripId);
+=======
+    const ok = await subscribeWithRetry(
+      target,
+      activeTrips,
+      tripId,
+      emitTripSubscribe,
+      'trip:unsubscribe',
+    );
+>>>>>>> origin/front/pasajero
     if (!ok && socket === target && target.connected) {
       activeTrips.delete(tripId);
     }

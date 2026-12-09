@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 import { useState } from 'react';
 
 import { Border } from '@/constants/theme';
@@ -22,4 +23,11 @@ export function useFocusRing() {
         } as const)
       : undefined,
   };
+=======
+import { useKeyboardFocusRing } from '@/components/notices/useKeyboardFocusRing';
+
+/** Anillo de foco visible solo con teclado (:focus-visible en web, con respaldo de modalidad). */
+export function useFocusRing() {
+  return useKeyboardFocusRing();
+>>>>>>> origin/front/pasajero
 }

@@ -4,7 +4,11 @@ import { sequelize, applySqlitePragmas } from '../src/db/connection.js';
 import { createMigrator } from '../src/db/migrator.js';
 import { env } from '../src/config/env.js';
 import { logger } from '../src/config/logger.js';
+<<<<<<< HEAD
 import { Driver, Line, Stop, User, Vehicle } from '../src/db/models/index.js';
+=======
+import { Driver, Line, Route, Stop, Trip, User, Vehicle } from '../src/db/models/index.js';
+>>>>>>> origin/front/pasajero
 import { seedsDemoData, up as seedCatalog } from '../src/db/seeders/002-demo-data.js';
 
 // Seed en producción: solo el admin, con la clave que se define a propósito.
@@ -88,6 +92,27 @@ describe('seed en producción', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('SEED_DEMO_DATA=true en producción'));
   });
 
+<<<<<<< HEAD
+=======
+  it('deja los recorridos READY con geometría y la copia a los viajes en curso', async () => {
+    const routes = await Route.scope('withGeometry').findAll();
+    expect(routes).toHaveLength(6);
+    for (const route of routes) {
+      expect(route.geometryStatus).toBe('READY');
+      expect(route.geometry?.type).toBe('LineString');
+      expect(route.geometry?.coordinates.length).toBeGreaterThanOrEqual(2);
+      expect(route.distanceM).toBeGreaterThan(0);
+    }
+
+    const trips = await Trip.scope('withGeometry').findAll({ where: { status: 'IN_PROGRESS' } });
+    expect(trips).toHaveLength(3);
+    for (const trip of trips) {
+      expect(trip.routeGeometry?.type).toBe('LineString');
+      expect(trip.routeGeometry?.coordinates.length).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+>>>>>>> origin/front/pasajero
   it('repetirlo no duplica nada', async () => {
     Object.assign(env, {
       NODE_ENV: 'production',

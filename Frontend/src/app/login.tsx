@@ -8,6 +8,10 @@ import { AuthScreen, TEXT_BUTTON_OFFSET } from '@/components/auth/AuthScreen';
 import { describeError, type AuthErrorInfo } from '@/components/auth/errors';
 import { GoogleButton } from '@/components/auth/GoogleButton';
 import { nextParams, safeNext } from '@/components/auth/safeNext';
+<<<<<<< HEAD
+=======
+import '@/components/passenger/session-cleanup';
+>>>>>>> origin/front/pasajero
 import { identifierProblem, useFieldState } from '@/components/auth/validation';
 import { Button, CodeField, TextField } from '@/components/ui';
 import { Spacing, Type } from '@/constants/theme';
@@ -286,7 +290,11 @@ export default function LoginScreen() {
         <Text style={[Type.caption, styles.center, { color: theme.textSecondary }]}>
           ¿Solo quieres explorar?
         </Text>
+<<<<<<< HEAD
         <Button variant="text" label="Continuar como invitado" disabled={loading} onPress={handleGuest} />
+=======
+        <Button variant="text" label="Continuar sin cuenta" disabled={loading} onPress={handleGuest} />
+>>>>>>> origin/front/pasajero
       </View>
     </AuthScreen>
   );

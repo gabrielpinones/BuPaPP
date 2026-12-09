@@ -1664,6 +1664,15 @@ describe('desvíos de ruta en el lote de GPS (C78)', () => {
   it('sin geometría no hay detección de desvío', async () => {
     const anaShift = await Shift.findOne({ where: { driverId: drivers.ana.id } });
     const anaTrip = await Trip.scope('withGeometry').findOne({ where: { shiftId: anaShift.id } });
+<<<<<<< HEAD
+=======
+    await Route.update(
+      { geometry: null, distanceM: null, estimatedDurationS: null, geometryStatus: 'PENDING' },
+      { where: { id: anaTrip.routeId } },
+    );
+    await Trip.update({ routeGeometry: null }, { where: { id: anaTrip.id } });
+    await anaTrip.reload();
+>>>>>>> origin/front/pasajero
     expect(anaTrip.routeGeometry).toBeNull();
     const response = await post(`/api/v1/driver/trips/${anaTrip.id}/locations`, tokens.ana, {
       locations: [

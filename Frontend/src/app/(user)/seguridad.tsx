@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 import { CircleAlert, CircleCheck, ExternalLink, Info, ShieldCheck, ShieldOff } from 'lucide-react-native';
 import { useState } from 'react';
 import { Linking, Platform, StyleSheet, Text, View } from 'react-native';
@@ -5,6 +6,28 @@ import { Linking, Platform, StyleSheet, Text, View } from 'react-native';
 import { accountErrorMessage, AccountScreen } from '@/components/account';
 import { Banner, Button, Card, CodeField, TextField } from '@/components/ui';
 import { Fonts, Spacing, Type } from '@/constants/theme';
+=======
+import * as Clipboard from 'expo-clipboard';
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  CircleAlert,
+  CircleCheck,
+  Copy,
+  ExternalLink,
+  Info,
+  ShieldCheck,
+  ShieldOff,
+} from 'lucide-react-native';
+import { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import QRCode from 'react-native-qrcode-svg';
+
+import { accountErrorMessage, AccountScreen, useFocusRing } from '@/components/account';
+import { Banner, Button, Card, CodeField, TextField } from '@/components/ui';
+import { Fonts, Palette, Radius, Spacing, Touch, Type } from '@/constants/theme';
+>>>>>>> origin/front/pasajero
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/services/api';
 import {
@@ -37,11 +60,38 @@ export default function SecurityScreen() {
   const [codeError, setCodeError] = useState<string>();
   const [banner, setBanner] = useState<{ kind: 'success' | 'error'; title: string } | null>(null);
   const [busy, setBusy] = useState(false);
+<<<<<<< HEAD
+=======
+  const [copied, setCopied] = useState(false);
+  const [showQr, setShowQr] = useState(Platform.OS === 'web');
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const qrFocus = useFocusRing();
+>>>>>>> origin/front/pasajero
 
   const enabled = user?.twoFactorEnabled === true;
   const usesGoogle = user?.authProvider === 'GOOGLE';
 
+<<<<<<< HEAD
   function reset(next: Step = 'idle') {
+=======
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  function clearCopyFeedback() {
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+    setCopied(false);
+  }
+
+  function reset(next: Step = 'idle') {
+    clearCopyFeedback();
+    setShowQr(Platform.OS === 'web');
+>>>>>>> origin/front/pasajero
     setStep(next);
     setPassword('');
     setPasswordError(undefined);
@@ -90,6 +140,30 @@ export default function SecurityScreen() {
     }
   }
 
+<<<<<<< HEAD
+=======
+  async function handleCopySecret() {
+    if (!setup) return;
+    try {
+      const ok = await Clipboard.setStringAsync(setup.secret.replace(/\s/g, ''));
+      if (!ok) throw new Error('clipboard');
+      setBanner(null);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      setCopied(true);
+      AccessibilityInfo.announceForAccessibility('Clave de configuración copiada.');
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopied(false);
+      }, 2000);
+    } catch {
+      setBanner({
+        kind: 'error',
+        title: 'No pudimos copiar la clave. Selecciónala y cópiala a mano.',
+      });
+    }
+  }
+
+>>>>>>> origin/front/pasajero
   async function handleConfirm(value: string) {
     if (busy) return;
     if (!/^\d{6}$/.test(value)) {
@@ -228,6 +302,61 @@ export default function SecurityScreen() {
               {groupSecret(setup.secret)}
             </Text>
           </Card>
+<<<<<<< HEAD
+=======
+          <Button
+            variant="secondary"
+            label={copied ? 'Clave copiada' : 'Copiar clave'}
+            icon={copied ? Check : Copy}
+            onPress={handleCopySecret}
+          />
+          <View style={styles.qrSection}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showQr }}
+              onPress={() => setShowQr((open) => !open)}
+              {...qrFocus.handlers}
+              style={({ pressed }) => [
+                styles.qrToggle,
+                pressed && styles.qrTogglePressed,
+                qrFocus.ringStyle,
+              ]}
+            >
+              <Text style={[Type.bodyStrong, styles.flex, { color: theme.text }]}>
+                ¿Usas otro dispositivo?
+              </Text>
+              {showQr ? (
+                <ChevronUp size={20} color={theme.text} strokeWidth={2} aria-hidden />
+              ) : (
+                <ChevronDown size={20} color={theme.text} strokeWidth={2} aria-hidden />
+              )}
+            </Pressable>
+            {showQr ? (
+              <Card>
+                <Text style={[Type.body, { color: theme.text }]}>
+                  Escanéalo con la app de autenticación de tu otro teléfono.
+                </Text>
+                {/* El QR mantiene contraste fijo (ink sobre smoke) en ambos temas para escanearse sin fallos. */}
+                <View style={styles.qrFrame}>
+                  <View
+                    accessible
+                    accessibilityRole="image"
+                    accessibilityLabel="Código QR de configuración para tu app de autenticación"
+                    style={styles.qrBox}
+                  >
+                    <QRCode
+                      value={setup.keyUri}
+                      size={200}
+                      color={Palette.ink}
+                      backgroundColor={Palette.smoke}
+                      quietZone={12}
+                    />
+                  </View>
+                </View>
+              </Card>
+            ) : null}
+          </View>
+>>>>>>> origin/front/pasajero
           <Text role="heading" aria-level={2} style={[Type.heading, { color: theme.text }]}>
             Paso 2: escribe el código que muestra la app
           </Text>
@@ -290,4 +419,21 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   block: { gap: Spacing.three },
   secret: { fontFamily: Fonts.mono, letterSpacing: 1 },
+<<<<<<< HEAD
+=======
+  qrSection: { gap: Spacing.two },
+  qrToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+    minHeight: Touch.min,
+    paddingVertical: Spacing.two,
+    paddingHorizontal: Spacing.one,
+    borderRadius: Radius.sm,
+  },
+  qrTogglePressed: { transform: [{ scale: 0.99 }] },
+  qrFrame: { alignItems: 'center', paddingVertical: Spacing.two },
+  qrBox: { backgroundColor: Palette.smoke, borderRadius: Radius.sm, overflow: 'hidden' },
+>>>>>>> origin/front/pasajero
 });

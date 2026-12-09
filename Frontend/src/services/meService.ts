@@ -98,8 +98,13 @@ export interface HistoryItem {
   linkedAt: string;
   unlinkedAt: string | null;
   endReason: LinkEndReason | null;
+<<<<<<< HEAD
   line: { id: number; code: string; name: string; color: string };
   direction: RouteDirection;
+=======
+  line: { id: number; code: string; name: string; color: string } | null;
+  direction: RouteDirection | null;
+>>>>>>> origin/front/pasajero
   requests: HistoryStopRequest[];
 }
 

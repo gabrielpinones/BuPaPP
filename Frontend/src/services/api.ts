@@ -110,12 +110,20 @@ async function request<T>(
   }
 
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
+<<<<<<< HEAD
+=======
+  const hasCustomAuth = options?.headers?.Authorization !== undefined;
+>>>>>>> origin/front/pasajero
   const headers: Record<string, string> = {};
   if (!isFormData) {
     headers['Content-Type'] = 'application/json';
   }
   const bearer = getBearerToken();
+<<<<<<< HEAD
   if (bearer) headers.Authorization = `Bearer ${bearer}`;
+=======
+  if (bearer && !hasCustomAuth) headers.Authorization = `Bearer ${bearer}`;
+>>>>>>> origin/front/pasajero
   if (options?.headers) {
     Object.assign(headers, options.headers);
   }
@@ -155,7 +163,17 @@ async function request<T>(
     const code = data?.error?.code || data?.code;
     const sessionEnded =
       code === 'SESSION_EXPIRED' ? endpoint !== '/auth/logout' : !CREDENTIAL_ENDPOINTS.has(endpoint);
+<<<<<<< HEAD
     if (response.status === 401 && (authToken || guestToken) && sessionEnded) {
+=======
+    if (
+      response.status === 401 &&
+      !hasCustomAuth &&
+      bearer !== null &&
+      bearer === getBearerToken() &&
+      sessionEnded
+    ) {
+>>>>>>> origin/front/pasajero
       onSessionExpired?.();
     }
     throw new ApiError(

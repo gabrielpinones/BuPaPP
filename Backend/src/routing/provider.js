@@ -7,7 +7,12 @@ import { AppError } from '../shared/errors.js';
 // solo se consulta al guardar o recalcular un recorrido. Sin ORS_API_KEY el
 // proveedor reporta no configurado (la geometría queda PENDING).
 
+<<<<<<< HEAD
 const DEFAULT_BASE_URL = 'https://api.openrouteservice.org';
+=======
+// api.openrouteservice.org responde 410 desde 2026-11-24; el servicio migró a HeiGIT.
+const DEFAULT_BASE_URL = 'https://api.heigit.org/openrouteservice';
+>>>>>>> origin/front/pasajero
 
 export class RoutingProvider {
   constructor({ apiKey = env.ORS_API_KEY, baseUrl = DEFAULT_BASE_URL, fetchImpl = fetch } = {}) {

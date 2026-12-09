@@ -1,6 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
+<<<<<<< HEAD
 import { ApiError, setSessionExpiredHandler } from './api';
+=======
+import { ApiError, getBearerToken, setSessionExpiredHandler } from './api';
+>>>>>>> origin/front/pasajero
 import {
   clearLocalSession,
   completeTwoFactorLogin,
@@ -15,14 +19,67 @@ import {
 } from './authService';
 import {
   endGuestSession,
+<<<<<<< HEAD
+=======
+  getStoredGuestToken,
+>>>>>>> origin/front/pasajero
   restoreGuestSession,
   startGuestSession,
   type GuestInfo,
 } from './guestService';
+<<<<<<< HEAD
 import { connectRealtime, disconnectRealtime } from './realtime';
 
 export type SessionStatus = 'restoring' | 'none' | 'guest' | 'user' | 'driver' | 'admin';
 
+=======
+import { connectRealtime, disconnectRealtime, setRealtimeAuthLostHandler } from './realtime';
+
+export type SessionStatus = 'restoring' | 'none' | 'guest' | 'user' | 'driver' | 'admin';
+
+export interface SessionEndContext {
+  kind: 'guest' | 'account';
+  reason: 'signOut' | 'login';
+  // Bearer de la sesión que termina; api.ts puede tener ya otro token.
+  authToken: string;
+}
+
+const SESSION_END_TIMEOUT_MS = 5000;
+const sessionEndHandlers = new Set<(ctx: SessionEndContext) => Promise<void>>();
+
+export function addSessionEndHandler(handler: (ctx: SessionEndContext) => Promise<void>): () => void {
+  sessionEndHandlers.add(handler);
+  return () => {
+    sessionEndHandlers.delete(handler);
+  };
+}
+
+async function runSessionEndHandlers(ctx: SessionEndContext): Promise<void> {
+  if (sessionEndHandlers.size === 0) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      Promise.allSettled([...sessionEndHandlers].map((h) => Promise.resolve().then(() => h(ctx)))),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, SESSION_END_TIMEOUT_MS);
+      }),
+    ]);
+  } catch {
+    // Ningún handler debe bloquear el cierre o cambio de sesión.
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+async function endGuestForLogin(): Promise<void> {
+  const guestToken = await getStoredGuestToken();
+  if (guestToken) {
+    await runSessionEndHandlers({ kind: 'guest', reason: 'login', authToken: guestToken });
+  }
+  await endGuestSession();
+}
+
+>>>>>>> origin/front/pasajero
 export interface PendingTwoFactor {
   pendingToken: string;
 }
@@ -109,8 +166,25 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   // Cierre voluntario: revoca la sesión de cuenta en el backend.
   const signOut = useCallback(async () => {
+<<<<<<< HEAD
     disconnectRealtime();
     if (status === 'user' || status === 'driver' || status === 'admin') await logoutUser();
+=======
+    // Evita que un 401 o 'unauthorized' durante la limpieza dispare el flujo de sesión expirada.
+    setSessionExpiredHandler(null);
+    setRealtimeAuthLostHandler(null);
+    disconnectRealtime();
+    const isAccount = status === 'user' || status === 'driver' || status === 'admin';
+    const token = getBearerToken();
+    if (token && (isAccount || status === 'guest')) {
+      await runSessionEndHandlers({
+        kind: isAccount ? 'account' : 'guest',
+        reason: 'signOut',
+        authToken: token,
+      });
+    }
+    if (isAccount) await logoutUser();
+>>>>>>> origin/front/pasajero
     await endGuestSession();
     applyNone();
   }, [status, applyNone]);
@@ -126,15 +200,29 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // Se registra después de restaurar, para que un token vencido al abrir la app no dispare este aviso.
   useEffect(() => {
     if (status === 'restoring') return;
+<<<<<<< HEAD
     setSessionExpiredHandler(() => {
+=======
+    const handleAuthExpired = () => {
+>>>>>>> origin/front/pasajero
       setNotice(
         status === 'guest'
           ? 'Tu sesión de invitado expiró. Comienza una nueva para seguir.'
           : 'Tu sesión expiró. Inicia sesión nuevamente.',
       );
       void expireSession();
+<<<<<<< HEAD
     });
     return () => setSessionExpiredHandler(null);
+=======
+    };
+    setSessionExpiredHandler(handleAuthExpired);
+    setRealtimeAuthLostHandler(handleAuthExpired);
+    return () => {
+      setSessionExpiredHandler(null);
+      setRealtimeAuthLostHandler(null);
+    };
+>>>>>>> origin/front/pasajero
   }, [status, expireSession]);
 
   const signIn = useCallback(
@@ -144,7 +232,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setPendingTwoFactor({ pendingToken: result.pendingToken });
         return '2fa';
       }
+<<<<<<< HEAD
       await endGuestSession();
+=======
+      await endGuestForLogin();
+>>>>>>> origin/front/pasajero
       setNotice(null);
       applyUser(result.user);
       return 'ok';
@@ -162,7 +254,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         code,
       );
       setPendingTwoFactor(null);
+<<<<<<< HEAD
       await endGuestSession();
+=======
+      await endGuestForLogin();
+>>>>>>> origin/front/pasajero
       setNotice(null);
       applyUser(loggedUser);
     },
@@ -187,7 +283,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setPendingTwoFactor({ pendingToken: result.pendingToken });
         return '2fa';
       }
+<<<<<<< HEAD
       await endGuestSession();
+=======
+      await endGuestForLogin();
+>>>>>>> origin/front/pasajero
       setNotice(null);
       applyUser(result.user);
       return 'ok';

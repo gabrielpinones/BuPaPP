@@ -12,6 +12,11 @@ process.env.JWT_SECRET = 'test-secret-de-al-menos-32-caracteres-ok';
 process.env.TOTP_ENCRYPTION_KEY = 'a'.repeat(64);
 process.env.ADMIN_SEED_EMAIL = 'admin@voybus.cl';
 process.env.ADMIN_SEED_PASSWORD = 'Seed#Clave123';
+<<<<<<< HEAD
+=======
+// Sin proveedor de rutas real aunque el .env local tenga clave: las pruebas no salen a la red.
+process.env.ORS_API_KEY = '';
+>>>>>>> origin/front/pasajero
 
 // Las fotos que suben las pruebas van a una carpeta temporal propia de cada
 // archivo, que se borra al terminar: no ensucian el uploads/ del repositorio.

@@ -1,4 +1,8 @@
 import { randomBytes } from 'node:crypto';
+<<<<<<< HEAD
+=======
+import { readFileSync } from 'node:fs';
+>>>>>>> origin/front/pasajero
 import bcrypt from 'bcrypt';
 import { DateTime } from 'luxon';
 import { env } from '../../config/env.js';
@@ -64,6 +68,20 @@ function resolveSeedPassword(role) {
 
 const hash = (password) => bcrypt.hash(password, BCRYPT_ROUNDS);
 
+<<<<<<< HEAD
+=======
+function loadRouteGeometries() {
+  try {
+    return JSON.parse(readFileSync(new URL('./data/route-geometry.json', import.meta.url), 'utf8'));
+  } catch (err) {
+    if (err.code === 'ENOENT') return {};
+    throw err;
+  }
+}
+
+const ROUTE_GEOMETRIES = loadRouteGeometries();
+
+>>>>>>> origin/front/pasajero
 // Paraderos sobre dos ejes del centro de Antofagasta (datos ficticios).
 const STOPS = [
   { code: 'P01', name: 'Terminal de Buses', latitude: -23.6392, longitude: -70.3891 },
@@ -72,10 +90,17 @@ const STOPS = [
   { code: 'P04', name: 'Catedral de Antofagasta', latitude: -23.6488, longitude: -70.3978 },
   { code: 'P05', name: 'Avenida Brasil', latitude: -23.6521, longitude: -70.3998 },
   { code: 'P06', name: 'Hospital Regional', latitude: -23.6557, longitude: -70.4015 },
+<<<<<<< HEAD
   { code: 'P07', name: 'Universidad de Antofagasta', latitude: -23.6584, longitude: -70.4042 },
   { code: 'P08', name: 'Mall Plaza', latitude: -23.6612, longitude: -70.4077 },
   { code: 'P09', name: 'Balneario Municipal', latitude: -23.6641, longitude: -70.4103 },
   { code: 'P10', name: 'Ex Isla', latitude: -23.6675, longitude: -70.4131 },
+=======
+  { code: 'P07', name: 'Universidad de Antofagasta', latitude: -23.658794, longitude: -70.403006 },
+  { code: 'P08', name: 'Mall Plaza', latitude: -23.661346, longitude: -70.403708 },
+  { code: 'P09', name: 'Balneario Municipal', latitude: -23.666078, longitude: -70.405415 },
+  { code: 'P10', name: 'Ex Isla', latitude: -23.670054, longitude: -70.40788 },
+>>>>>>> origin/front/pasajero
 ];
 
 const LINES = [
@@ -194,10 +219,27 @@ export async function up({ context: queryInterface }) {
         ['OUTBOUND', ordered],
         ['INBOUND', [...ordered].reverse()],
       ]) {
+<<<<<<< HEAD
         const route = await Route.create({
           lineId: line.id,
           direction,
           geometryStatus: 'PENDING', // se calcula con ORS al recalcular (C35)
+=======
+        const precomputed = ROUTE_GEOMETRIES[`${seed.code}:${direction}`];
+        const route = await Route.create({
+          lineId: line.id,
+          direction,
+          ...(precomputed
+            ? {
+                geometry: precomputed.geometry,
+                distanceM: precomputed.distanceM,
+                estimatedDurationS: precomputed.estimatedDurationS,
+                geometryStatus: 'READY',
+              }
+            : {
+                geometryStatus: 'PENDING', // sin trazado precargado, se calcula con ORS (C35)
+              }),
+>>>>>>> origin/front/pasajero
         });
         for (const schedule of SCHEDULES) {
           await RouteSchedule.create({
@@ -234,7 +276,11 @@ export async function up({ context: queryInterface }) {
   if ((await Driver.count()) === 0) {
     const password = await hash(resolveSeedPassword('los conductores'));
     const admin = await User.findOne({ where: { role: 'ADMIN' } });
+<<<<<<< HEAD
     const routes = await Route.findAll({ where: { direction: 'OUTBOUND' } });
+=======
+    const routes = await Route.scope('withGeometry').findAll({ where: { direction: 'OUTBOUND' } });
+>>>>>>> origin/front/pasajero
     for (const [index, seed] of DRIVERS.entries()) {
       const user = await User.create({
         role: 'DRIVER',
@@ -266,6 +312,10 @@ export async function up({ context: queryInterface }) {
         scheduledStart: todayAt(7, 15),
         actualStart: todayAt(7, 18),
         status: 'IN_PROGRESS',
+<<<<<<< HEAD
+=======
+        routeGeometry: route.geometry ?? null,
+>>>>>>> origin/front/pasajero
         lastLatitude: lastPosition.latitude,
         lastLongitude: lastPosition.longitude,
         lastLocationAt: new Date(Date.now() - 60 * 1000),

@@ -157,3 +157,4 @@ export const listLines = async () => asList(await api.get<LineRow[] | { items: L
 export const listStops = async () => asList(await api.get<StopRow[] | { items: StopRow[] }>('/stops'));
 
 export * from './drivers';
+export * from './vehicles';

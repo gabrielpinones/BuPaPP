@@ -4,7 +4,13 @@ import WebView, { type WebViewMessageEvent } from 'react-native-webview';
 
 import { Colors, Palette } from '@/constants/theme';
 
+<<<<<<< HEAD
 import {
+=======
+import { DECLUTTER_JS } from './declutter';
+import {
+  BUS_ICON_SVG,
+>>>>>>> origin/front/pasajero
   MAP_CSS,
   MAP_DARK_CLASS,
   MAP_ZOOM_LABELS_CLASS,
@@ -99,6 +105,25 @@ function buildMapHtml(dark: boolean): string {
           .replace(/'/g, '&#39;');
       }
 
+<<<<<<< HEAD
+=======
+      function clampPriority(value) {
+        if (typeof value !== 'number' || !isFinite(value)) return 0;
+        return Math.max(0, Math.min(9, Math.round(value)));
+      }
+
+      ${DECLUTTER_JS}
+
+      var declutterFrame = 0;
+      function scheduleDeclutter() {
+        if (declutterFrame) return;
+        declutterFrame = window.requestAnimationFrame(function () {
+          declutterFrame = 0;
+          vbDeclutter(map.getContainer());
+        });
+      }
+
+>>>>>>> origin/front/pasajero
       var stopIcon = L.divIcon({
         className: '',
         html: '<div class="vb-stop"></div>',
@@ -108,10 +133,21 @@ function buildMapHtml(dark: boolean): string {
 
       function syncZoomLabels() {
         map.getContainer().classList.toggle('${MAP_ZOOM_LABELS_CLASS}', map.getZoom() >= ${LABEL_MIN_ZOOM});
+<<<<<<< HEAD
       }
       map.on('zoomend', syncZoomLabels);
       syncZoomLabels();
 
+=======
+        scheduleDeclutter();
+      }
+      map.on('zoomend', syncZoomLabels);
+      map.on('moveend', scheduleDeclutter);
+      map.on('resize', scheduleDeclutter);
+      syncZoomLabels();
+
+      var busIconSvg = ${JSON.stringify(BUS_ICON_SVG)};
+>>>>>>> origin/front/pasajero
       var staleClock = ${JSON.stringify(STALE_CLOCK_SVG)};
       var staleIcon = L.divIcon({
         className: '',
@@ -121,10 +157,17 @@ function buildMapHtml(dark: boolean): string {
       });
 
       function createVehicleIcon(color) {
+<<<<<<< HEAD
         var bg = sanitizeColor(color);
         return L.divIcon({
           className: '',
           html: '<div style="width:30px;height:30px;border-radius:50%;background:' + bg + ';border:3px solid ${Palette.smoke};box-shadow:0 2px 6px ${Palette.ink}55;display:flex;align-items:center;justify-content:center;color:${Palette.smoke};font-size:15px;">🚌</div>',
+=======
+        var dotColor = sanitizeColor(color);
+        return L.divIcon({
+          className: '',
+          html: '<div class="vb-bus">' + busIconSvg + '<span class="vb-bus-dot" style="background:' + dotColor + '"></span></div>',
+>>>>>>> origin/front/pasajero
           iconSize: [30, 30],
           iconAnchor: [15, 15]
         });
@@ -152,14 +195,25 @@ function buildMapHtml(dark: boolean): string {
           }
           marker.bindPopup(popupHtml);
           if (item.kind === 'vehicle' && item.stale) {
+<<<<<<< HEAD
             marker.bindTooltip('Sin señal', { permanent: true, direction: 'right', offset: [18, 0], className: 'vb-label vb-label--always' });
           }
           if (item.kind === 'stop' && item.label) {
+=======
+            marker.bindTooltip('Sin señal', { permanent: true, direction: 'right', offset: [18, 0], className: 'vb-label vb-label--always vb-prio-9' });
+          }
+          if (item.kind === 'stop' && item.label) {
+            var prioClass = 'vb-prio-' + clampPriority(item.labelPriority);
+>>>>>>> origin/front/pasajero
             marker.bindTooltip(escapeHtml(item.label), {
               permanent: true,
               direction: 'right',
               offset: [12, 0],
+<<<<<<< HEAD
               className: item.labelAlways ? 'vb-label vb-label--always' : 'vb-label'
+=======
+              className: (item.labelAlways ? 'vb-label vb-label--always ' : 'vb-label ') + prioClass
+>>>>>>> origin/front/pasajero
             });
           }
 
@@ -171,6 +225,11 @@ function buildMapHtml(dark: boolean): string {
 
           marker.addTo(markerLayer);
         }
+<<<<<<< HEAD
+=======
+
+        scheduleDeclutter();
+>>>>>>> origin/front/pasajero
       };
 
       window.__setPolylines = function (input, fit) {
@@ -201,6 +260,10 @@ function buildMapHtml(dark: boolean): string {
         document.documentElement.classList.toggle('${MAP_DARK_CLASS}', on);
         window.__setMarkers(lastMarkers);
         window.__setPolylines(lastPolylines, false);
+<<<<<<< HEAD
+=======
+        scheduleDeclutter();
+>>>>>>> origin/front/pasajero
       };
 
       window.__setView = function (lat, lng, zoom) {
