@@ -1,15 +1,22 @@
 import { UserPlus } from 'lucide-react-native';
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Banner, BANNER_ICONS, Button, ConfirmDialog, TextField } from '@/components/ui';
+import {
+  Banner,
+  BANNER_ICONS,
+  Button,
+  ConfirmDialog,
+  ListFooter,
+  TextField,
+} from '@/components/ui';
 import { Border, Radius, Spacing, Touch, Type } from '@/constants/theme';
+import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
 import {
   createDriver,
   disableUser,
   enableUser,
-  listDrivers,
   resendActivation,
   resetTwoFactor,
   updateDriver,
@@ -17,50 +24,40 @@ import {
   type DriverRow,
   type NewDriver,
 } from '@/services/admin/drivers';
-import { ApiError } from '@/services/api';
+import { api, ApiError, qs, type Paged } from '@/services/api';
+
+import { Empty, PagedFooter } from './async';
+import { usePagedList } from './use-paged-list';
 
 type Notice = { kind: 'success' | 'error'; text: string };
 type Confirm = { title: string; message?: string; confirmLabel: string; onConfirm: () => void };
 type FormState = { mode: 'create' } | { mode: 'edit'; driver: DriverRow } | null;
+
+const PAGE_SIZE = 20;
+const fetchDrivers = (page: number) =>
+  api.get<Paged<DriverRow>>(`/admin/drivers${qs({ page, pageSize: PAGE_SIZE })}`);
 
 const errText = (e: unknown) =>
   e instanceof ApiError ? e.message : 'Ocurrió un error inesperado. Inténtalo de nuevo.';
 
 export default function DriversPanel() {
   const theme = useTheme();
-  const [drivers, setDrivers] = useState<DriverRow[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const {
+    items: drivers,
+    total,
+    loading,
+    loadingMore,
+    error,
+    loadMore,
+    reload,
+    hasMore,
+  } = usePagedList(fetchDrivers);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [form, setForm] = useState<FormState>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const reload = useCallback(async () => {
-    try {
-      const page = await listDrivers();
-      setDrivers(page.items);
-      setLoadError(null);
-    } catch (e) {
-      setLoadError(errText(e));
-    }
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    listDrivers()
-      .then((page) => {
-        if (active) setDrivers(page.items);
-      })
-      .catch((e) => {
-        if (active) setLoadError(errText(e));
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  // Ejecuta una acción del backend, recarga la lista y avisa el resultado.
   const run = async (action: () => Promise<unknown>, success: string): Promise<boolean> => {
     setBusy(true);
     setNotice(null);
@@ -124,14 +121,6 @@ export default function DriversPanel() {
           title={notice.text}
         />
       )}
-      {loadError && (
-        <Banner
-          variant="error"
-          icon={BANNER_ICONS.error}
-          title="No se pudo cargar"
-          message={loadError}
-        />
-      )}
 
       {form ? (
         <DriverForm
@@ -154,108 +143,72 @@ export default function DriversPanel() {
         />
       )}
 
-      {!drivers ? (
-        loadError ? null : <Text style={[Type.body, { color: theme.text }]}>Cargando…</Text>
+      {loading ? (
+        <Text style={[Type.body, { color: theme.text }]}>Cargando…</Text>
+      ) : drivers.length === 0 && error ? (
+        <ListFooter
+          loading={false}
+          loadingLabel="Cargando más"
+          error={{ title: 'No se pudo cargar', message: error }}
+          onRetry={() => void reload()}
+        />
       ) : drivers.length === 0 ? (
-        <Text style={[Type.body, { color: theme.text }]}>No hay conductores registrados.</Text>
+        <Empty text="No hay conductores registrados." />
       ) : (
-        drivers.map((d) => {
-          const open = selected === d.driverId;
-          const active = d.accountStatus === 'ACTIVE';
-          return (
-            <View key={d.driverId} style={[styles.row, { borderTopColor: theme.border }]}>
-              <Pressable
-                role="button"
-                accessibilityLabel={d.name}
-                accessibilityState={{ expanded: open }}
-                onPress={() => setSelected(open ? null : d.driverId)}
-                style={styles.rowHead}
-              >
-                <Text style={[Type.bodyStrong, { color: theme.text }]}>{d.name}</Text>
-                <Text style={[Type.caption, { color: theme.text }]}>{d.email}</Text>
-                <Text style={[Type.caption, { color: theme.text }]}>
-                  {`RUT ${d.rut} · Cuenta ${active ? 'activa' : 'deshabilitada'}`}
-                </Text>
-              </Pressable>
-
-              {open && (
-                <View style={styles.actions}>
-                  <Text style={[Type.caption, { color: theme.text }]}>
-                    {`${d.phone ? `Teléfono ${d.phone}` : 'Sin teléfono'} · ${
-                      d.twoFactorEnabled
-                        ? 'Verificación en dos pasos activa'
-                        : 'Sin verificación en dos pasos'
-                    }`}
-                  </Text>
-                  <Button
-                    label="Editar datos"
-                    variant="secondary"
-                    disabled={busy}
-                    onPress={() => {
-                      setNotice(null);
-                      setForm({ mode: 'edit', driver: d });
-                    }}
-                  />
-                  <Button
-                    label="Reenviar activación"
-                    variant="secondary"
-                    disabled={busy}
-                    onPress={() =>
-                      void run(
-                        () => resendActivation(d.driverId),
-                        `Enlace de activación reenviado a ${d.email}.`,
-                      )
-                    }
-                  />
-                  {d.twoFactorEnabled && (
-                    <Button
-                      label="Restablecer verificación en dos pasos"
-                      variant="secondary"
-                      disabled={busy}
-                      onPress={() =>
-                        setConfirm({
-                          title: 'Restablecer verificación',
-                          message: `Se desactivará la verificación en dos pasos de ${d.name}. Tendrá que configurarla de nuevo.`,
-                          confirmLabel: 'Restablecer',
-                          onConfirm: () => {
-                            setConfirm(null);
-                            void run(
-                              () => resetTwoFactor(d.driverId),
-                              'Verificación en dos pasos restablecida.',
-                            );
-                          },
-                        })
-                      }
-                    />
-                  )}
-                  {active ? (
-                    <Button
-                      label="Deshabilitar cuenta"
-                      destructive
-                      disabled={busy}
-                      onPress={() =>
-                        setConfirm({
-                          title: `Deshabilitar a ${d.name}`,
-                          message: 'No podrá iniciar sesión y sus sesiones abiertas se cerrarán.',
-                          confirmLabel: 'Deshabilitar',
-                          onConfirm: () => void disable(d),
-                        })
-                      }
-                    />
-                  ) : (
-                    <Button
-                      label="Habilitar cuenta"
-                      disabled={busy}
-                      onPress={() =>
-                        void run(() => enableUser(d.driverId), `${d.name} quedó habilitado.`)
-                      }
-                    />
-                  )}
-                </View>
-              )}
-            </View>
-          );
-        })
+        <>
+          {drivers.map((d) => (
+            <DriverItem
+              key={d.driverId}
+              driver={d}
+              open={selected === d.driverId}
+              busy={busy}
+              onToggle={() => setSelected(selected === d.driverId ? null : d.driverId)}
+              onEdit={() => {
+                setNotice(null);
+                setForm({ mode: 'edit', driver: d });
+              }}
+              onResend={() =>
+                void run(
+                  () => resendActivation(d.driverId),
+                  `Enlace de activación reenviado a ${d.email}.`,
+                )
+              }
+              onResetTwoFactor={() =>
+                setConfirm({
+                  title: 'Restablecer verificación',
+                  message: `Se desactivará la verificación en dos pasos de ${d.name}. Tendrá que configurarla de nuevo.`,
+                  confirmLabel: 'Restablecer',
+                  onConfirm: () => {
+                    setConfirm(null);
+                    void run(
+                      () => resetTwoFactor(d.driverId),
+                      'Verificación en dos pasos restablecida.',
+                    );
+                  },
+                })
+              }
+              onDisable={() =>
+                setConfirm({
+                  title: `Deshabilitar a ${d.name}`,
+                  message: 'No podrá iniciar sesión y sus sesiones abiertas se cerrarán.',
+                  confirmLabel: 'Deshabilitar',
+                  onConfirm: () => void disable(d),
+                })
+              }
+              onEnable={() =>
+                void run(() => enableUser(d.driverId), `${d.name} quedó habilitado.`)
+              }
+            />
+          ))}
+          <PagedFooter
+            count={drivers.length}
+            total={total}
+            hasMore={hasMore}
+            loadingMore={loadingMore}
+            error={error}
+            onLoadMore={() => void loadMore()}
+          />
+        </>
       )}
 
       <ConfirmDialog
@@ -268,6 +221,89 @@ export default function DriversPanel() {
         onConfirm={() => confirm?.onConfirm()}
         onCancel={() => setConfirm(null)}
       />
+    </View>
+  );
+}
+
+function DriverItem({
+  driver: d,
+  open,
+  busy,
+  onToggle,
+  onEdit,
+  onResend,
+  onResetTwoFactor,
+  onDisable,
+  onEnable,
+}: {
+  driver: DriverRow;
+  open: boolean;
+  busy: boolean;
+  onToggle: () => void;
+  onEdit: () => void;
+  onResend: () => void;
+  onResetTwoFactor: () => void;
+  onDisable: () => void;
+  onEnable: () => void;
+}) {
+  const theme = useTheme();
+  const focus = useKeyboardFocusRing();
+  const active = d.accountStatus === 'ACTIVE';
+  const statusLabel = active ? 'activa' : 'deshabilitada';
+
+  return (
+    <View style={[styles.row, { borderTopColor: theme.border }]}>
+      <Pressable
+        role="button"
+        accessibilityLabel={`${d.name}, RUT ${d.rut}, cuenta ${statusLabel}`}
+        aria-expanded={open}
+        onPress={onToggle}
+        {...focus.handlers}
+        style={[styles.rowHead, focus.ringStyle]}
+      >
+        <Text style={[Type.bodyStrong, { color: theme.text }]}>{d.name}</Text>
+        <Text style={[Type.caption, { color: theme.text }]}>{d.email}</Text>
+        <Text style={[Type.caption, { color: theme.text }]}>
+          {`RUT ${d.rut} · Cuenta ${statusLabel}`}
+        </Text>
+      </Pressable>
+
+      {open && (
+        <View style={styles.actions}>
+          <Text style={[Type.caption, { color: theme.text }]}>
+            {`${d.phone ? `Teléfono ${d.phone}` : 'Sin teléfono'} · ${
+              d.twoFactorEnabled
+                ? 'Verificación en dos pasos activa'
+                : 'Sin verificación en dos pasos'
+            }`}
+          </Text>
+          <Button label="Editar datos" variant="secondary" disabled={busy} onPress={onEdit} />
+          <Button
+            label="Reenviar activación"
+            variant="secondary"
+            disabled={busy}
+            onPress={onResend}
+          />
+          {d.twoFactorEnabled && (
+            <Button
+              label="Restablecer verificación en dos pasos"
+              variant="secondary"
+              disabled={busy}
+              onPress={onResetTwoFactor}
+            />
+          )}
+          {active ? (
+            <Button
+              label="Deshabilitar cuenta"
+              destructive
+              disabled={busy}
+              onPress={onDisable}
+            />
+          ) : (
+            <Button label="Habilitar cuenta" disabled={busy} onPress={onEnable} />
+          )}
+        </View>
+      )}
     </View>
   );
 }
@@ -316,7 +352,6 @@ function DriverForm({
       return;
     }
 
-    // Solo se envía lo que cambió.
     const changes: DriverChanges = {};
     if (n !== driver.name) changes.name = n;
     if (r !== driver.rut) changes.rut = r;
@@ -392,7 +427,12 @@ function DriverForm({
 const styles = StyleSheet.create({
   wrapper: { gap: Spacing.three },
   row: { borderTopWidth: Border.thin, paddingTop: Spacing.two, gap: Spacing.two },
-  rowHead: { gap: Spacing.one, minHeight: Touch.min, justifyContent: 'center' },
+  rowHead: {
+    gap: Spacing.one,
+    minHeight: Touch.min,
+    justifyContent: 'center',
+    borderRadius: Radius.sm,
+  },
   actions: { gap: Spacing.two },
   form: {
     gap: Spacing.three,

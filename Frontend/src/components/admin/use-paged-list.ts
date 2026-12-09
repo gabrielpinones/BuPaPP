@@ -1,0 +1,86 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { ApiError, type Paged } from '@/services/api';
+
+interface PagedState<T> {
+  items: T[];
+  page: number;
+  pageSize: number;
+  total: number;
+  loading: boolean;
+  loadingMore: boolean;
+  error: string | null;
+}
+
+const errMessage = (e: unknown) =>
+  e instanceof ApiError ? e.message : 'No se pudo cargar la información.';
+
+export function usePagedList<T>(fetchPage: (page: number) => Promise<Paged<T>>) {
+  const [state, setState] = useState<PagedState<T>>({
+    items: [],
+    page: 0,
+    pageSize: 0,
+    total: 0,
+    loading: true,
+    loadingMore: false,
+    error: null,
+  });
+  // Solo cuenta la última consulta: una recarga descarta la página que venía en camino.
+  const requestId = useRef(0);
+
+  const load = useCallback(
+    (page: number) => {
+      const id = ++requestId.current;
+      return fetchPage(page).then(
+        (res) => {
+          if (id !== requestId.current) return;
+          setState((prev) => ({
+            items: page === 1 ? res.items : [...prev.items, ...res.items],
+            page: res.page,
+            pageSize: res.pageSize,
+            total: res.total,
+            loading: false,
+            loadingMore: false,
+            error: null,
+          }));
+        },
+        (e: unknown) => {
+          if (id !== requestId.current) return;
+          setState((prev) => ({ ...prev, loading: false, loadingMore: false, error: errMessage(e) }));
+        },
+      );
+    },
+    [fetchPage],
+  );
+
+  useEffect(() => {
+    void load(1);
+    return () => {
+      requestId.current += 1;
+    };
+  }, [load]);
+
+  const hasMore = state.page > 0 && state.page * state.pageSize < state.total;
+
+  const reload = useCallback(() => {
+    setState((prev) => ({ ...prev, loading: prev.items.length === 0, error: null }));
+    return load(1);
+  }, [load]);
+
+  const loadMore = useCallback(() => {
+    if (state.loadingMore || !hasMore) return Promise.resolve();
+    setState((prev) => ({ ...prev, loadingMore: true, error: null }));
+    return load(state.page + 1);
+  }, [hasMore, load, state.loadingMore, state.page]);
+
+  return {
+    items: state.items,
+    total: state.total,
+    loading: state.loading,
+    loadingMore: state.loadingMore,
+    error: state.error,
+    loadMore,
+    reload,
+    hasMore,
+  };
+}

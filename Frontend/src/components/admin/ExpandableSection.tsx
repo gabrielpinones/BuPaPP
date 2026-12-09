@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Card } from '@/components/ui';
-import { Spacing, Touch, Type } from '@/constants/theme';
+import { Radius, Spacing, Touch, Type } from '@/constants/theme';
+import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
 
 interface Props {
@@ -16,7 +17,6 @@ interface Props {
   children: ReactNode;
 }
 
-/** Tarjeta con encabezado tocable que despliega su contenido debajo (lista desplegable). */
 export default function ExpandableSection({
   icon: Icon,
   title,
@@ -27,16 +27,19 @@ export default function ExpandableSection({
   children,
 }: Props) {
   const theme = useTheme();
+  const focus = useKeyboardFocusRing();
   const Chevron = expanded ? ChevronUp : ChevronDown;
+  const label = trailing && trailing !== '…' ? `${title}, ${trailing}` : `${title}. ${description}`;
 
   return (
     <Card>
       <Pressable
         role="button"
-        accessibilityLabel={title}
-        accessibilityState={{ expanded }}
+        accessibilityLabel={label}
+        aria-expanded={expanded}
         onPress={onToggle}
-        style={styles.header}
+        {...focus.handlers}
+        style={[styles.header, focus.ringStyle]}
       >
         <Icon size={26} color={theme.text} strokeWidth={2} aria-hidden />
         <View style={styles.info}>
@@ -54,7 +57,13 @@ export default function ExpandableSection({
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three, minHeight: Touch.min },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+    minHeight: Touch.min,
+    borderRadius: Radius.sm,
+  },
   info: { flex: 1, gap: Spacing.one },
   right: { alignItems: 'flex-end', gap: Spacing.one },
   body: { marginTop: Spacing.two },
