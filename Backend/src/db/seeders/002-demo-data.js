@@ -1,8 +1,5 @@
+
 import { randomBytes } from 'node:crypto';
-<<<<<<< HEAD
-=======
-import { readFileSync } from 'node:fs';
->>>>>>> origin/front/pasajero
 import bcrypt from 'bcrypt';
 import { DateTime } from 'luxon';
 import { env } from '../../config/env.js';
@@ -52,36 +49,26 @@ export function seedsDemoData({ NODE_ENV, SEED_DEMO_DATA }) {
 
 function resolveSeedPassword(role) {
   if (env.ADMIN_SEED_PASSWORD) return env.ADMIN_SEED_PASSWORD;
+
   if (env.NODE_ENV === 'production') {
     throw new Error(
       `Define ADMIN_SEED_PASSWORD para sembrar la contraseña de ${role}: ` +
         'en producción el seed no genera claves ni las muestra en los logs.',
     );
   }
+
   const generated = PASSWORD_FALLBACK();
+
   logger.warn(
     `ADMIN_SEED_PASSWORD no está definida: la contraseña de ${role} del seed es "${generated}". ` +
       'Guárdala o define la variable para una clave estable.',
   );
+
   return generated;
 }
 
 const hash = (password) => bcrypt.hash(password, BCRYPT_ROUNDS);
 
-<<<<<<< HEAD
-=======
-function loadRouteGeometries() {
-  try {
-    return JSON.parse(readFileSync(new URL('./data/route-geometry.json', import.meta.url), 'utf8'));
-  } catch (err) {
-    if (err.code === 'ENOENT') return {};
-    throw err;
-  }
-}
-
-const ROUTE_GEOMETRIES = loadRouteGeometries();
-
->>>>>>> origin/front/pasajero
 // Paraderos sobre dos ejes del centro de Antofagasta (datos ficticios).
 const STOPS = [
   { code: 'P01', name: 'Terminal de Buses', latitude: -23.6392, longitude: -70.3891 },
@@ -90,17 +77,10 @@ const STOPS = [
   { code: 'P04', name: 'Catedral de Antofagasta', latitude: -23.6488, longitude: -70.3978 },
   { code: 'P05', name: 'Avenida Brasil', latitude: -23.6521, longitude: -70.3998 },
   { code: 'P06', name: 'Hospital Regional', latitude: -23.6557, longitude: -70.4015 },
-<<<<<<< HEAD
   { code: 'P07', name: 'Universidad de Antofagasta', latitude: -23.6584, longitude: -70.4042 },
   { code: 'P08', name: 'Mall Plaza', latitude: -23.6612, longitude: -70.4077 },
   { code: 'P09', name: 'Balneario Municipal', latitude: -23.6641, longitude: -70.4103 },
   { code: 'P10', name: 'Ex Isla', latitude: -23.6675, longitude: -70.4131 },
-=======
-  { code: 'P07', name: 'Universidad de Antofagasta', latitude: -23.658794, longitude: -70.403006 },
-  { code: 'P08', name: 'Mall Plaza', latitude: -23.661346, longitude: -70.403708 },
-  { code: 'P09', name: 'Balneario Municipal', latitude: -23.666078, longitude: -70.405415 },
-  { code: 'P10', name: 'Ex Isla', latitude: -23.670054, longitude: -70.40788 },
->>>>>>> origin/front/pasajero
 ];
 
 const LINES = [
@@ -110,7 +90,12 @@ const LINES = [
     color: '#E53935',
     stops: [0, 1, 2, 3, 4, 5],
   },
-  { code: '102', name: 'Línea 102 · Plaza–Mall', color: '#1E88E5', stops: [2, 3, 4, 5, 6, 7] },
+  {
+    code: '102',
+    name: 'Línea 102 · Plaza–Mall',
+    color: '#1E88E5',
+    stops: [2, 3, 4, 5, 6, 7],
+  },
   {
     code: '103',
     name: 'Línea 103 · Hospital–Ex Isla',
@@ -149,10 +134,16 @@ const DRIVERS = [
 ];
 
 const todayAt = (hour, minute = 0) =>
-  DateTime.now().setZone(BUSINESS_TIMEZONE).startOf('day').set({ hour, minute }).toUTC().toJSDate();
+  DateTime.now()
+    .setZone(BUSINESS_TIMEZONE)
+    .startOf('day')
+    .set({ hour, minute })
+    .toUTC()
+    .toJSDate();
 
 export async function up({ context: queryInterface }) {
   const sequelize = queryInterface.sequelize;
+
   const User = defineUser(sequelize);
   const Preference = definePreference(sequelize);
   const Driver = defineDriver(sequelize);
@@ -185,6 +176,7 @@ export async function up({ context: queryInterface }) {
     );
     return;
   }
+
   if (env.NODE_ENV === 'production') {
     logger.warn(
       'SEED_DEMO_DATA=true en producción: se crean conductores de demostración con la clave del admin.',
@@ -193,8 +185,10 @@ export async function up({ context: queryInterface }) {
 
   // --- Paraderos (al menos 10, RED-02) ---
   let stops = await Stop.findAll({ order: [['code', 'ASC']] });
+
   if (stops.length === 0) {
     stops = [];
+
     for (const seed of STOPS) {
       stops.push(
         await Stop.create({
@@ -214,33 +208,19 @@ export async function up({ context: queryInterface }) {
         color: seed.color,
         searchText: normalizeSearchText(seed.code, seed.name),
       });
+
       const ordered = seed.stops.map((index) => stops[index]);
+
       for (const [direction, way] of [
         ['OUTBOUND', ordered],
         ['INBOUND', [...ordered].reverse()],
       ]) {
-<<<<<<< HEAD
         const route = await Route.create({
           lineId: line.id,
           direction,
           geometryStatus: 'PENDING', // se calcula con ORS al recalcular (C35)
-=======
-        const precomputed = ROUTE_GEOMETRIES[`${seed.code}:${direction}`];
-        const route = await Route.create({
-          lineId: line.id,
-          direction,
-          ...(precomputed
-            ? {
-                geometry: precomputed.geometry,
-                distanceM: precomputed.distanceM,
-                estimatedDurationS: precomputed.estimatedDurationS,
-                geometryStatus: 'READY',
-              }
-            : {
-                geometryStatus: 'PENDING', // sin trazado precargado, se calcula con ORS (C35)
-              }),
->>>>>>> origin/front/pasajero
         });
+
         for (const schedule of SCHEDULES) {
           await RouteSchedule.create({
             routeId: route.id,
@@ -249,8 +229,13 @@ export async function up({ context: queryInterface }) {
             endTime: schedule.endTime,
           });
         }
+
         for (const [position, stop] of way.entries()) {
-          await RouteStop.create({ routeId: route.id, stopId: stop.id, stopOrder: position + 1 });
+          await RouteStop.create({
+            routeId: route.id,
+            stopId: stop.id,
+            stopOrder: position + 1,
+          });
         }
       }
     }
@@ -258,8 +243,10 @@ export async function up({ context: queryInterface }) {
 
   // --- Vehículos (al menos 10, RED-03) ---
   let vehicles = await Vehicle.findAll({ order: [['identifier', 'ASC']] });
+
   if (vehicles.length === 0) {
     vehicles = [];
+
     for (const [index, [identifier, plate]] of VEHICLES.entries()) {
       vehicles.push(
         await Vehicle.create({
@@ -276,11 +263,8 @@ export async function up({ context: queryInterface }) {
   if ((await Driver.count()) === 0) {
     const password = await hash(resolveSeedPassword('los conductores'));
     const admin = await User.findOne({ where: { role: 'ADMIN' } });
-<<<<<<< HEAD
     const routes = await Route.findAll({ where: { direction: 'OUTBOUND' } });
-=======
-    const routes = await Route.scope('withGeometry').findAll({ where: { direction: 'OUTBOUND' } });
->>>>>>> origin/front/pasajero
+
     for (const [index, seed] of DRIVERS.entries()) {
       const user = await User.create({
         role: 'DRIVER',
@@ -291,6 +275,7 @@ export async function up({ context: queryInterface }) {
         verifiedAt: new Date(),
         termsAcceptedAt: new Date(),
       });
+
       await Driver.create({ userId: user.id, rut: seed.rut });
       await Preference.create({ userId: user.id });
 
@@ -303,8 +288,10 @@ export async function up({ context: queryInterface }) {
         actualStart: todayAt(7, 5),
         status: 'IN_PROGRESS',
       });
+
       const route = routes[index % routes.length];
       const lastPosition = STOPS[3 + index];
+
       const trip = await Trip.create({
         shiftId: shift.id,
         routeId: route.id,
@@ -312,20 +299,18 @@ export async function up({ context: queryInterface }) {
         scheduledStart: todayAt(7, 15),
         actualStart: todayAt(7, 18),
         status: 'IN_PROGRESS',
-<<<<<<< HEAD
-=======
-        routeGeometry: route.geometry ?? null,
->>>>>>> origin/front/pasajero
         lastLatitude: lastPosition.latitude,
         lastLongitude: lastPosition.longitude,
         lastLocationAt: new Date(Date.now() - 60 * 1000),
       });
+
       // Copia de paraderos del viaje en curso (C03), como hará el inicio de
       // viaje de la Fase 6.
       const routeStops = await RouteStop.findAll({
         where: { routeId: route.id },
         order: [['stopOrder', 'ASC']],
       });
+
       for (const routeStop of routeStops) {
         await TripStop.create({
           tripId: trip.id,

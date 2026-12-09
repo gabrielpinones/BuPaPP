@@ -28,22 +28,18 @@ function navigationTheme(scheme: 'light' | 'dark') {
 export default function RootLayout() {
   const colorScheme = useColorScheme();
 
-  return (
-    <SessionProvider>
-      <ThemeProvider value={navigationTheme(colorScheme === 'dark' ? 'dark' : 'light')}>
-        <Stack screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="index" />
-          <Stack.Screen name="login" />
-<<<<<<< HEAD
-          <Stack.Screen name="(guest)" />
-=======
->>>>>>> origin/front/pasajero
-          <Stack.Screen name="(user)" />
-          <Stack.Screen name="(admin)" />
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="(driver)" />
-        </Stack>
-      </ThemeProvider>
-    </SessionProvider>
-  );
-}
+return (
+  <SessionProvider>
+    <ThemeProvider value={navigationTheme(colorScheme === 'dark' ? 'dark' : 'light')}>
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="index" />
+        <Stack.Screen name="login" />
+        <Stack.Screen name="(guest)" />
+        <Stack.Screen name="(user)" />
+        <Stack.Screen name="(admin)" />
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="(driver)" />
+      </Stack>
+    </ThemeProvider>
+  </SessionProvider>
+);
