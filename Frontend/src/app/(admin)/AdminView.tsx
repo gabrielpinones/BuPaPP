@@ -5,18 +5,17 @@ import { StyleSheet, Text, View } from 'react-native';
 import ExpandableSection from '@/components/admin/ExpandableSection';
 import { SECTION_BODIES } from '@/components/admin/SectionBodies';
 import { ADMIN_SECTIONS, type AdminSection } from '@/components/admin/sections';
+import { useAdminLive } from '@/components/admin/use-admin-live';
 import type { MapMarker } from '@/components/map/types';
 import MapPanelLayout from '@/components/MapPanelLayout';
 import { Banner, BANNER_ICONS, Card } from '@/components/ui';
 import { Spacing, Type } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { getAdminSummary, getLiveVehicles, type LiveVehicle } from '@/services/admin';
+import { getAdminSummary } from '@/services/admin';
 import { ApiError } from '@/services/api';
 import { useSession } from '@/services/session';
 
 type Summary = { drivers: number; vehicles: number; activeShifts: number };
-
-const LIVE_REFRESH_MS = 5000;
 
 const hhmmss = (iso: string) =>
   new Date(iso).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -27,7 +26,7 @@ export default function AdminView() {
   const { user } = useSession();
 
   const [summary, setSummary] = useState<Summary | null>(null);
-  const [vehicles, setVehicles] = useState<LiveVehicle[]>([]);
+  const { vehicles, error: liveError } = useAdminLive();
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
 
@@ -37,25 +36,6 @@ export default function AdminView() {
       .catch((e) =>
         setError(e instanceof ApiError ? e.message : 'No se pudo cargar el resumen.'),
       );
-  }, []);
-
-  // Posiciones en vivo: se consultan cada 5 s (el socket vehicle:position queda para después).
-  useEffect(() => {
-    let active = true;
-    const load = () =>
-      getLiveVehicles()
-        .then((res) => {
-          if (active) setVehicles(res.items);
-        })
-        .catch(() => {
-          // La siguiente consulta lo reintenta.
-        });
-    load();
-    const timer = setInterval(load, LIVE_REFRESH_MS);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
   }, []);
 
   const markers = useMemo<MapMarker[]>(
@@ -107,6 +87,14 @@ export default function AdminView() {
         <Text role="heading" style={[Type.heading, { color: theme.text }]}>
           En circulación ({vehicles.length})
         </Text>
+        {liveError && (
+          <Banner
+            variant="error"
+            icon={BANNER_ICONS.error}
+            title="No se pudo cargar el mapa en vivo"
+            message={liveError}
+          />
+        )}
         {vehicles.length === 0 ? (
           <Text style={[Type.body, { color: theme.text }]}>No hay vehículos con viaje en curso.</Text>
         ) : (
