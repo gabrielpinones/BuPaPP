@@ -16,7 +16,7 @@ const fetchVehicles = (page: number) =>
 
 export default function VehiclesPanel() {
   const theme = useTheme();
-  const { items, total, loading, loadingMore, error, loadMore, reload, hasMore } =
+  const { items, total, loading, loadingMore, error, loadMore, reload, retry, hasMore } =
     usePagedList(fetchVehicles);
 
   if (loading) {
@@ -55,6 +55,7 @@ export default function VehiclesPanel() {
         loadingMore={loadingMore}
         error={error}
         onLoadMore={() => void loadMore()}
+        onRetry={() => void retry()}
         style={styles.more}
       />
     </>

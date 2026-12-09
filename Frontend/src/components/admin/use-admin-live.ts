@@ -1,5 +1,5 @@
 import { useIsFocused } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { LIVE_REFRESH_MS } from '@/components/network/use-line-live';
 import { getLiveVehicles, type LiveVehicle } from '@/services/admin';
@@ -7,84 +7,59 @@ import { ApiError } from '@/services/api';
 import { onRealtime } from '@/services/realtime';
 
 const STALE_AFTER_MS = 30 * 1000;
-const SIGNAL_LOST_TTL_MS = 10 * 60 * 1000;
 const SWEEP_INTERVAL_MS = 60 * 1000;
-
-function parseMs(at: string | null | undefined): number {
-  const parsed = at ? Date.parse(at) : NaN;
-  return Number.isNaN(parsed) ? Date.now() : parsed;
-}
+const UNKNOWN_TRIP_REFRESH_MS = 10 * 1000;
+// Una posición rezagada que llega tras trip:ended no debe revivir el viaje.
+const ENDED_MEMORY_MS = 60 * 1000;
 
 /**
- * Vehículos en vivo de toda la operación para el panel de administración.
- * Recibe actualizaciones por Socket.IO (sala admin), hace una carga inicial y un respaldo
- * cada 30 s sin superponer consultas, y barre vehículos vencidos cada 60 s.
+ * Vehículos en curso de toda la operación (ADM-04). El socket de la sala admin
+ * trae las posiciones; /admin/live da la carga inicial, los viajes nuevos (el
+ * evento no trae la línea) y un respaldo cada 30 s. A diferencia del mapa
+ * público, el admin sigue viendo los vehículos sin señal.
  */
 export function useAdminLive(): { vehicles: LiveVehicle[]; error: string | null } {
   const focused = useIsFocused();
   const [vehicles, setVehicles] = useState<LiveVehicle[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const knownVehiclesRef = useRef<Map<number, LiveVehicle>>(new Map());
-  const hasLoadedRef = useRef(false);
 
   useEffect(() => {
     if (!focused) return;
     let active = true;
     let inFlight = false;
-    const pendingUnknownTrips = new Set<number>();
+    let lastRefreshAt = 0;
+    let known = new Map<number, LiveVehicle>();
     const socketReceivedAt = new Map<number, number>();
-    const endedAtByTrip = new Map<number, number>();
+    const endedAt = new Map<number, number>();
 
-    async function refresh(missingTripId?: number): Promise<void> {
-      if (inFlight) {
-        if (missingTripId !== undefined) pendingUnknownTrips.add(missingTripId);
-        return;
-      }
+    const publish = () => setVehicles(Array.from(known.values()));
+    const recentlyEnded = (tripId: number) => {
+      const at = endedAt.get(tripId);
+      return at !== undefined && Date.now() - at < ENDED_MEMORY_MS;
+    };
+
+    async function refresh() {
+      if (inFlight) return;
       inFlight = true;
       const startedAt = Date.now();
-      let needsFollowUp = false;
-
+      lastRefreshAt = startedAt;
       try {
         const res = await getLiveVehicles();
         if (!active) return;
-
-        const polled = res.items.flatMap((v) => {
-          if (typeof v.latitude !== 'number' || typeof v.longitude !== 'number') return [];
-          const endedAt = endedAtByTrip.get(v.tripId);
-          if (endedAt !== undefined && endedAt >= startedAt) return [];
-          return [v.signalLost && !v.stale ? { ...v, stale: true } : v];
-        });
-
-        const byTrip = new Map<number, LiveVehicle>(polled.map((v) => [v.tripId, v]));
+        const next = new Map(
+          res.items.filter((v) => !recentlyEnded(v.tripId)).map((v) => [v.tripId, v]),
+        );
         // Una posición de socket recibida durante la consulta es más nueva que la respuesta.
-        for (const prevVehicle of knownVehiclesRef.current.values()) {
-          const receivedAt = socketReceivedAt.get(prevVehicle.tripId);
-          if (receivedAt === undefined || receivedAt < startedAt || prevVehicle.stale) continue;
-          const current = byTrip.get(prevVehicle.tripId);
-          if (!current || parseMs(prevVehicle.at) > parseMs(current.at)) {
-            byTrip.set(prevVehicle.tripId, prevVehicle);
+        for (const [tripId, vehicle] of known) {
+          if ((socketReceivedAt.get(tripId) ?? 0) >= startedAt && !recentlyEnded(tripId)) {
+            next.set(tripId, vehicle);
           }
         }
-
-        for (const [tripId, endedAt] of endedAtByTrip) {
-          if (endedAt < startedAt) endedAtByTrip.delete(tripId);
-        }
-
-        for (const tripId of pendingUnknownTrips) {
-          if (!byTrip.has(tripId)) {
-            needsFollowUp = true;
-            break;
-          }
-        }
-        pendingUnknownTrips.clear();
-
-        knownVehiclesRef.current = byTrip;
-        hasLoadedRef.current = true;
-        setVehicles(Array.from(byTrip.values()));
+        known = next;
+        publish();
         setError(null);
       } catch (caught) {
-        pendingUnknownTrips.clear();
-        if (active && !hasLoadedRef.current) {
+        if (active) {
           setError(
             caught instanceof ApiError
               ? caught.message
@@ -93,78 +68,52 @@ export function useAdminLive(): { vehicles: LiveVehicle[]; error: string | null 
         }
       } finally {
         inFlight = false;
-        if (active && needsFollowUp) {
-          void refresh();
-        }
       }
     }
 
     const offPosition = onRealtime('vehicle:position', (payload) => {
-      if (!active) return;
-      if (typeof payload.latitude !== 'number' || typeof payload.longitude !== 'number') return;
-
-      const existing = knownVehiclesRef.current.get(payload.tripId);
-      // El evento no trae la línea: un viaje nuevo se completa con /admin/live.
-      const line = existing?.line;
-      if (!line) {
-        void refresh(payload.tripId);
+      if (!active || recentlyEnded(payload.tripId)) return;
+      const existing = known.get(payload.tripId);
+      if (!existing) {
+        if (Date.now() - lastRefreshAt >= UNKNOWN_TRIP_REFRESH_MS) void refresh();
         return;
       }
-
-      const fresh: LiveVehicle = {
-        tripId: payload.tripId,
-        line,
+      if (Date.parse(payload.at) < Date.parse(existing.at)) return;
+      known.set(payload.tripId, {
+        ...existing,
         direction: payload.direction,
-        vehicleIdentifier:
-          payload.vehicleIdentifier || existing?.vehicleIdentifier || `Bus ${payload.tripId}`,
         latitude: payload.latitude,
         longitude: payload.longitude,
         at: payload.at,
         stale: false,
         signalLost: false,
-      };
-
-      endedAtByTrip.delete(fresh.tripId);
-      socketReceivedAt.set(fresh.tripId, Date.now());
-      knownVehiclesRef.current.set(fresh.tripId, fresh);
-      setVehicles(Array.from(knownVehiclesRef.current.values()));
+      });
+      socketReceivedAt.set(payload.tripId, Date.now());
+      publish();
     });
 
     const offEnded = onRealtime('trip:ended', (payload) => {
       if (!active) return;
-      endedAtByTrip.set(payload.tripId, Date.now());
+      endedAt.set(payload.tripId, Date.now());
       socketReceivedAt.delete(payload.tripId);
-      if (!knownVehiclesRef.current.delete(payload.tripId)) return;
-      setVehicles(Array.from(knownVehiclesRef.current.values()));
+      if (known.delete(payload.tripId)) publish();
     });
 
     void refresh();
     const timer = setInterval(() => void refresh(), LIVE_REFRESH_MS);
-
-    // Respaldo ante eventos perdidos: oculta vehículos con >10 min sin señal (C43) y marca stale >30 s.
     const sweep = setInterval(() => {
       const now = Date.now();
       let changed = false;
-      const nextMap = new Map<number, LiveVehicle>();
-
-      for (const [tripId, vehicle] of knownVehiclesRef.current) {
-        const ageMs = now - parseMs(vehicle.at);
-        if (ageMs > SIGNAL_LOST_TTL_MS) {
-          socketReceivedAt.delete(tripId);
+      for (const [tripId, vehicle] of known) {
+        if (!vehicle.stale && now - Date.parse(vehicle.at) > STALE_AFTER_MS) {
+          known.set(tripId, { ...vehicle, stale: true });
           changed = true;
-          continue;
-        }
-        if (!vehicle.stale && ageMs > STALE_AFTER_MS) {
-          nextMap.set(tripId, { ...vehicle, stale: true });
-          changed = true;
-        } else {
-          nextMap.set(tripId, vehicle);
         }
       }
-
-      if (!changed) return;
-      knownVehiclesRef.current = nextMap;
-      setVehicles(Array.from(nextMap.values()));
+      for (const [tripId, at] of endedAt) {
+        if (now - at >= ENDED_MEMORY_MS) endedAt.delete(tripId);
+      }
+      if (changed) publish();
     }, SWEEP_INTERVAL_MS);
 
     return () => {

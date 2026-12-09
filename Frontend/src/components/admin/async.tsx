@@ -92,6 +92,7 @@ export function PagedFooter({
   loadingMore,
   error,
   onLoadMore,
+  onRetry,
   style,
 }: {
   count: number;
@@ -100,6 +101,7 @@ export function PagedFooter({
   loadingMore: boolean;
   error: string | null;
   onLoadMore: () => void;
+  onRetry: () => void;
   style?: StyleProp<ViewStyle>;
 }) {
   return (
@@ -116,7 +118,7 @@ export function PagedFooter({
         loading={loadingMore}
         loadingLabel="Cargando más"
         error={error ? { title: 'No se pudo cargar', message: error } : null}
-        onRetry={onLoadMore}
+        onRetry={onRetry}
       />
     </>
   );

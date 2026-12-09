@@ -1,5 +1,5 @@
 import { UserPlus } from 'lucide-react-native';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
@@ -50,6 +50,7 @@ export default function DriversPanel() {
     error,
     loadMore,
     reload,
+    retry,
     hasMore,
   } = usePagedList(fetchDrivers);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -57,10 +58,23 @@ export default function DriversPanel() {
   const [form, setForm] = useState<FormState>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [busy, setBusy] = useState(false);
+  // Un doble toque antes del render no debe lanzar la misma acción dos veces.
+  const busyRef = useRef(false);
 
-  const run = async (action: () => Promise<unknown>, success: string): Promise<boolean> => {
+  const begin = () => {
+    if (busyRef.current) return false;
+    busyRef.current = true;
     setBusy(true);
     setNotice(null);
+    return true;
+  };
+  const end = () => {
+    busyRef.current = false;
+    setBusy(false);
+  };
+
+  const run = async (action: () => Promise<unknown>, success: string): Promise<boolean> => {
+    if (!begin()) return false;
     try {
       await action();
       await reload();
@@ -70,15 +84,14 @@ export default function DriversPanel() {
       setNotice({ kind: 'error', text: errText(e) });
       return false;
     } finally {
-      setBusy(false);
+      end();
     }
   };
 
   // Con turnos programados el backend responde 409 y pide confirmar la cancelación en cascada.
   const disable = async (d: DriverRow, force = false) => {
     setConfirm(null);
-    setBusy(true);
-    setNotice(null);
+    if (!begin()) return;
     try {
       await disableUser(d.driverId, force);
       await reload();
@@ -95,7 +108,7 @@ export default function DriversPanel() {
         setNotice({ kind: 'error', text: errText(e) });
       }
     } finally {
-      setBusy(false);
+      end();
     }
   };
 
@@ -136,6 +149,7 @@ export default function DriversPanel() {
           label="Nuevo conductor"
           icon={UserPlus}
           variant="secondary"
+          disabled={busy}
           onPress={() => {
             setNotice(null);
             setForm({ mode: 'create' });
@@ -207,6 +221,7 @@ export default function DriversPanel() {
             loadingMore={loadingMore}
             error={error}
             onLoadMore={() => void loadMore()}
+            onRetry={() => void retry()}
           />
         </>
       )}

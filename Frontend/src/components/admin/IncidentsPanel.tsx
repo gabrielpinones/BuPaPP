@@ -16,7 +16,7 @@ const fetchIncidents = (page: number) =>
 
 export default function IncidentsPanel() {
   const theme = useTheme();
-  const { items, total, loading, loadingMore, error, loadMore, reload, hasMore } =
+  const { items, total, loading, loadingMore, error, loadMore, reload, retry, hasMore } =
     usePagedList(fetchIncidents);
 
   if (loading) {
@@ -55,6 +55,7 @@ export default function IncidentsPanel() {
         loadingMore={loadingMore}
         error={error}
         onLoadMore={() => void loadMore()}
+        onRetry={() => void retry()}
         style={styles.more}
       />
     </>

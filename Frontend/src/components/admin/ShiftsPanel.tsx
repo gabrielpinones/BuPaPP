@@ -16,7 +16,7 @@ const fetchShifts = (page: number) =>
 
 export default function ShiftsPanel() {
   const theme = useTheme();
-  const { items, total, loading, loadingMore, error, loadMore, reload, hasMore } =
+  const { items, total, loading, loadingMore, error, loadMore, reload, retry, hasMore } =
     usePagedList(fetchShifts);
 
   if (loading) {
@@ -58,6 +58,7 @@ export default function ShiftsPanel() {
         loadingMore={loadingMore}
         error={error}
         onLoadMore={() => void loadMore()}
+        onRetry={() => void retry()}
         style={styles.more}
       />
     </>

@@ -10,6 +10,7 @@ interface PagedState<T> {
   loading: boolean;
   loadingMore: boolean;
   error: string | null;
+  failedPage: number | null;
 }
 
 const errMessage = (e: unknown) =>
@@ -24,16 +25,21 @@ export function usePagedList<T>(fetchPage: (page: number) => Promise<Paged<T>>) 
     loading: true,
     loadingMore: false,
     error: null,
+    failedPage: null,
   });
   // Solo cuenta la última consulta: una recarga descarta la página que venía en camino.
   const requestId = useRef(0);
+  // Bloquea un segundo «Ver más» antes del siguiente render.
+  const inFlight = useRef(false);
 
   const load = useCallback(
     (page: number) => {
       const id = ++requestId.current;
+      inFlight.current = true;
       return fetchPage(page).then(
         (res) => {
           if (id !== requestId.current) return;
+          inFlight.current = false;
           setState((prev) => ({
             items: page === 1 ? res.items : [...prev.items, ...res.items],
             page: res.page,
@@ -42,11 +48,19 @@ export function usePagedList<T>(fetchPage: (page: number) => Promise<Paged<T>>) 
             loading: false,
             loadingMore: false,
             error: null,
+            failedPage: null,
           }));
         },
         (e: unknown) => {
           if (id !== requestId.current) return;
-          setState((prev) => ({ ...prev, loading: false, loadingMore: false, error: errMessage(e) }));
+          inFlight.current = false;
+          setState((prev) => ({
+            ...prev,
+            loading: false,
+            loadingMore: false,
+            error: errMessage(e),
+            failedPage: page,
+          }));
         },
       );
     },
@@ -63,15 +77,26 @@ export function usePagedList<T>(fetchPage: (page: number) => Promise<Paged<T>>) 
   const hasMore = state.page > 0 && state.page * state.pageSize < state.total;
 
   const reload = useCallback(() => {
-    setState((prev) => ({ ...prev, loading: prev.items.length === 0, error: null }));
+    setState((prev) => ({
+      ...prev,
+      loading: prev.items.length === 0,
+      loadingMore: false,
+      error: null,
+      failedPage: null,
+    }));
     return load(1);
   }, [load]);
 
   const loadMore = useCallback(() => {
-    if (state.loadingMore || !hasMore) return Promise.resolve();
-    setState((prev) => ({ ...prev, loadingMore: true, error: null }));
+    if (inFlight.current || !hasMore) return Promise.resolve();
+    setState((prev) => ({ ...prev, loadingMore: true, error: null, failedPage: null }));
     return load(state.page + 1);
-  }, [hasMore, load, state.loadingMore, state.page]);
+  }, [hasMore, load, state.page]);
+
+  const retry = useCallback(
+    () => (state.failedPage === 1 ? reload() : loadMore()),
+    [loadMore, reload, state.failedPage],
+  );
 
   return {
     items: state.items,
@@ -81,6 +106,7 @@ export function usePagedList<T>(fetchPage: (page: number) => Promise<Paged<T>>) 
     error: state.error,
     loadMore,
     reload,
+    retry,
     hasMore,
   };
 }
