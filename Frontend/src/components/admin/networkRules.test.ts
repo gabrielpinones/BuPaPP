@@ -24,6 +24,8 @@ import {
   lineActions,
   routeActions,
   networkErrorText,
+  affectedTripsCount,
+  tripsCancelText,
 } from './networkRules.ts';
 
 test('normalizeColor: hex without hash', () => {
@@ -495,4 +497,33 @@ test('networkErrorText: removes every reference, not only the first', () => {
     networkErrorText(undefined, 'El horario (C36) no calza con el recorrido (C35)'),
     'El horario no calza con el recorrido',
   );
+});
+
+test('affectedTripsCount: array length', () => {
+  assert.strictEqual(affectedTripsCount({ affected: [{ id: 1 }, { id: 2 }] }), 2);
+});
+
+test('affectedTripsCount: empty array is 0', () => {
+  assert.strictEqual(affectedTripsCount({ affected: [] }), 0);
+});
+
+test('affectedTripsCount: missing affected is null', () => {
+  assert.strictEqual(affectedTripsCount({}), null);
+});
+
+test('affectedTripsCount: odd types are null', () => {
+  assert.strictEqual(affectedTripsCount({ affected: 3 }), null);
+  assert.strictEqual(affectedTripsCount({ affected: 'x' }), null);
+  assert.strictEqual(affectedTripsCount('x'), null);
+  assert.strictEqual(affectedTripsCount(7), null);
+  assert.strictEqual(affectedTripsCount(undefined), null);
+});
+
+test('affectedTripsCount: null is null', () => {
+  assert.strictEqual(affectedTripsCount(null), null);
+});
+
+test('tripsCancelText: singular and plural', () => {
+  assert.strictEqual(tripsCancelText(1), 'Se cancelará 1 viaje programado.');
+  assert.strictEqual(tripsCancelText(3), 'Se cancelarán 3 viajes programados.');
 });

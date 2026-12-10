@@ -9,6 +9,7 @@ import {
   settingsErrors,
   settingsChanges,
   settingsToForm,
+  serverFieldErrors,
 } from './settingsRules.ts';
 
 const ok = { toleranceMinutes: '5', staleLocationSeconds: '30', lostLocationSeconds: '90' };
@@ -80,4 +81,37 @@ test('settingsChanges', () => {
 
 test('settingsToForm', () => {
   assert.deepEqual(settingsToForm(current), ok);
+});
+
+test('serverFieldErrors: maps known paths, first message wins', () => {
+  assert.deepStrictEqual(
+    serverFieldErrors([
+      { path: 'toleranceMinutes', message: 'Muy alto' },
+      { path: 'toleranceMinutes', message: 'Otro' },
+      { path: 'lostLocationSeconds', message: 'Debe ser mayor' },
+    ]),
+    { toleranceMinutes: 'Muy alto', lostLocationSeconds: 'Debe ser mayor' },
+  );
+});
+
+test('serverFieldErrors: ignores unknown or empty path and malformed entries', () => {
+  assert.deepStrictEqual(
+    serverFieldErrors([
+      { path: 'otro', message: 'x' },
+      { path: '', message: 'x' },
+      { message: 'x' },
+      { path: 'toleranceMinutes' },
+      { path: 'toleranceMinutes', message: 5 },
+      null,
+      'x',
+      7,
+    ]),
+    {},
+  );
+});
+
+test('serverFieldErrors: non-array details', () => {
+  assert.deepStrictEqual(serverFieldErrors(undefined), {});
+  assert.deepStrictEqual(serverFieldErrors(null), {});
+  assert.deepStrictEqual(serverFieldErrors({ path: 'toleranceMinutes', message: 'x' }), {});
 });
