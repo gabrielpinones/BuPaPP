@@ -11,6 +11,7 @@ import {
   Trip,
   TripStop,
   User,
+  Vehicle,
 } from '../../db/models/index.js';
 import { sequelize } from '../../db/connection.js';
 import { AppError, ConflictError, NotFoundError } from '../../shared/errors.js';
@@ -33,7 +34,9 @@ const incidentSummary = (incident) => ({
   status: incident.status,
   adminNote: incident.adminNote,
   driverId: incident.driverId,
+  driverName: incident.Driver?.User?.name ?? null,
   vehicleId: incident.vehicleId,
+  vehicleIdentifier: incident.Vehicle?.identifier ?? null,
   tripId: incident.tripId,
   routeId: incident.Trip?.routeId ?? null,
   lineId: incident.Trip?.Route?.lineId ?? null,
@@ -46,6 +49,13 @@ const incidentSummary = (incident) => ({
 });
 
 const incidentInclude = [
+  {
+    model: Driver,
+    required: false,
+    attributes: ['userId'],
+    include: [{ model: User, required: false, attributes: ['id', 'name'] }],
+  },
+  { model: Vehicle, required: false, attributes: ['id', 'identifier'] },
   {
     model: Trip,
     required: false,
@@ -179,7 +189,7 @@ export async function notifyDrivers(incidentId, adminUser) {
   logger.info(
     `Incidencia ${incident.id}: aviso a ${notified} conductores por admin ${adminUser.id} (C61)`,
   );
-  return incidentSummary(incident);
+  return { ...incidentSummary(incident), notifiedCount: notified };
 }
 
 // C80: aviso a pasajeros. Destinatarios: vínculos activos a viajes en curso del
@@ -238,11 +248,12 @@ export async function notifyPassengers(incidentId, adminUser) {
       dedupKey: `ROUTE_INCIDENT:${incident.id}:passengers`,
     });
   }
-  await incident.update({ passengersNotifiedAt: new Date() });
+  // Sin destinatarios no hubo aviso: la fecha queda vacía para poder avisar más tarde.
+  if (notified > 0) await incident.update({ passengersNotifiedAt: new Date() });
   logger.info(
     `Incidencia ${incident.id}: aviso a ${notified} pasajeros por admin ${adminUser.id} (C80)`,
   );
-  return incidentSummary(incident);
+  return { ...incidentSummary(incident), notifiedCount: notified };
 }
 
 // ---------- paraderos sin registro (C03) ----------

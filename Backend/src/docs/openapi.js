@@ -2368,7 +2368,8 @@ export const openapiDocument = {
       get: {
         tags: ['ADM'],
         summary: 'Listar todas las líneas, también las desactivadas (ADM-01)',
-        description: 'Igual que GET /lines, pero incluye las líneas INACTIVE para que el admin pueda reactivarlas.',
+        description:
+          'Igual que GET /lines, pero incluye las líneas INACTIVE para que el admin pueda reactivarlas.',
         operationId: 'listAdminLines',
         security: [{ bearerAuth: [] }],
         responses: {
@@ -2418,14 +2419,17 @@ export const openapiDocument = {
       get: {
         tags: ['ADM'],
         summary: 'Detalle de cualquier línea, también desactivada (ADM-01)',
-        description: 'Igual que GET /lines/{id}, sin ocultar las líneas INACTIVE. Trae los recorridos activos e inactivos.',
+        description:
+          'Igual que GET /lines/{id}, sin ocultar las líneas INACTIVE. Trae los recorridos activos e inactivos.',
         operationId: 'getAdminLine',
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
         security: [{ bearerAuth: [] }],
         responses: {
           200: {
             description: 'Detalle de la línea',
-            content: { 'application/json': { schema: { $ref: '#/components/schemas/LineDetail' } } },
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/LineDetail' } },
+            },
           },
           401: { $ref: '#/components/responses/Unauthorized' },
           403: { description: 'Se requiere rol ADMIN' },
@@ -2763,7 +2767,9 @@ export const openapiDocument = {
           { name: 'type', in: 'query', schema: { type: 'string', enum: ['VEHICLE', 'ROUTE'] } },
         ],
         responses: {
-          200: { description: 'Lista paginada de incidencias' },
+          200: {
+            description: 'Lista paginada de incidencias, con driverName y vehicleIdentifier',
+          },
           401: { $ref: '#/components/responses/Unauthorized' },
           403: { description: 'Se requiere rol ADMIN' },
         },
@@ -2777,7 +2783,7 @@ export const openapiDocument = {
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
         responses: {
-          200: { description: 'Detalle de la incidencia' },
+          200: { description: 'Detalle de la incidencia, con driverName y vehicleIdentifier' },
           401: { $ref: '#/components/responses/Unauthorized' },
           403: { description: 'Se requiere rol ADMIN' },
           404: { description: 'Incidencia no encontrada' },
@@ -2796,7 +2802,7 @@ export const openapiDocument = {
             'application/json': {
               schema: {
                 type: 'object',
-                properties: { adminNote: { type: 'string' } },
+                properties: { adminNote: { type: 'string', maxLength: 1000 } },
               },
             },
           },
@@ -2806,7 +2812,9 @@ export const openapiDocument = {
           401: { $ref: '#/components/responses/Unauthorized' },
           403: { description: 'Se requiere rol ADMIN' },
           404: { description: 'Incidencia no encontrada' },
-          409: { description: 'Solo se revisan incidencias en estado ABIERTA' },
+          409: {
+            description: 'INCIDENT_NOT_OPEN: solo una incidencia abierta se marca como revisada',
+          },
         },
       },
     },
@@ -2845,11 +2853,16 @@ export const openapiDocument = {
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
         responses: {
-          200: { description: 'Conductores notificados (driversNotifiedAt registrado)' },
+          200: {
+            description: 'Incidencia con driversNotifiedAt y notifiedCount (conductores avisados)',
+          },
           401: { $ref: '#/components/responses/Unauthorized' },
           403: { description: 'Se requiere rol ADMIN' },
           404: { description: 'Incidencia no encontrada' },
-          409: { description: 'Incidencia sin viaje asociado' },
+          409: {
+            description:
+              'INCIDENT_WITHOUT_TRIP (sin viaje asociado) o NO_DRIVERS_TO_NOTIFY (sin otros conductores con viaje en curso en el recorrido)',
+          },
         },
       },
     },
@@ -2861,11 +2874,14 @@ export const openapiDocument = {
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
         responses: {
-          200: { description: 'Pasajeros notificados (passengersNotifiedAt registrado)' },
+          200: {
+            description:
+              'Incidencia con notifiedCount (pasajeros avisados); passengersNotifiedAt solo se marca si notifiedCount > 0',
+          },
           401: { $ref: '#/components/responses/Unauthorized' },
           403: { description: 'Se requiere rol ADMIN' },
           404: { description: 'Incidencia no encontrada' },
-          409: { description: 'Incidencia sin viaje asociado' },
+          409: { description: 'INCIDENT_WITHOUT_TRIP: sin viaje asociado' },
         },
       },
     },

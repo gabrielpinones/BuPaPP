@@ -1238,8 +1238,15 @@ describe('incidencias y paraderos sin registro (ADM-04, ADM-05; C61, C73, C80)',
     const mine = list.body.items.find((entry) => entry.id === incident.id);
     expect(mine).toMatchObject({ status: 'OPEN', severity: 'HIGH' });
     expect(mine.lineId).toBeTruthy();
+    expect(mine.driverName).toBe(drivers.carolina.name);
+    expect(mine.vehicleIdentifier).toBeTruthy();
     const detail = await get(`/api/v1/admin/incidents/${incident.id}`, admin);
     expect(detail.status).toBe(200);
+    const vehicle = await Vehicle.findByPk(incident.vehicleId);
+    expect(detail.body).toMatchObject({
+      driverName: drivers.carolina.name,
+      vehicleIdentifier: vehicle.identifier,
+    });
   });
 
   it('revisar guarda la nota y cambia ABIERTA a REVISADA (C73)', async () => {
@@ -1273,6 +1280,7 @@ describe('incidencias y paraderos sin registro (ADM-04, ADM-05; C61, C73, C80)',
     const response = await post(`/api/v1/admin/incidents/${fresh.body.id}/notify-drivers`, admin);
     expect(response.status).toBe(200);
     expect(response.body.driversNotifiedAt).toBeTruthy();
+    expect(response.body.notifiedCount).toBe(1); // solo el segundo conductor
     const segundoNotice = await Notification.findOne({
       where: { userId: drivers.segundo.id, type: 'ROUTE_INCIDENT', relatedId: fresh.body.id },
     });
@@ -1334,6 +1342,8 @@ describe('incidencias y paraderos sin registro (ADM-04, ADM-05; C61, C73, C80)',
     );
     expect(response.status).toBe(200);
     expect(response.body.passengersNotifiedAt).toBeTruthy();
+    // pasajero por favorito, carolina vinculada y el invitado vinculado
+    expect(response.body.notifiedCount).toBe(3);
 
     const passengerNotice = await Notification.findOne({
       where: { userId: passenger.id, type: 'ROUTE_INCIDENT', relatedId: fresh.body.id },
@@ -1353,6 +1363,37 @@ describe('incidencias y paraderos sin registro (ADM-04, ADM-05; C61, C73, C80)',
       where: { guestSessionId: guestRecord.guestSessionId, relatedId: fresh.body.id },
     });
     expect(guestCount).toBe(1);
+  });
+
+  it('sin pasajeros a quienes avisar responde 0 y no marca la fecha (C80)', async () => {
+    // Un viaje programado de otra línea: sin vínculos en curso ni favoritos.
+    const otherRoute = await Route.findOne({
+      include: [{ model: Line, required: true, where: { code: '103' } }],
+    });
+    expect(await FavoriteLine.count({ where: { lineId: otherRoute.lineId } })).toBe(0);
+    const shift = await Shift.findOne({ where: { status: 'IN_PROGRESS' } });
+    const quietTrip = await Trip.create({
+      shiftId: shift.id,
+      routeId: otherRoute.id,
+      sequence: 90,
+      scheduledStart: new Date(Date.now() + 120 * MIN),
+      status: 'SCHEDULED',
+    });
+    const quiet = await Incident.create({
+      driverId: shift.driverId,
+      vehicleId: shift.vehicleId,
+      tripId: quietTrip.id,
+      type: 'ROUTE',
+      severity: 'LOW',
+      description: 'Bache en la esquina',
+      reportedAt: new Date(),
+    });
+
+    const response = await post(`/api/v1/admin/incidents/${quiet.id}/notify-passengers`, admin);
+    expect(response.status).toBe(200);
+    expect(response.body.notifiedCount).toBe(0);
+    expect(response.body.passengersNotifiedAt).toBeNull();
+    expect((await Incident.findByPk(quiet.id)).passengersNotifiedAt).toBeNull();
   });
 
   it('filtra por gravedad y tipo, y lista primero las abiertas (ADM-02)', async () => {

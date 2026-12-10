@@ -3261,7 +3261,7 @@ paths:
               - "ROUTE"
       responses:
         "200":
-          description: "Lista paginada de incidencias"
+          description: "Lista paginada de incidencias, con driverName y vehicleIdentifier"
         "401":
           "$ref": "#/components/responses/Unauthorized"
         "403":
@@ -3282,7 +3282,7 @@ paths:
             type: "integer"
       responses:
         "200":
-          description: "Detalle de la incidencia"
+          description: "Detalle de la incidencia, con driverName y vehicleIdentifier"
         "401":
           "$ref": "#/components/responses/Unauthorized"
         "403":
@@ -3311,6 +3311,7 @@ paths:
               properties:
                 adminNote:
                   type: "string"
+                  maxLength: 1000
       responses:
         "200":
           description: "Incidencia marcada como REVIEWED"
@@ -3321,7 +3322,7 @@ paths:
         "404":
           description: "Incidencia no encontrada"
         "409":
-          description: "Solo se revisan incidencias en estado ABIERTA"
+          description: "INCIDENT_NOT_OPEN: solo una incidencia abierta se marca como revisada"
   "/admin/incidents/{id}/resolve":
     post:
       tags:
@@ -3373,7 +3374,7 @@ paths:
             type: "integer"
       responses:
         "200":
-          description: "Conductores notificados (driversNotifiedAt registrado)"
+          description: "Incidencia con driversNotifiedAt y notifiedCount (conductores avisados)"
         "401":
           "$ref": "#/components/responses/Unauthorized"
         "403":
@@ -3381,7 +3382,7 @@ paths:
         "404":
           description: "Incidencia no encontrada"
         "409":
-          description: "Incidencia sin viaje asociado"
+          description: "INCIDENT_WITHOUT_TRIP (sin viaje asociado) o NO_DRIVERS_TO_NOTIFY (sin otros conductores con viaje en curso en el recorrido)"
   "/admin/incidents/{id}/notify-passengers":
     post:
       tags:
@@ -3398,7 +3399,7 @@ paths:
             type: "integer"
       responses:
         "200":
-          description: "Pasajeros notificados (passengersNotifiedAt registrado)"
+          description: "Incidencia con notifiedCount (pasajeros avisados); passengersNotifiedAt solo se marca si notifiedCount > 0"
         "401":
           "$ref": "#/components/responses/Unauthorized"
         "403":
@@ -3406,7 +3407,7 @@ paths:
         "404":
           description: "Incidencia no encontrada"
         "409":
-          description: "Incidencia sin viaje asociado"
+          description: "INCIDENT_WITHOUT_TRIP: sin viaje asociado"
   "/admin/trip-stops/unregistered":
     get:
       tags:
