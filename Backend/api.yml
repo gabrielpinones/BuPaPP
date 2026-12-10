@@ -1979,6 +1979,9 @@ paths:
                           type: "integer"
                         status:
                           type: "string"
+                          enum:
+                            - "SCHEDULED"
+                            - "IN_PROGRESS"
                         scheduledStart:
                           type: "string"
                           format: "date-time"
@@ -2007,6 +2010,11 @@ paths:
                                 type: "integer"
                               status:
                                 type: "string"
+                                enum:
+                                  - "SCHEDULED"
+                                  - "IN_PROGRESS"
+                                  - "FINISHED"
+                                  - "CANCELLED"
                               scheduledStart:
                                 type: "string"
                                 format: "date-time"

@@ -54,7 +54,9 @@ export async function getOperationSettings() {
 }
 
 // C04 y C74: el admin edita la tolerancia y los umbrales de ubicación atrasada
-// y perdida; cambiarlos no recalcula lo ya evaluado. El radio de paso y la
+// y perdida; no recalcula estados ya registrados (atrasos marcados, ubicación),
+// pero la puntualidad se calcula en cada consulta con la tolerancia vigente,
+// así que cambia también para el histórico. El radio de paso y la
 // distancia mínima de solicitud quedan de solo lectura (supuesto, README).
 export async function updateOperationSettings(changes, adminUser) {
   const settings = await loadSettings();

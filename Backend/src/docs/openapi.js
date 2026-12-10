@@ -1813,7 +1813,7 @@ export const openapiDocument = {
                         type: 'object',
                         properties: {
                           id: { type: 'integer' },
-                          status: { type: 'string' },
+                          status: { type: 'string', enum: ['SCHEDULED', 'IN_PROGRESS'] },
                           scheduledStart: { type: 'string', format: 'date-time' },
                           scheduledEnd: { type: 'string', format: 'date-time' },
                           actualStart: { type: ['string', 'null'], format: 'date-time' },
@@ -1826,7 +1826,10 @@ export const openapiDocument = {
                               properties: {
                                 id: { type: 'integer' },
                                 sequence: { type: 'integer' },
-                                status: { type: 'string' },
+                                status: {
+                                  type: 'string',
+                                  enum: ['SCHEDULED', 'IN_PROGRESS', 'FINISHED', 'CANCELLED'],
+                                },
                                 scheduledStart: { type: 'string', format: 'date-time' },
                                 actualStart: { type: ['string', 'null'], format: 'date-time' },
                                 routeId: { type: 'integer' },
