@@ -16,6 +16,7 @@ import { useTheme } from '@/hooks/use-theme';
 import type { VehicleRow } from '@/services/admin';
 import {
   createVehicle,
+  regenerateLinkCode,
   setVehicleEnabled,
   setVehicleStatus,
   updateVehicle,
@@ -29,7 +30,9 @@ import { VEHICLE_STATUS } from './labels';
 import type { SectionBodyProps } from './SectionBodies';
 import { usePagedList } from './use-paged-list';
 import { VehicleForm } from './VehicleForm';
+import { VehicleQrCard } from './VehicleQrCard';
 import { statusActions, type StatusAction } from './vehicleRules';
+import { VehicleStatusHistory } from './VehicleStatusHistory';
 
 type Notice = { kind: 'success' | 'error'; text: string };
 type Confirm = { title: string; message?: string; confirmLabel: string; onConfirm: () => void };
@@ -212,6 +215,9 @@ export default function VehiclesPanel({ onChanged }: SectionBodyProps) {
               onEnable={() =>
                 void run(() => setVehicleEnabled(v.id, true), `${v.identifier} quedó habilitado.`)
               }
+              onRegenerate={() =>
+                void run(() => regenerateLinkCode(v.id), `Nuevo código para ${v.identifier}.`)
+              }
             />
           ))}
           <PagedFooter
@@ -249,6 +255,7 @@ function VehicleItem({
   onChangeStatus,
   onDisable,
   onEnable,
+  onRegenerate,
 }: {
   vehicle: VehicleRow;
   open: boolean;
@@ -258,11 +265,14 @@ function VehicleItem({
   onChangeStatus: (status: StatusAction, reason?: string) => Promise<boolean>;
   onDisable: () => void;
   onEnable: () => void;
+  onRegenerate: () => void;
 }) {
   const theme = useTheme();
   const focus = useKeyboardFocusRing();
   const [statusDraft, setStatusDraft] = useState<StatusAction | null>(null);
   const [reason, setReason] = useState('');
+  const [showQr, setShowQr] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const status = VEHICLE_STATUS[v.status] ?? v.status;
   const summary = `${status} · Capacidad ${v.capacity} pasajeros${v.isEnabled ? '' : ' · Deshabilitado'}`;
 
@@ -336,6 +346,28 @@ function VehicleItem({
               />
             ))
           )}
+
+          <Button
+            label={showQr ? 'Ocultar QR' : 'Ver QR y código'}
+            variant="secondary"
+            onPress={() => setShowQr((s) => !s)}
+          />
+          {showQr && (
+            <VehicleQrCard
+              linkCode={v.linkCode}
+              identifier={v.identifier}
+              busy={busy}
+              onRegenerate={onRegenerate}
+            />
+          )}
+
+          <Button
+            label={showHistory ? 'Ocultar historial' : 'Ver historial de estados'}
+            variant="secondary"
+            onPress={() => setShowHistory((s) => !s)}
+          />
+          {/* La key con el estado recarga el historial tras un cambio hecho desde esta fila. */}
+          {showHistory && <VehicleStatusHistory key={`${v.id}-${v.status}`} vehicleId={v.id} />}
 
           {v.isEnabled ? (
             <Button label="Deshabilitar vehículo" destructive disabled={busy} onPress={onDisable} />
