@@ -9,21 +9,31 @@ import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
 import type { ShiftStatus } from '@/services/admin';
 import {
+  addTrip,
   cancelShift,
+  cancelTrip,
   createShift,
+  getShift,
   listShifts,
+  reassignVehicle,
   updateShift,
+  updateTrip,
   type AdminShift,
   type NewShift,
+  type NewTrip,
   type ShiftChanges,
+  type TripBrief,
+  type TripChanges,
 } from '@/services/admin/shifts';
 import { ApiError } from '@/services/api';
 
 import { Empty, PagedFooter } from './async';
 import { dayTime, hhmm, SHIFT_STATUS } from './labels';
 import { ShiftForm } from './ShiftForm';
-import { shiftActions, shiftErrorText } from './shiftRules';
+import { shiftActions, shiftErrorText, tripActions } from './shiftRules';
+import { TripForm } from './TripForm';
 import { usePagedList } from './use-paged-list';
+import { VehiclePicker } from './VehiclePicker';
 
 type Notice = { kind: 'success' | 'error'; text: string };
 type Confirm = { title: string; message?: string; confirmLabel: string; onConfirm: () => void };
@@ -104,6 +114,15 @@ export default function ShiftsPanel() {
       setBusy(false);
     }
   };
+
+  // Las rutas de viajes responden el viaje: el turno se vuelve a pedir para la fila. Si esa
+  // consulta falla, la acción ya se hizo: se recarga la lista en vez de mostrar un error que
+  // invitaría a repetirla (un viaje sin orden se agregaría dos veces).
+  const runTrip = (shiftId: number, action: () => Promise<unknown>, success: string) =>
+    run(async () => {
+      await action();
+      return getShift(shiftId).catch((): 'reload' => 'reload');
+    }, success);
 
   const openForm = (next: FormState) => {
     setNotice(null);
@@ -193,6 +212,25 @@ export default function ShiftsPanel() {
                   onConfirm: () => void run(() => cancelShift(s.id), 'Turno cancelado.'),
                 })
               }
+              onReassign={(vehicleId) =>
+                run(() => reassignVehicle(s.id, vehicleId), 'Vehículo del turno cambiado.')
+              }
+              onAddTrip={(data) => runTrip(s.id, () => addTrip(s.id, data), 'Viaje agregado.')}
+              onEditTrip={(tripId, changes) =>
+                runTrip(s.id, () => updateTrip(tripId, changes), 'Viaje actualizado.')
+              }
+              onCancelTrip={(trip) =>
+                setConfirm({
+                  title: `Cancelar viaje ${trip.sequence}`,
+                  message:
+                    trip.status === 'IN_PROGRESS'
+                      ? 'El viaje está en curso: se cerrará y se avisará a los pasajeros con solicitudes.'
+                      : 'Se avisará al conductor.',
+                  confirmLabel: 'Cancelar viaje',
+                  onConfirm: () =>
+                    void runTrip(s.id, () => cancelTrip(trip.id), 'Viaje cancelado.'),
+                })
+              }
             />
           ))}
           <PagedFooter
@@ -222,6 +260,8 @@ export default function ShiftsPanel() {
   );
 }
 
+type Editing = { kind: 'reassign' } | { kind: 'addTrip' } | { kind: 'editTrip'; trip: TripBrief } | null;
+
 function ShiftItem({
   shift: s,
   open,
@@ -229,6 +269,10 @@ function ShiftItem({
   onToggle,
   onEdit,
   onCancel,
+  onReassign,
+  onAddTrip,
+  onEditTrip,
+  onCancelTrip,
 }: {
   shift: AdminShift;
   open: boolean;
@@ -236,13 +280,27 @@ function ShiftItem({
   onToggle: () => void;
   onEdit: () => void;
   onCancel: () => void;
+  onReassign: (vehicleId: number) => Promise<boolean>;
+  onAddTrip: (data: NewTrip) => Promise<boolean>;
+  onEditTrip: (tripId: number, changes: TripChanges) => Promise<boolean>;
+  onCancelTrip: (trip: TripBrief) => void;
 }) {
   const theme = useTheme();
   const focus = useKeyboardFocusRing();
+  const [editing, setEditing] = useState<Editing>(null);
+  const [vehicleId, setVehicleId] = useState<number | null>(null);
   const actions = shiftActions(s.status);
   const statusLabel = SHIFT_STATUS[s.status] ?? s.status;
   const vehicle = s.vehicle?.identifier ?? 'sin vehículo';
   const schedule = `${dayTime(s.scheduledStart)} a ${hhmm(s.scheduledEnd)}`;
+
+  const close = () => {
+    setEditing(null);
+    setVehicleId(null);
+  };
+  const done = (ok: boolean) => {
+    if (ok) close();
+  };
 
   return (
     <View style={[styles.row, { borderTopColor: theme.border }]}>
@@ -268,14 +326,94 @@ function ShiftItem({
                 <Text style={[Type.body, { color: theme.text }]}>
                   {`Viaje ${t.sequence} · ${hhmm(t.scheduledStart)} · ${SHIFT_STATUS[t.status] ?? t.status}`}
                 </Text>
+                <View style={styles.tripActions}>
+                  {tripActions(t.status).includes('edit') && (
+                    <Button
+                      label={`Editar viaje ${t.sequence}`}
+                      variant="secondary"
+                      fullWidth={false}
+                      disabled={busy || editing !== null}
+                      onPress={() => setEditing({ kind: 'editTrip', trip: t })}
+                    />
+                  )}
+                  {tripActions(t.status).includes('cancel') && (
+                    <Button
+                      label={`Cancelar viaje ${t.sequence}`}
+                      variant="secondary"
+                      fullWidth={false}
+                      disabled={busy || editing !== null}
+                      onPress={() => onCancelTrip(t)}
+                    />
+                  )}
+                </View>
               </View>
             ))
           )}
-          {actions.includes('edit') && (
-            <Button label="Editar turno" variant="secondary" disabled={busy} onPress={onEdit} />
+
+          {editing?.kind === 'editTrip' && (
+            <TripForm
+              key={`edit-${editing.trip.id}`}
+              shift={s}
+              trip={editing.trip}
+              busy={busy}
+              onCancel={close}
+              onSubmit={(data) => void onEditTrip(editing.trip.id, data).then(done)}
+            />
           )}
-          {actions.includes('cancel') && (
-            <Button label="Cancelar turno" destructive disabled={busy} onPress={onCancel} />
+          {editing?.kind === 'addTrip' && (
+            <TripForm
+              key="add"
+              shift={s}
+              busy={busy}
+              onCancel={close}
+              onSubmit={(data) => void onAddTrip(data as NewTrip).then(done)}
+            />
+          )}
+          {editing?.kind === 'reassign' && (
+            <View style={[styles.form, { borderColor: theme.border }]}>
+              <Text role="heading" style={[Type.bodyStrong, { color: theme.text }]}>
+                {`Cambiar el vehículo ${vehicle}`}
+              </Text>
+              <VehiclePicker
+                selected={vehicleId}
+                onSelect={setVehicleId}
+                exclude={s.vehicle?.id}
+                disabled={busy}
+              />
+              <Button
+                label="Cambiar vehículo"
+                disabled={busy || vehicleId === null}
+                onPress={() => vehicleId !== null && void onReassign(vehicleId).then(done)}
+              />
+              <Button label="Cancelar" variant="secondary" disabled={busy} onPress={close} />
+            </View>
+          )}
+
+          {editing === null && (
+            <>
+              {actions.includes('addTrip') && (
+                <Button
+                  label="Agregar viaje"
+                  variant="secondary"
+                  disabled={busy}
+                  onPress={() => setEditing({ kind: 'addTrip' })}
+                />
+              )}
+              {actions.includes('reassign') && (
+                <Button
+                  label="Cambiar vehículo"
+                  variant="secondary"
+                  disabled={busy}
+                  onPress={() => setEditing({ kind: 'reassign' })}
+                />
+              )}
+              {actions.includes('edit') && (
+                <Button label="Editar turno" variant="secondary" disabled={busy} onPress={onEdit} />
+              )}
+              {actions.includes('cancel') && (
+                <Button label="Cancelar turno" destructive disabled={busy} onPress={onCancel} />
+              )}
+            </>
           )}
         </View>
       )}
@@ -295,4 +433,11 @@ const styles = StyleSheet.create({
   },
   actions: { gap: Spacing.two },
   trip: { gap: Spacing.one },
+  tripActions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  form: {
+    gap: Spacing.two,
+    borderWidth: Border.thin,
+    borderRadius: Radius.lg,
+    padding: Spacing.three,
+  },
 });
