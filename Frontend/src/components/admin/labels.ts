@@ -33,6 +33,7 @@ export const INCIDENT_STATUS: Record<string, string> = {
 export const LINE_STATUS: Record<string, string> = {
   ACTIVE: 'Activa',
   SUSPENDED: 'Suspendida',
+  INACTIVE: 'Desactivada',
 };
 
 export const hhmm = (iso: string) =>
