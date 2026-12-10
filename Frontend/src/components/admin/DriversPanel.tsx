@@ -27,6 +27,7 @@ import {
 import { api, ApiError, qs, type Paged } from '@/services/api';
 
 import { Empty, PagedFooter } from './async';
+import { DriverShifts } from './DriverShifts';
 import type { SectionBodyProps } from './SectionBodies';
 import { usePagedList } from './use-paged-list';
 
@@ -65,6 +66,8 @@ export default function DriversPanel({ onChanged }: SectionBodyProps) {
   const setConfirm = (next: Confirm | null) =>
     setConfirmState((prev) => (next ? { ...next, open: true } : prev && { ...prev, open: false }));
   const [busy, setBusy] = useState(false);
+  // Sube cuando cambia el estado de la cuenta: la fila abierta vuelve a pedir sus turnos.
+  const [detailVersion, setDetailVersion] = useState(0);
   // Un doble toque antes del render no debe lanzar la misma acción dos veces.
   const busyRef = useRef(false);
 
@@ -108,6 +111,7 @@ export default function DriversPanel({ onChanged }: SectionBodyProps) {
     try {
       const res = await disableUser(d.driverId, force);
       replaceItem((item) => item.driverId === d.driverId, { ...d, accountStatus: res.status });
+      setDetailVersion((v) => v + 1);
       setNotice({
         kind: 'success',
         text: `${d.name} quedó deshabilitado.${
@@ -212,6 +216,7 @@ export default function DriversPanel({ onChanged }: SectionBodyProps) {
               driver={d}
               open={selected === d.driverId}
               busy={busy}
+              detailVersion={detailVersion}
               onToggle={() => setSelected(selected === d.driverId ? null : d.driverId)}
               onEdit={() => openForm({ mode: 'edit', driver: d })}
               onResend={() =>
@@ -252,6 +257,7 @@ export default function DriversPanel({ onChanged }: SectionBodyProps) {
                 void run(async () => {
                   try {
                     const res = await enableUser(d.driverId);
+                    setDetailVersion((v) => v + 1);
                     return { ...d, accountStatus: res.status };
                   } catch (e) {
                     // Otro admin ya la habilitó: la fila se corrige y run muestra el texto del error.
@@ -297,6 +303,7 @@ function DriverItem({
   driver: d,
   open,
   busy,
+  detailVersion,
   onToggle,
   onEdit,
   onResend,
@@ -307,6 +314,7 @@ function DriverItem({
   driver: DriverRow;
   open: boolean;
   busy: boolean;
+  detailVersion: number;
   onToggle: () => void;
   onEdit: () => void;
   onResend: () => void;
@@ -345,6 +353,7 @@ function DriverItem({
                 : 'Sin verificación en dos pasos'
             }`}
           </Text>
+          <DriverShifts driverId={d.driverId} version={detailVersion} />
           <Button label="Editar datos" variant="secondary" disabled={busy} onPress={onEdit} />
           <Button
             label="Reenviar activación"

@@ -10,6 +10,34 @@ export interface DriverRow {
   twoFactorEnabled: boolean;
 }
 
+export interface DriverTrip {
+  id: number;
+  sequence: number;
+  status: string;
+  scheduledStart: string;
+  actualStart: string | null;
+  routeId: number;
+  direction: 'OUTBOUND' | 'INBOUND' | null;
+  lineCode: string | null;
+}
+
+export interface DriverShift {
+  id: number;
+  status: 'SCHEDULED' | 'IN_PROGRESS';
+  scheduledStart: string;
+  scheduledEnd: string;
+  actualStart: string | null;
+  vehicleId: number;
+  vehicleIdentifier: string | null;
+  trips: DriverTrip[];
+}
+
+export type DriverDetail = DriverRow & {
+  verifiedAt: string | null;
+  createdAt: string;
+  shifts: DriverShift[];
+};
+
 export interface NewDriver {
   name: string;
   email: string;
@@ -24,6 +52,8 @@ export interface DriverChanges {
 }
 
 export const listDrivers = () => api.get<Paged<DriverRow>>(`/admin/drivers${qs({ pageSize: 50 })}`);
+
+export const getAdminDriver = (id: number) => api.get<DriverDetail>(`/admin/drivers/${id}`);
 
 export const createDriver = (data: NewDriver) => api.post('/admin/drivers', data);
 
