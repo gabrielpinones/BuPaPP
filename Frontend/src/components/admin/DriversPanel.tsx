@@ -29,12 +29,10 @@ import { api, ApiError, qs, type Paged } from '@/services/api';
 import { Empty, PagedFooter } from './async';
 import { DriverShifts } from './DriverShifts';
 import type { SectionBodyProps } from './SectionBodies';
+import { useConfirmState } from './use-confirm-state';
+import type { Notice } from './use-panel-action';
 import { usePagedList } from './use-paged-list';
 
-type Notice = { kind: 'success' | 'error'; text: string };
-type Confirm = { title: string; message?: string; confirmLabel: string; onConfirm: () => void };
-// El contenido se conserva al cerrar para que el diálogo no quede vacío durante su animación.
-type ConfirmState = (Confirm & { open: boolean }) | null;
 type FormState = { mode: 'create' } | { mode: 'edit'; driver: DriverRow } | null;
 
 const PAGE_SIZE = 20;
@@ -62,9 +60,7 @@ export default function DriversPanel({ onChanged }: SectionBodyProps) {
   const [selected, setSelected] = useState<number | null>(null);
   const [form, setForm] = useState<FormState>(null);
   const [formKey, setFormKey] = useState(0);
-  const [confirm, setConfirmState] = useState<ConfirmState>(null);
-  const setConfirm = (next: Confirm | null) =>
-    setConfirmState((prev) => (next ? { ...next, open: true } : prev && { ...prev, open: false }));
+  const { confirm, askConfirm } = useConfirmState();
   const [busy, setBusy] = useState(false);
   // Sube cuando cambia el estado de la cuenta: la fila abierta vuelve a pedir sus turnos.
   const [detailVersion, setDetailVersion] = useState(0);
@@ -106,7 +102,7 @@ export default function DriversPanel({ onChanged }: SectionBodyProps) {
   // Con turnos programados el backend responde 409 y pide confirmar la cancelación en cascada;
   // con un turno en curso (ACTIVE_SHIFT) no hay forma de forzarlo.
   const disable = async (d: DriverRow, force = false) => {
-    setConfirm(null);
+    askConfirm(null);
     if (!begin()) return;
     try {
       const res = await disableUser(d.driverId, force);
@@ -120,7 +116,7 @@ export default function DriversPanel({ onChanged }: SectionBodyProps) {
       });
     } catch (e) {
       if (!force && e instanceof ApiError && e.code === 'SHIFTS_IN_PROGRESS') {
-        setConfirm({
+        askConfirm({
           title: 'Turnos programados',
           message: 'Tiene turnos programados. Si lo deshabilitas, se cancelan junto con sus viajes.',
           confirmLabel: 'Cancelar turnos y deshabilitar',
@@ -229,12 +225,12 @@ export default function DriversPanel({ onChanged }: SectionBodyProps) {
                 )
               }
               onResetTwoFactor={() =>
-                setConfirm({
+                askConfirm({
                   title: 'Restablecer verificación',
                   message: `Se desactivará la verificación en dos pasos de ${d.name}. Tendrá que configurarla de nuevo.`,
                   confirmLabel: 'Restablecer',
                   onConfirm: () => {
-                    setConfirm(null);
+                    askConfirm(null);
                     void run(
                       async () => {
                         await resetTwoFactor(d.driverId);
@@ -246,7 +242,7 @@ export default function DriversPanel({ onChanged }: SectionBodyProps) {
                 })
               }
               onDisable={() =>
-                setConfirm({
+                askConfirm({
                   title: `Deshabilitar a ${d.name}`,
                   message: 'No podrá iniciar sesión y sus sesiones abiertas se cerrarán.',
                   confirmLabel: 'Deshabilitar',
@@ -293,7 +289,7 @@ export default function DriversPanel({ onChanged }: SectionBodyProps) {
         destructive
         loading={busy}
         onConfirm={() => confirm?.onConfirm()}
-        onCancel={() => setConfirm(null)}
+        onCancel={() => askConfirm(null)}
       />
     </View>
   );

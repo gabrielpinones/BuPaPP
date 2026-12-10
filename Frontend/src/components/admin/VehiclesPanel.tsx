@@ -28,16 +28,14 @@ import { api, ApiError, qs, type Paged } from '@/services/api';
 import { Empty, PagedFooter } from './async';
 import { VEHICLE_STATUS } from './labels';
 import type { SectionBodyProps } from './SectionBodies';
+import { useConfirmState } from './use-confirm-state';
+import type { Notice } from './use-panel-action';
 import { usePagedList } from './use-paged-list';
 import { VehicleForm } from './VehicleForm';
 import { VehicleQrCard } from './VehicleQrCard';
 import { statusActions, type StatusAction } from './vehicleRules';
 import { VehicleStatusHistory } from './VehicleStatusHistory';
 
-type Notice = { kind: 'success' | 'error'; text: string };
-type Confirm = { title: string; message?: string; confirmLabel: string; onConfirm: () => void };
-// El contenido se conserva al cerrar para que el diálogo no quede vacío durante su animación.
-type ConfirmState = (Confirm & { open: boolean }) | null;
 type FormState = { mode: 'create' } | { mode: 'edit'; vehicle: VehicleRow } | null;
 
 const PAGE_SIZE = 20;
@@ -70,9 +68,7 @@ export default function VehiclesPanel({ onChanged }: SectionBodyProps) {
   const [selected, setSelected] = useState<number | null>(null);
   const [form, setForm] = useState<FormState>(null);
   const [formKey, setFormKey] = useState(0);
-  const [confirm, setConfirmState] = useState<ConfirmState>(null);
-  const setConfirm = (next: Confirm | null) =>
-    setConfirmState((prev) => (next ? { ...next, open: true } : prev && { ...prev, open: false }));
+  const { confirm, askConfirm } = useConfirmState();
   const [busy, setBusy] = useState(false);
   // Un doble toque antes del render no debe lanzar la misma acción dos veces.
   const busyRef = useRef(false);
@@ -132,14 +128,14 @@ export default function VehiclesPanel({ onChanged }: SectionBodyProps) {
   // Con turnos programados el backend responde 409 y pide confirmar la cancelación en cascada;
   // con un turno en curso (ACTIVE_SHIFT) no hay forma de forzarlo.
   const disable = async (v: VehicleRow, force = false) => {
-    setConfirm(null);
+    askConfirm(null);
     if (!begin()) return;
     try {
       replaceItem((item) => item.id === v.id, await setVehicleEnabled(v.id, false, force));
       setNotice({ kind: 'success', text: `${v.identifier} quedó deshabilitado.` });
     } catch (e) {
       if (!force && e instanceof ApiError && e.code === 'SHIFTS_IN_PROGRESS') {
-        setConfirm({
+        askConfirm({
           title: 'Turnos programados',
           message: `${v.identifier} tiene turnos programados. Si continúas, se cancelarán y se avisará a sus conductores.`,
           confirmLabel: 'Cancelar turnos y deshabilitar',
@@ -209,7 +205,7 @@ export default function VehiclesPanel({ onChanged }: SectionBodyProps) {
                 )
               }
               onDisable={() =>
-                setConfirm({
+                askConfirm({
                   title: `Deshabilitar ${v.identifier}`,
                   message: 'No se le podrán asignar turnos mientras esté deshabilitado.',
                   confirmLabel: 'Deshabilitar',
@@ -244,7 +240,7 @@ export default function VehiclesPanel({ onChanged }: SectionBodyProps) {
         destructive
         loading={busy}
         onConfirm={() => confirm?.onConfirm()}
-        onCancel={() => setConfirm(null)}
+        onCancel={() => askConfirm(null)}
       />
     </View>
   );

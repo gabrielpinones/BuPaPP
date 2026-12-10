@@ -3,11 +3,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/services/api';
 
 import { networkErrorText } from './networkRules';
+import { useConfirmState, type Confirm } from './use-confirm-state';
 
 export type Notice = { kind: 'success' | 'error'; text: string };
-export type Confirm = { title: string; message?: string; confirmLabel: string; onConfirm: () => void };
-// El contenido se conserva al cerrar para que el diálogo no quede vacío durante su animación.
-type ConfirmState = (Confirm & { open: boolean }) | null;
+export type { Confirm };
 
 const errorText = (e: unknown) =>
   e instanceof ApiError
@@ -19,15 +18,9 @@ const errorText = (e: unknown) =>
 export function usePanelAction() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState(false);
-  const [confirm, setConfirmState] = useState<ConfirmState>(null);
+  const { confirm, askConfirm } = useConfirmState();
   // Un doble toque antes del render no debe lanzar la misma acción dos veces.
   const busyRef = useRef(false);
-
-  const askConfirm = useCallback(
-    (next: Confirm | null) =>
-      setConfirmState((prev) => (next ? { ...next, open: true } : prev && { ...prev, open: false })),
-    [],
-  );
 
   const run = async <T>(
     action: () => Promise<T>,

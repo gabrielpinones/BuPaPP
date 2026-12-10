@@ -32,13 +32,11 @@ import { dayTime, hhmm, SHIFT_STATUS } from './labels';
 import { ShiftForm } from './ShiftForm';
 import { shiftActions, shiftErrorText, tripActions } from './shiftRules';
 import { TripForm } from './TripForm';
+import { useConfirmState } from './use-confirm-state';
+import type { Notice } from './use-panel-action';
 import { usePagedList } from './use-paged-list';
 import { VehiclePicker } from './VehiclePicker';
 
-type Notice = { kind: 'success' | 'error'; text: string };
-type Confirm = { title: string; message?: string; confirmLabel: string; onConfirm: () => void };
-// El contenido se conserva al cerrar para que el diálogo no quede vacío durante su animación.
-type ConfirmState = (Confirm & { open: boolean }) | null;
 type FormState = { mode: 'create' } | { mode: 'edit'; shift: AdminShift } | null;
 
 const FILTERS: { label: string; status?: ShiftStatus }[] = [
@@ -74,9 +72,7 @@ export default function ShiftsPanel() {
   const [selected, setSelected] = useState<number | null>(null);
   const [form, setForm] = useState<FormState>(null);
   const [formKey, setFormKey] = useState(0);
-  const [confirm, setConfirmState] = useState<ConfirmState>(null);
-  const setConfirm = (next: Confirm | null) =>
-    setConfirmState((prev) => (next ? { ...next, open: true } : prev && { ...prev, open: false }));
+  const { confirm, askConfirm } = useConfirmState();
   const [busy, setBusy] = useState(false);
   // Un doble toque antes del render no debe lanzar la misma acción dos veces.
   const busyRef = useRef(false);
@@ -90,7 +86,7 @@ export default function ShiftsPanel() {
     busyRef.current = true;
     setBusy(true);
     setNotice(null);
-    setConfirm(null);
+    askConfirm(null);
     try {
       const result = await action();
       if (result === 'reload') {
@@ -205,7 +201,7 @@ export default function ShiftsPanel() {
               onToggle={() => setSelected(selected === s.id ? null : s.id)}
               onEdit={() => openForm({ mode: 'edit', shift: s })}
               onCancel={() =>
-                setConfirm({
+                askConfirm({
                   title: 'Cancelar turno',
                   message: `Se cancelarán el turno de ${s.driver.name} y sus viajes programados, y se le avisará.`,
                   confirmLabel: 'Cancelar turno',
@@ -220,7 +216,7 @@ export default function ShiftsPanel() {
                 runTrip(s.id, () => updateTrip(tripId, changes), 'Viaje actualizado.')
               }
               onCancelTrip={(trip) =>
-                setConfirm({
+                askConfirm({
                   title: `Cancelar viaje ${trip.sequence}`,
                   message:
                     trip.status === 'IN_PROGRESS'
@@ -254,7 +250,7 @@ export default function ShiftsPanel() {
         destructive
         loading={busy}
         onConfirm={() => confirm?.onConfirm()}
-        onCancel={() => setConfirm(null)}
+        onCancel={() => askConfirm(null)}
       />
     </View>
   );
