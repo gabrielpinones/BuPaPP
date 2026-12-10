@@ -23,6 +23,7 @@ import {
   type IncidentDraft,
 } from '@/components/driver';
 import { GpsStatus } from '@/components/driver/GpsStatus';
+import { RecentShiftsCard } from '@/components/driver/RecentShiftsCard';
 import { StopAlertsCard } from '@/components/driver/StopAlertsCard';
 import { useTripGps } from '@/components/driver/use-trip-gps';
 import { Banner, BANNER_ICONS, Button } from '@/components/ui';
@@ -81,6 +82,7 @@ export default function DriverView() {
   const [statusNote, setStatusNote] = useState('');
   const [endNote, setEndNote] = useState('');
   const [incident, setIncident] = useState<IncidentDraft>(INITIAL_INCIDENT);
+  const [finishedShifts, setFinishedShifts] = useState(0);
 
   const startTripRef = useRef<ComponentRef<typeof Pressable>>(null);
   const finishTripRef = useRef<ComponentRef<typeof Pressable>>(null);
@@ -286,7 +288,14 @@ export default function DriverView() {
                     )
                   }
                   onFinishShift={() =>
-                    void run(() => finishShift(shift.id), 'Turno finalizado.', { moveFocus: true })
+                    void run(
+                      async () => {
+                        await finishShift(shift.id);
+                        setFinishedShifts((n) => n + 1);
+                      },
+                      'Turno finalizado.',
+                      { moveFocus: true },
+                    )
                   }
                 />
               )}
@@ -316,6 +325,8 @@ export default function DriverView() {
             )}
           </>
         )}
+        {/* C63: la justificación del atraso se edita hasta 24 h después del término. */}
+        <RecentShiftsCard refreshKey={finishedShifts} />
         <Button variant="secondary" label="Cerrar sesión" onPress={confirmSignOut} />
       </View>
     </MapPanelLayout>
