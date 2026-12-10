@@ -68,7 +68,7 @@ export interface LocationsResult {
 }
 
 export const postLocations = (tripId: number, locations: LocationPayload[]) =>
-  api.post<LocationsResult>(`/driver/trips/${tripId}/locations`, { locations });
+  api.post<LocationsResult>(`/driver/trips/${tripId}/locations`, { locations }, { timeoutMs: 15_000 });
 
 export const startShift = (shiftId: number, vehicleStatus: VehicleStatus, reason?: string) =>
   api.post(`/driver/shifts/${shiftId}/start`, { vehicleStatus, reason });

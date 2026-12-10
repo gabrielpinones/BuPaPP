@@ -40,7 +40,7 @@ export function TripControls({
     <>
       <Text style={[Type.caption, styles.gps, { color: theme.textSecondary }]}>
         {tripInProgress
-          ? 'Viaje en curso. El envío de ubicación GPS se conecta en un paso posterior.'
+          ? 'Viaje en curso.'
           : 'Sin viaje en curso.'}
       </Text>
 

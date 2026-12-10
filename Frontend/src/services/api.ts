@@ -6,6 +6,8 @@ type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export interface RequestOptions {
   headers?: Record<string, string>;
+  // Sin esto, una red que se traga los paquetes deja la promesa pendiente para siempre.
+  timeoutMs?: number;
 }
 
 // Formato oficial de listas paginadas del backend (shared/pagination.js).
@@ -124,18 +126,23 @@ async function request<T>(
   const requestBody: BodyInit | undefined =
     body === undefined ? undefined : isFormData ? body : JSON.stringify(body);
 
+  const controller = options?.timeoutMs ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), options?.timeoutMs) : null;
   let response: Response;
   try {
     response = await fetch(`${API_URL}${endpoint}`, {
       method,
       headers,
       body: requestBody,
+      signal: controller?.signal,
     });
   } catch {
     throw new ApiError(
       'No se pudo conectar con el servidor. Revisa tu conexión y la dirección del backend.',
       0,
     );
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 
   // DELETE responde 204 sin cuerpo, así que no siempre hay JSON que leer.

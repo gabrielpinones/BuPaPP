@@ -22,6 +22,8 @@ import {
   TripControls,
   type IncidentDraft,
 } from '@/components/driver';
+import { GpsStatus } from '@/components/driver/GpsStatus';
+import { useTripGps } from '@/components/driver/use-trip-gps';
 import { Banner, BANNER_ICONS, Button } from '@/components/ui';
 import { Spacing, Type } from '@/constants/theme';
 import { useSignOut } from '@/hooks/use-sign-out';
@@ -112,6 +114,7 @@ export default function DriverView() {
 
   const trips = shift?.trips ?? [];
   const tripInProgress = findTripInProgress(trips);
+  const gps = useTripGps(tripInProgress?.id ?? null);
   const nextTrip = findNextTrip(trips);
   const options = statusOptions(shift?.status);
   const selected = resolveStatus(options, draftStatus);
@@ -286,6 +289,7 @@ export default function DriverView() {
                   }
                 />
               )}
+              {tripInProgress && <GpsStatus state={gps} onRetryPermission={gps.retryPermission} />}
             </ShiftCard>
 
             {/* VEH-02: alertas de parada */}
