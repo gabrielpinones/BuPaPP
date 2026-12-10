@@ -1,6 +1,8 @@
 import { api } from '@/services/api';
-import type { SettingsValues } from '@/components/admin/settingsRules';
 import type { OperationSettings } from './index';
+
+export type SettingsField = 'toleranceMinutes' | 'staleLocationSeconds' | 'lostLocationSeconds';
+export type SettingsValues = Pick<OperationSettings, SettingsField>;
 
 export interface OperationSettingsRecord extends OperationSettings {
   updatedBy: number | null;

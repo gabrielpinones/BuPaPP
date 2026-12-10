@@ -4,15 +4,17 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Banner, BANNER_ICONS, Button, TextField } from '@/components/ui';
 import { Border, Radius, Spacing, Type } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import type { OperationSettingsRecord } from '@/services/admin/settings';
+import type {
+  OperationSettingsRecord,
+  SettingsField,
+  SettingsValues,
+} from '@/services/admin/settings';
 
 import {
   settingsChanges,
   settingsErrors,
   settingsToForm,
-  type SettingsField,
   type SettingsForm as FormValues,
-  type SettingsValues,
 } from './settingsRules';
 
 export function SettingsForm({

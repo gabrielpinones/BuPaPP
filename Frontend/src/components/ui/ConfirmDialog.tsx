@@ -42,13 +42,22 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   const theme = useTheme();
   const safeRef = useRef<ComponentRef<typeof Pressable>>(null);
+  const shownAt = useRef(0);
 
   // Foco inicial en la acción segura.
   useEffect(() => {
     if (!visible) return;
+    shownAt.current = Date.now();
     const timer = setTimeout(() => focusNode(safeRef.current), 60);
     return () => clearTimeout(timer);
   }, [visible]);
+
+  // Durante el fundido de cierre el contenido sigue tocable, y un doble toque puede caer en el
+  // diálogo recién reabierto sin que se haya leído: en ambos casos no se confirma.
+  const confirmIfReady = () => {
+    if (!visible || Date.now() - shownAt.current < 300) return;
+    onConfirm();
+  };
 
   // Destructiva: Cancelar es el botón principal y recibe el foco. Si no, la principal es confirmar.
   const cancel = (
@@ -65,7 +74,7 @@ export function ConfirmDialog({
     <Button
       ref={destructive ? undefined : safeRef}
       label={confirmLabel}
-      onPress={onConfirm}
+      onPress={confirmIfReady}
       surface="notice"
       destructive={destructive}
       variant="primary"

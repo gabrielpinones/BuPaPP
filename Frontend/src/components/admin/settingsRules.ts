@@ -1,13 +1,13 @@
+import type { SettingsField, SettingsValues } from '@/services/admin/settings';
+
 // Replica Backend/src/config/constants.js SETTINGS_LIMITS.
 export const SETTINGS_LIMITS = {
   toleranceMinutes: { min: 0, max: 60 },
   staleLocationSeconds: { min: 5, max: 300 },
   lostLocationSeconds: { min: 10, max: 600 },
-} as const;
+} as const satisfies Record<SettingsField, { min: number; max: number }>;
 
-export type SettingsField = keyof typeof SETTINGS_LIMITS;
 export type SettingsForm = Record<SettingsField, string>;
-export type SettingsValues = Record<SettingsField, number>;
 
 const FIELDS = Object.keys(SETTINGS_LIMITS) as SettingsField[];
 
@@ -19,7 +19,7 @@ const UNITS: Record<SettingsField, string> = {
 
 export function parseWhole(text: string): number | null {
   const t = text.trim();
-  return /^\d+$/.test(t) ? Number(t) : null;
+  return /^-?\d+$/.test(t) ? Number(t) : null;
 }
 
 export function settingsErrors(form: SettingsForm): Partial<Record<SettingsField, string>> {

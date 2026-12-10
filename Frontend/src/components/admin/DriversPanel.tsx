@@ -108,7 +108,12 @@ export default function DriversPanel({ onChanged }: SectionBodyProps) {
     try {
       const res = await disableUser(d.driverId, force);
       replaceItem((item) => item.driverId === d.driverId, { ...d, accountStatus: res.status });
-      setNotice({ kind: 'success', text: `${d.name} quedó deshabilitado.` });
+      setNotice({
+        kind: 'success',
+        text: `${d.name} quedó deshabilitado.${
+          res.cancelledShifts ? ' Se cancelaron sus turnos programados.' : ''
+        }`,
+      });
     } catch (e) {
       if (!force && e instanceof ApiError && e.code === 'SHIFTS_IN_PROGRESS') {
         setConfirm({
@@ -245,8 +250,19 @@ export default function DriversPanel({ onChanged }: SectionBodyProps) {
               }
               onEnable={() =>
                 void run(async () => {
-                  const res = await enableUser(d.driverId);
-                  return { ...d, accountStatus: res.status };
+                  try {
+                    const res = await enableUser(d.driverId);
+                    return { ...d, accountStatus: res.status };
+                  } catch (e) {
+                    // Otro admin ya la habilitó: la fila se corrige y run muestra el texto del error.
+                    if (e instanceof ApiError && e.status === 409 && e.code === 'CONFLICT') {
+                      replaceItem((item) => item.driverId === d.driverId, {
+                        ...d,
+                        accountStatus: 'ACTIVE',
+                      });
+                    }
+                    throw e;
+                  }
                 }, `${d.name} quedó habilitado.`)
               }
             />
@@ -417,7 +433,7 @@ function DriverForm({
 
   return (
     <View style={[styles.form, { borderColor: theme.border }]}>
-      <Text role="heading" style={[Type.heading, { color: theme.text }]}>
+      <Text role="heading" aria-level={3} style={[Type.heading, { color: theme.text }]}>
         {editing ? 'Editar conductor' : 'Nuevo conductor'}
       </Text>
 

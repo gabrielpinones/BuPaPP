@@ -19,7 +19,8 @@ test('parseWhole', () => {
   assert.strictEqual(parseWhole(' 7 '), 7);
   assert.strictEqual(parseWhole('7.5'), null);
   assert.strictEqual(parseWhole('7,5'), null);
-  assert.strictEqual(parseWhole('-1'), null);
+  assert.strictEqual(parseWhole('-1'), -1);
+  assert.strictEqual(parseWhole('-'), null);
   assert.strictEqual(parseWhole(''), null);
   assert.strictEqual(parseWhole('abc'), null);
 });
@@ -40,7 +41,7 @@ for (const field of Object.keys(SETTINGS_LIMITS) as (keyof typeof SETTINGS_LIMIT
     const withValue = (v: string) => ({ ...ok, staleLocationSeconds: '5', lostLocationSeconds: '10', [field]: v });
     assert.strictEqual(settingsErrors(withValue(String(min)))[field], undefined);
     assert.strictEqual(settingsErrors(withValue(String(max)))[field], undefined);
-    assert.strictEqual(settingsErrors(withValue(String(min - 1)))[field], min - 1 < 0 ? 'Escribe un número entero.' : messages[field]);
+    assert.strictEqual(settingsErrors(withValue(String(min - 1)))[field], messages[field]);
     assert.strictEqual(settingsErrors(withValue(String(max + 1)))[field], messages[field]);
   });
 
@@ -60,6 +61,12 @@ test('settingsErrors lost <= stale', () => {
 test('settingsErrors invalid lost skips order error', () => {
   const e = settingsErrors({ ...ok, staleLocationSeconds: '40', lostLocationSeconds: '5' });
   assert.strictEqual(e.lostLocationSeconds, messages.lostLocationSeconds);
+});
+
+test('staleLocationSeconds inválido y lost válido: sin error de orden', () => {
+  const e = settingsErrors({ ...ok, staleLocationSeconds: '700', lostLocationSeconds: '20' });
+  assert.strictEqual(e.staleLocationSeconds, messages.staleLocationSeconds);
+  assert.strictEqual(e.lostLocationSeconds, undefined);
 });
 
 test('settingsChanges', () => {

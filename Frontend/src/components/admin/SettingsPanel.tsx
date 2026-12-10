@@ -4,13 +4,13 @@ import { Banner, BANNER_ICONS, Button } from '@/components/ui';
 import { getMetrics } from '@/services/admin';
 import { getSettings, updateOperationSettings } from '@/services/admin/settings';
 
-import { Async, Row, useLoad } from './async';
+import { Async, Row } from './async';
 import { dayTime, pct } from './labels';
 import { SettingsForm } from './SettingsForm';
 import { usePanelAction, useReloadable } from './use-panel-action';
 
 export default function SettingsPanel() {
-  const metrics = useLoad(getMetrics);
+  const metrics = useReloadable(getMetrics);
   const settings = useReloadable(getSettings);
   const [editing, setEditing] = useState(false);
   const { notice, busy, run } = usePanelAction();
@@ -57,20 +57,31 @@ export default function SettingsPanel() {
               />
             ) : null}
             {editing ? (
+              // Se remonta si llegan ajustes más nuevos que los que se mostraban al abrir.
               <SettingsForm
+                key={s.updatedAt ?? 'sin-fecha'}
                 current={s}
                 busy={busy}
                 onCancel={() => setEditing(false)}
-                onSubmit={(changes) =>
-                  run(
+                onSubmit={(changes) => {
+                  // La puntualidad se calcula con la tolerancia vigente sobre todo el histórico.
+                  const toleranceChanged = changes.toleranceMinutes !== undefined;
+                  void run(
                     () => updateOperationSettings(changes),
-                    'Parámetros guardados. Se aplican desde ahora; lo ya evaluado no cambia.',
+                    toleranceChanged
+                      ? 'Parámetros guardados. La puntualidad se recalculó con la tolerancia nueva.'
+                      : 'Parámetros guardados.',
                     (next) => {
                       settings.update(() => next);
                       setEditing(false);
+                      if (toleranceChanged) metrics.reload();
                     },
-                  )
-                }
+                    () => {
+                      settings.reload();
+                      return false;
+                    },
+                  );
+                }}
               />
             ) : (
               <>
@@ -86,7 +97,10 @@ export default function SettingsPanel() {
                 <Button
                   label="Editar parámetros"
                   variant="secondary"
-                  onPress={() => setEditing(true)}
+                  onPress={() => {
+                    settings.reload();
+                    setEditing(true);
+                  }}
                 />
               </>
             )}

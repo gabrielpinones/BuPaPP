@@ -152,7 +152,6 @@ export const listVehicles = () => api.get<Paged<VehicleRow>>(`/admin/vehicles${q
 export const listIncidents = () =>
   api.get<Paged<IncidentRow>>(`/admin/incidents${qs({ pageSize: 50 })}`);
 export const getMetrics = () => api.get<Metrics>('/admin/metrics');
-export const getOperationSettings = () => api.get<OperationSettings>('/admin/operation-settings');
 
 // /lines y /stops son públicas; se acepta un arreglo directo o { items }.
 const asList = <T>(res: T[] | { items: T[] }): T[] => (Array.isArray(res) ? res : res.items);
