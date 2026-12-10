@@ -93,23 +93,6 @@ export interface VehicleRow {
   isEnabled: boolean;
 }
 
-export interface ShiftTrip {
-  id: number;
-  sequence: number;
-  routeId: number;
-  scheduledStart: string;
-  status: TripStatus;
-}
-
-export interface ShiftRow {
-  id: number;
-  status: ShiftStatus;
-  scheduledStart: string;
-  scheduledEnd: string;
-  vehicle: { id: number; identifier: string; status: VehicleStatus } | null;
-  trips: ShiftTrip[];
-}
-
 export interface IncidentRow {
   id: number;
   type: 'VEHICLE' | 'ROUTE';
@@ -174,7 +157,6 @@ export interface OperationSettings {
 // ---------- consultas ----------
 
 export const listVehicles = () => api.get<Paged<VehicleRow>>(`/admin/vehicles${qs({ pageSize: 50 })}`);
-export const listShifts = () => api.get<Paged<ShiftRow>>(`/admin/shifts${qs({ pageSize: 50 })}`);
 export const listIncidents = () =>
   api.get<Paged<IncidentRow>>(`/admin/incidents${qs({ pageSize: 50 })}`);
 export const getMetrics = () => api.get<Metrics>('/admin/metrics');
