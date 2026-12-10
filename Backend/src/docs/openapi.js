@@ -2365,6 +2365,25 @@ export const openapiDocument = {
       },
     },
     '/admin/lines': {
+      get: {
+        tags: ['ADM'],
+        summary: 'Listar todas las líneas, también las desactivadas (ADM-01)',
+        description: 'Igual que GET /lines, pero incluye las líneas INACTIVE para que el admin pueda reactivarlas.',
+        operationId: 'listAdminLines',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: {
+            description: 'Arreglo de líneas ordenadas por código',
+            content: {
+              'application/json': {
+                schema: { type: 'array', items: { $ref: '#/components/schemas/LineSummary' } },
+              },
+            },
+          },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+        },
+      },
       post: {
         tags: ['ADM'],
         summary: 'Crear línea de transporte (ADM-01, C65)',
@@ -2396,6 +2415,23 @@ export const openapiDocument = {
       },
     },
     '/admin/lines/{id}': {
+      get: {
+        tags: ['ADM'],
+        summary: 'Detalle de cualquier línea, también desactivada (ADM-01)',
+        description: 'Igual que GET /lines/{id}, sin ocultar las líneas INACTIVE. Trae los recorridos activos e inactivos.',
+        operationId: 'getAdminLine',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: {
+            description: 'Detalle de la línea',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/LineDetail' } } },
+          },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+          404: { $ref: '#/components/responses/NotFound' },
+        },
+      },
       patch: {
         tags: ['ADM'],
         summary: 'Editar línea (ADM-01)',
@@ -2458,6 +2494,33 @@ export const openapiDocument = {
       },
     },
     '/admin/stops': {
+      get: {
+        tags: ['ADM'],
+        summary: 'Listar todos los paraderos, también los desactivados (ADM-01, C40)',
+        description: 'Sin filtros. Cada paradero trae isActive.',
+        operationId: 'listAdminStops',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: {
+            description: 'Arreglo de paraderos ordenados por código',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'array',
+                  items: {
+                    allOf: [
+                      { $ref: '#/components/schemas/Stop' },
+                      { type: 'object', properties: { isActive: { type: 'boolean' } } },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+        },
+      },
       post: {
         tags: ['ADM'],
         summary: 'Crear paradero (ADM-01, C40)',

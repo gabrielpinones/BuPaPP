@@ -93,9 +93,13 @@ function lineInclude({ withGeometry = false } = {}) {
   ];
 }
 
-export async function listLines() {
+// El público ve las líneas activas y suspendidas; el admin también las desactivadas,
+// para poder reactivarlas.
+const PUBLIC_STATUSES = ['ACTIVE', 'SUSPENDED'];
+
+export async function listLines({ statuses = PUBLIC_STATUSES } = {}) {
   const lines = await Line.findAll({
-    where: { status: ['ACTIVE', 'SUSPENDED'] },
+    where: { status: statuses },
     include: lineInclude(),
     order: [['code', 'ASC']],
   });
@@ -112,9 +116,9 @@ export async function listLines() {
   }));
 }
 
-export async function getLine(id) {
+export async function getLine(id, { statuses = PUBLIC_STATUSES } = {}) {
   const line = await Line.findOne({
-    where: { id, status: ['ACTIVE', 'SUSPENDED'] },
+    where: { id, status: statuses },
     include: lineInclude({ withGeometry: true }),
   });
   if (!line) throw new NotFoundError('La línea no existe');

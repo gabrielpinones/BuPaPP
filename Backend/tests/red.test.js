@@ -426,3 +426,57 @@ describe('lecturas públicas de la red sin geometría (auditoría: GET /lines)',
     await agent().get('/api/v1/lines').expect(429);
   });
 });
+
+describe('lecturas del catálogo para el admin (ADM-01)', () => {
+  it('incluye las líneas desactivadas y su detalle, que la consulta pública oculta', async () => {
+    const line = await Line.create({
+      code: '998',
+      name: 'Línea dada de baja',
+      color: '#123456',
+      status: 'INACTIVE',
+      searchText: '998 linea dada de baja',
+    });
+    const auth = { Authorization: `Bearer ${adminToken}` };
+
+    const list = await agent().get('/api/v1/admin/lines').set(auth).expect(200);
+    expect(list.body.find((entry) => entry.id === line.id)?.status).toBe('INACTIVE');
+    const detail = await agent().get(`/api/v1/admin/lines/${line.id}`).set(auth).expect(200);
+    expect(detail.body).toMatchObject({ id: line.id, status: 'INACTIVE', routes: [] });
+
+    const publicList = await agent().get('/api/v1/lines').expect(200);
+    expect(publicList.body.map((entry) => entry.id)).not.toContain(line.id);
+    await agent().get(`/api/v1/lines/${line.id}`).expect(404);
+  });
+
+  it('incluye los paraderos desactivados con isActive', async () => {
+    const stop = await Stop.create({
+      code: 'P98',
+      name: 'Paradero retirado',
+      latitude: -23.65,
+      longitude: -70.4,
+      isActive: false,
+      searchText: 'p98 paradero retirado',
+    });
+    const list = await agent()
+      .get('/api/v1/admin/stops')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(list.body.find((entry) => entry.id === stop.id)?.isActive).toBe(false);
+    expect(list.body.every((entry) => typeof entry.isActive === 'boolean')).toBe(true);
+
+    const publicList = await agent().get('/api/v1/stops').expect(200);
+    expect(publicList.body.map((entry) => entry.id)).not.toContain(stop.id);
+    expect(publicList.body[0]).not.toHaveProperty('isActive');
+  });
+
+  it('exige sesión de administrador', async () => {
+    await agent().get('/api/v1/admin/lines').expect(401);
+    const driver = await agent()
+      .post('/api/v1/auth/login')
+      .send({ identifier: 'carolina.rojas@voybus.cl', password: process.env.ADMIN_SEED_PASSWORD });
+    expect(driver.status).toBe(200);
+    for (const path of ['/api/v1/admin/lines', '/api/v1/admin/lines/1', '/api/v1/admin/stops']) {
+      await agent().get(path).set('Authorization', `Bearer ${driver.body.token}`).expect(403);
+    }
+  });
+});

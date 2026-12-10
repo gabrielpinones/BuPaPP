@@ -79,6 +79,30 @@ export function redAdminRouter() {
   const router = Router();
   router.use(requireAuth, requireRole('ADMIN'));
 
+  // Lecturas del catálogo completo: incluyen lo desactivado, que la consulta pública oculta.
+  const ALL_STATUSES = ['ACTIVE', 'SUSPENDED', 'INACTIVE'];
+  router.get('/lines', async (_req, res, next) => {
+    try {
+      res.json(await listLines({ statuses: ALL_STATUSES }));
+    } catch (err) {
+      next(err);
+    }
+  });
+  router.get('/lines/:id', async (req, res, next) => {
+    try {
+      res.json(await getLine(parseId(req.params.id), { statuses: ALL_STATUSES }));
+    } catch (err) {
+      next(err);
+    }
+  });
+  router.get('/stops', async (_req, res, next) => {
+    try {
+      res.json(await listStops({ includeInactive: true }));
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.post(
     '/lines/:id/suspend',
     validate({ body: schemas.suspendLine }),
