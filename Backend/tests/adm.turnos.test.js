@@ -253,6 +253,9 @@ describe('listado de turnos (ADM-03)', () => {
     expect(list.total).toBe(1);
     expect(list.items).toHaveLength(1);
     expect(list.items[0].trips.map((trip) => trip.sequence)).toEqual([1, 2, 3]);
+    // El admin ve de quién es cada turno, en el listado y en el detalle.
+    expect(list.items[0].driver).toEqual({ id: user.id, name: 'Conductor Listado' });
+    expect((await getShift(shift.id)).driver).toEqual({ id: user.id, name: 'Conductor Listado' });
   });
 });
 

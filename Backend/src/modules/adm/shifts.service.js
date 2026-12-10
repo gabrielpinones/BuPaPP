@@ -155,9 +155,25 @@ async function assertTripFitsShift(shift, routeId, scheduledStart, sequence, exc
   return route;
 }
 
+// El admin necesita saber de quién es cada turno; serializeShift (compartido con
+// la vista del conductor) no lo incluye.
+const DRIVER_INCLUDE = {
+  model: Driver,
+  required: true,
+  include: [{ model: User, required: true, attributes: ['id', 'name'] }],
+};
+
+function serializeAdminShift(shift) {
+  return {
+    ...serializeShift(shift),
+    driver: { id: shift.driverId, name: shift.Driver.User.name },
+  };
+}
+
 async function loadShiftWithTrips(shiftId) {
   const shift = await Shift.findByPk(shiftId, {
     include: [
+      DRIVER_INCLUDE,
       { model: Vehicle, required: true },
       { model: Trip, separate: true, order: [['sequence', 'ASC']] },
     ],
@@ -190,6 +206,7 @@ export async function listShifts(query) {
   const { rows, count } = await Shift.findAndCountAll({
     where,
     include: [
+      DRIVER_INCLUDE,
       { model: Vehicle, required: true },
       { model: Trip, separate: true, order: [['sequence', 'ASC']] },
     ],
@@ -199,14 +216,14 @@ export async function listShifts(query) {
     distinct: true,
   });
   return toPagedList(
-    rows.map((shift) => serializeShift(shift)),
+    rows.map((shift) => serializeAdminShift(shift)),
     count,
     { page, pageSize },
   );
 }
 
 export async function getShift(shiftId) {
-  return serializeShift(await loadShiftWithTrips(shiftId));
+  return serializeAdminShift(await loadShiftWithTrips(shiftId));
 }
 
 export async function createShift(body, adminUser) {
@@ -299,7 +316,7 @@ export async function createShift(body, adminUser) {
     planned.length,
   );
   await notifyDriverChange(shift, detail, { changes });
-  return serializeShift(await loadShiftWithTrips(shift.id));
+  return serializeAdminShift(await loadShiftWithTrips(shift.id));
 }
 
 export async function updateShift(shiftId, body) {
@@ -395,7 +412,7 @@ export async function updateShift(shiftId, body) {
       });
     }
   }
-  return serializeShift(await loadShiftWithTrips(shift.id));
+  return serializeAdminShift(await loadShiftWithTrips(shift.id));
 }
 
 // C75: un turno en curso no se cancela; solo se modifican sus viajes no
@@ -417,7 +434,7 @@ export async function cancelShift(shiftId) {
     );
   });
   await notifyDriverChange(shift, 'turno cancelado');
-  return serializeShift(await loadShiftWithTrips(shift.id));
+  return serializeAdminShift(await loadShiftWithTrips(shift.id));
 }
 
 // C75: agregar un viaje a un turno programado o en curso, validando orden y
@@ -575,7 +592,7 @@ export async function reassignVehicle(shiftId, body) {
   });
   const { detail, changes } = describeVehicleReassigned(shift, vehicle);
   await notifyDriverChange(shift, detail, { changes });
-  return serializeShift(await loadShiftWithTrips(shift.id));
+  return serializeAdminShift(await loadShiftWithTrips(shift.id));
 }
 
 // ---------- textos de los avisos (C75, NTF-02) ----------
