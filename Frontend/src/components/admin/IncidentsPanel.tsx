@@ -23,11 +23,13 @@ import { Empty, PagedFooter } from './async';
 import { IncidentDetail } from './IncidentDetail';
 import { incidentErrorText, notifyText } from './incidentRules';
 import { dayTime, INCIDENT_STATUS, INCIDENT_TYPE, SEVERITY } from './labels';
+import UnregisteredStops from './UnregisteredStops';
 import { usePagedList } from './use-paged-list';
 import { usePanelAction, useReloadable, type Confirm, type Notice } from './use-panel-action';
 
 const PAGE_SIZE = 20;
 
+type Tab = 'incidents' | 'unregistered';
 type Filter = IncidentStatus | 'ALL';
 
 const fetchFor = (status?: IncidentStatus) => (page: number) =>
@@ -58,7 +60,31 @@ function NoticeBanner({ notice }: { notice: Notice }) {
 }
 
 export default function IncidentsPanel() {
-  return <IncidentList />;
+  const [tab, setTab] = useState<Tab>('incidents');
+
+  return (
+    <View style={styles.wrapper}>
+      <View role="radiogroup" accessibilityLabel="Mostrar" style={styles.chips}>
+        <ChoiceChip
+          label="Incidencias"
+          selected={tab === 'incidents'}
+          onPress={() => setTab('incidents')}
+        />
+        <ChoiceChip
+          label="Paraderos sin registro"
+          selected={tab === 'unregistered'}
+          onPress={() => setTab('unregistered')}
+        />
+      </View>
+      {/* Las dos quedan montadas: cambiar de pestaña no pierde las páginas cargadas ni el filtro. */}
+      <View style={tab !== 'incidents' && styles.hidden}>
+        <IncidentList />
+      </View>
+      <View style={tab !== 'unregistered' && styles.hidden}>
+        <UnregisteredStops />
+      </View>
+    </View>
+  );
 }
 
 function IncidentList() {
@@ -348,4 +374,5 @@ const styles = StyleSheet.create({
     borderRadius: Radius.sm,
   },
   more: { marginTop: Spacing.three },
+  hidden: { display: 'none' },
 });

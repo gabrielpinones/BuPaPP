@@ -24,6 +24,8 @@ export interface ButtonProps {
   loadingLabel?: string;
   /** Texto secundario bajo el botón. Úsalo para decir por qué no se puede usar. */
   hint?: string;
+  /** Nombre accesible cuando el texto visible se repite en la pantalla. Debe empezar con `label`. */
+  accessibilityLabel?: string;
   /** 'notice': el botón está sobre una tarjeta smoke en los dos temas (diálogos). */
   surface?: 'theme' | 'notice';
   /** Se estira al ancho disponible (por defecto) o se ajusta al contenido. */
@@ -42,6 +44,7 @@ export function Button({
   loading = false,
   loadingLabel,
   hint,
+  accessibilityLabel,
   surface = 'theme',
   fullWidth = true,
   style,
@@ -88,7 +91,7 @@ export function Button({
       <Pressable
         ref={ref}
         role="button"
-        accessibilityLabel={shownLabel}
+        accessibilityLabel={loading && loadingLabel ? loadingLabel : (accessibilityLabel ?? label)}
         accessibilityHint={hint}
         accessibilityState={{ disabled: inactive, busy: loading }}
         disabled={inactive}
