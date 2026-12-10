@@ -62,3 +62,16 @@ export function settingsToForm(current: SettingsValues): SettingsForm {
     lostLocationSeconds: String(current.lostLocationSeconds),
   };
 }
+
+export function serverFieldErrors(details: unknown): Partial<Record<SettingsField, string>> {
+  const errors: Partial<Record<SettingsField, string>> = {};
+  if (!Array.isArray(details)) return errors;
+  for (const entry of details) {
+    if (typeof entry !== 'object' || entry === null) continue;
+    const { path, message } = entry as { path?: unknown; message?: unknown };
+    if (typeof path !== 'string' || typeof message !== 'string' || message === '') continue;
+    if (!FIELDS.includes(path as SettingsField)) continue;
+    errors[path as SettingsField] ??= message;
+  }
+  return errors;
+}

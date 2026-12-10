@@ -34,7 +34,13 @@ import type { LineRoute, RouteDirection } from '@/services/networkService';
 import { Empty } from './async';
 import { LINE_STATUS } from './labels';
 import { LineForm } from './LineForm';
-import { lineActions, routeActions, scheduleSummary } from './networkRules';
+import {
+  affectedTripsCount,
+  lineActions,
+  routeActions,
+  scheduleSummary,
+  tripsCancelText,
+} from './networkRules';
 import { RouteEditor } from './RouteEditor';
 import { SuspendLineForm } from './SuspendLineForm';
 import { usePanelAction, useReloadable, type Notice, type Reloadable } from './use-panel-action';
@@ -50,6 +56,13 @@ type Editing =
 const DIRECTIONS: RouteDirection[] = ['OUTBOUND', 'INBOUND'];
 const DIRECTION_LABEL: Record<RouteDirection, string> = { OUTBOUND: 'Ida', INBOUND: 'Vuelta' };
 const GEOMETRY_LABEL = { READY: 'trazado listo', PENDING: 'trazado pendiente', FAILED: 'trazado falló' };
+
+const WARNING = 'Si la desactivas, esos viajes se cancelarán y se avisará a sus conductores.';
+
+function cancelMessage(e: unknown): string {
+  const n = affectedTripsCount(e instanceof ApiError ? e.details : undefined);
+  return n !== null && n > 0 ? `${WARNING} ${tripsCancelText(n)}` : WARNING;
+}
 
 const isCode = (e: unknown, code: string) => e instanceof ApiError && e.code === code;
 const lineOf = (editing: Editing) => (editing && 'lineId' in editing ? editing.lineId : null);
@@ -116,7 +129,7 @@ export function NetworkLines({
         if (force || !isCode(e, 'LINE_HAS_FUTURE_TRIPS')) return false;
         askConfirm({
           title: `La línea ${line.code} tiene viajes programados`,
-          message: 'Si la desactivas, esos viajes se cancelarán y se avisará a sus conductores.',
+          message: cancelMessage(e),
           confirmLabel: 'Desactivar y cancelar viajes',
           onConfirm: () => void deactivate(line, true),
         });
@@ -133,7 +146,7 @@ export function NetworkLines({
         if (force || !isCode(e, 'ROUTE_HAS_FUTURE_TRIPS')) return false;
         askConfirm({
           title: `La ${DIRECTION_LABEL[route.direction].toLowerCase()} de la línea ${line.code} tiene viajes programados`,
-          message: 'Si la desactivas, esos viajes se cancelarán y se avisará a sus conductores.',
+          message: cancelMessage(e),
           confirmLabel: 'Desactivar y cancelar viajes',
           onConfirm: () => void deactivateRouteOf(line, route, true),
         });

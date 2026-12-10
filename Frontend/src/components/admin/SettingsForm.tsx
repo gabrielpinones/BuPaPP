@@ -22,21 +22,35 @@ export function SettingsForm({
   busy,
   onSubmit,
   onCancel,
+  serverErrors,
 }: {
   current: OperationSettingsRecord;
   busy: boolean;
   onSubmit: (changes: Partial<SettingsValues>) => void;
   onCancel: () => void;
+  serverErrors?: Partial<Record<SettingsField, string>>;
 }) {
   const theme = useTheme();
   const [form, setForm] = useState<FormValues>(() => settingsToForm(current));
   const [attempted, setAttempted] = useState(false);
   const [noChanges, setNoChanges] = useState(false);
 
+  const [editedSinceServerError, setEditedSinceServerError] = useState<SettingsField[]>([]);
+  const [trackedServerErrors, setTrackedServerErrors] = useState(serverErrors);
+  if (trackedServerErrors !== serverErrors) {
+    setTrackedServerErrors(serverErrors);
+    setEditedSinceServerError([]);
+  }
+
   // Los errores se recalculan al escribir, pero solo se muestran tras el primer intento.
   const errors = attempted ? settingsErrors(form) : {};
 
+  const errorOf = (field: SettingsField) =>
+    errors[field] ??
+    (editedSinceServerError.includes(field) ? undefined : serverErrors?.[field]);
+
   const set = (field: SettingsField) => (value: string) => {
+    setEditedSinceServerError((prev) => (prev.includes(field) ? prev : [...prev, field]));
     setForm((prev) => ({ ...prev, [field]: value }));
     setNoChanges(false);
   };
@@ -63,7 +77,8 @@ export function SettingsForm({
         help="Inicios con hasta este atraso cuentan como puntuales."
         value={form.toleranceMinutes}
         onChangeText={set('toleranceMinutes')}
-        error={errors.toleranceMinutes}
+        autoFocus
+        error={errorOf('toleranceMinutes')}
         keyboardType="number-pad"
       />
       <TextField
@@ -71,7 +86,7 @@ export function SettingsForm({
         help="Desde aquí el vehículo se marca con ubicación atrasada."
         value={form.staleLocationSeconds}
         onChangeText={set('staleLocationSeconds')}
-        error={errors.staleLocationSeconds}
+        error={errorOf('staleLocationSeconds')}
         keyboardType="number-pad"
       />
       <TextField
@@ -79,7 +94,7 @@ export function SettingsForm({
         help="Desde aquí se considera sin señal. Debe ser mayor que la atrasada."
         value={form.lostLocationSeconds}
         onChangeText={set('lostLocationSeconds')}
-        error={errors.lostLocationSeconds}
+        error={errorOf('lostLocationSeconds')}
         keyboardType="number-pad"
       />
 

@@ -1,19 +1,29 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { Banner, BANNER_ICONS, Button } from '@/components/ui';
 import { getMetrics } from '@/services/admin';
-import { getSettings, updateOperationSettings } from '@/services/admin/settings';
+import { getSettings, updateOperationSettings, type SettingsField } from '@/services/admin/settings';
+import { ApiError } from '@/services/api';
 
 import { Async, Row } from './async';
 import { dayTime, pct } from './labels';
 import { SettingsForm } from './SettingsForm';
+import { serverFieldErrors } from './settingsRules';
 import { usePanelAction, useReloadable } from './use-panel-action';
 
 export default function SettingsPanel() {
   const metrics = useReloadable(getMetrics);
   const settings = useReloadable(getSettings);
   const [editing, setEditing] = useState(false);
+  const [serverErrors, setServerErrors] = useState<Partial<Record<SettingsField, string>>>();
+  const refocusEdit = useRef(false);
   const { notice, busy, run } = usePanelAction();
+
+  const closeForm = () => {
+    refocusEdit.current = true;
+    setServerErrors(undefined);
+    setEditing(false);
+  };
 
   return (
     <>
@@ -62,7 +72,8 @@ export default function SettingsPanel() {
                 key={s.updatedAt ?? 'sin-fecha'}
                 current={s}
                 busy={busy}
-                onCancel={() => setEditing(false)}
+                serverErrors={serverErrors}
+                onCancel={closeForm}
                 onSubmit={(changes) => {
                   // La puntualidad se calcula con la tolerancia vigente sobre todo el histórico.
                   const toleranceChanged = changes.toleranceMinutes !== undefined;
@@ -73,10 +84,13 @@ export default function SettingsPanel() {
                       : 'Parámetros guardados.',
                     (next) => {
                       settings.update(() => next);
-                      setEditing(false);
+                      closeForm();
                       if (toleranceChanged) metrics.reload();
                     },
-                    () => {
+                    (e) => {
+                      if (e instanceof ApiError && e.status === 400) {
+                        setServerErrors(serverFieldErrors(e.details));
+                      }
                       settings.reload();
                       return false;
                     },
@@ -95,9 +109,16 @@ export default function SettingsPanel() {
                   ]}
                 />
                 <Button
+                  ref={(node) => {
+                    if (node && refocusEdit.current) {
+                      refocusEdit.current = false;
+                      node.focus();
+                    }
+                  }}
                   label="Editar parámetros"
                   variant="secondary"
                   onPress={() => {
+                    setServerErrors(undefined);
                     settings.reload();
                     setEditing(true);
                   }}

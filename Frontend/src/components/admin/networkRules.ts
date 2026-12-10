@@ -230,3 +230,13 @@ export function networkErrorText(code: string | undefined, message: string): str
     .replace(/\s*\(C\d+(?:,\s*C\d+)*\)/g, '')
     .trim();
 }
+
+export function affectedTripsCount(details: unknown): number | null {
+  if (typeof details !== 'object' || details === null) return null;
+  const affected = (details as { affected?: unknown }).affected;
+  return Array.isArray(affected) ? affected.length : null;
+}
+
+export function tripsCancelText(n: number): string {
+  return n === 1 ? 'Se cancelará 1 viaje programado.' : `Se cancelarán ${n} viajes programados.`;
+}
