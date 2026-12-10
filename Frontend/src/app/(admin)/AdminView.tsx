@@ -1,8 +1,9 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import ExpandableSection from '@/components/admin/ExpandableSection';
+import { LiveTripPanel } from '@/components/admin/LiveTripPanel';
 import { SECTION_BODIES } from '@/components/admin/SectionBodies';
 import { ADMIN_SECTIONS, type AdminSection } from '@/components/admin/sections';
 import { useAdminLive } from '@/components/admin/use-admin-live';
@@ -10,8 +11,9 @@ import type { MapMarker } from '@/components/map/types';
 import MapPanelLayout from '@/components/MapPanelLayout';
 import { Banner, BANNER_ICONS, Card } from '@/components/ui';
 import { Spacing, Type } from '@/constants/theme';
+import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
 import { useTheme } from '@/hooks/use-theme';
-import { getAdminSummary } from '@/services/admin';
+import { getAdminSummary, type LiveVehicle } from '@/services/admin';
 import { ApiError } from '@/services/api';
 import { useSession } from '@/services/session';
 
@@ -29,6 +31,7 @@ export default function AdminView() {
   const { vehicles, error: liveError } = useAdminLive();
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [selectedTrip, setSelectedTrip] = useState<number | null>(null);
 
   useEffect(() => {
     getAdminSummary()
@@ -62,6 +65,7 @@ export default function AdminView() {
       title={`Bienvenido, ${user?.name ?? ''}`}
       onProfile={() => router.push('/profile')}
       markers={markers}
+      onMarkerPress={(marker) => setSelectedTrip(Number(marker.id.replace('trip-', '')))}
       summary={
         <>
           <Text style={[Type.heading, { color: theme.text }]}>Panel de administración</Text>
@@ -84,6 +88,10 @@ export default function AdminView() {
           />
         )}
 
+        {selectedTrip !== null && (
+          <LiveTripPanel tripId={selectedTrip} onClose={() => setSelectedTrip(null)} />
+        )}
+
         <Text role="heading" style={[Type.heading, { color: theme.text }]}>
           En circulación ({vehicles.length})
         </Text>
@@ -99,17 +107,7 @@ export default function AdminView() {
           <Text style={[Type.body, { color: theme.text }]}>No hay vehículos con viaje en curso.</Text>
         ) : (
           vehicles.map((v) => (
-            <Card key={v.tripId}>
-              <Text style={[Type.bodyStrong, { color: theme.text }]}>
-                {v.vehicleIdentifier} · {v.line.name}
-              </Text>
-              <Text style={[Type.caption, { color: theme.text }]}>
-                {v.direction === 'OUTBOUND' ? 'Ida' : 'Vuelta'} ·{' '}
-                {v.stale
-                  ? `Ubicación atrasada, última actualización ${hhmmss(v.at)}`
-                  : `Actualizado ${hhmmss(v.at)}`}
-              </Text>
-            </Card>
+            <LiveVehicleCard key={v.tripId} vehicle={v} onPress={() => setSelectedTrip(v.tripId)} />
           ))
         )}
 
@@ -135,6 +133,31 @@ export default function AdminView() {
         })}
       </View>
     </MapPanelLayout>
+  );
+}
+
+function LiveVehicleCard({ vehicle: v, onPress }: { vehicle: LiveVehicle; onPress: () => void }) {
+  const theme = useTheme();
+  const focus = useKeyboardFocusRing();
+  const title = `${v.vehicleIdentifier} · ${v.line.name}`;
+  return (
+    <Pressable
+      role="button"
+      accessibilityLabel={`${title}. Ver detalle del viaje`}
+      onPress={onPress}
+      {...focus.handlers}
+      style={focus.ringStyle}
+    >
+      <Card>
+        <Text style={[Type.bodyStrong, { color: theme.text }]}>{title}</Text>
+        <Text style={[Type.caption, { color: theme.text }]}>
+          {v.direction === 'OUTBOUND' ? 'Ida' : 'Vuelta'} ·{' '}
+          {v.stale
+            ? `Ubicación atrasada, última actualización ${hhmmss(v.at)}`
+            : `Actualizado ${hhmmss(v.at)}`}
+        </Text>
+      </Card>
+    </Pressable>
   );
 }
 
