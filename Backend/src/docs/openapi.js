@@ -1791,7 +1791,61 @@ export const openapiDocument = {
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
         responses: {
-          200: { description: 'Detalle del conductor' },
+          200: {
+            description: 'Detalle del conductor con sus turnos programados o en curso',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    driverId: { type: 'integer' },
+                    rut: { type: 'string' },
+                    name: { type: 'string' },
+                    email: { type: 'string' },
+                    phone: { type: ['string', 'null'] },
+                    accountStatus: { type: 'string' },
+                    twoFactorEnabled: { type: 'boolean' },
+                    verifiedAt: { type: ['string', 'null'], format: 'date-time' },
+                    createdAt: { type: 'string', format: 'date-time' },
+                    shifts: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          id: { type: 'integer' },
+                          status: { type: 'string' },
+                          scheduledStart: { type: 'string', format: 'date-time' },
+                          scheduledEnd: { type: 'string', format: 'date-time' },
+                          actualStart: { type: ['string', 'null'], format: 'date-time' },
+                          vehicleId: { type: 'integer' },
+                          vehicleIdentifier: { type: ['string', 'null'] },
+                          trips: {
+                            type: 'array',
+                            items: {
+                              type: 'object',
+                              properties: {
+                                id: { type: 'integer' },
+                                sequence: { type: 'integer' },
+                                status: { type: 'string' },
+                                scheduledStart: { type: 'string', format: 'date-time' },
+                                actualStart: { type: ['string', 'null'], format: 'date-time' },
+                                routeId: { type: 'integer' },
+                                direction: {
+                                  type: ['string', 'null'],
+                                  enum: ['OUTBOUND', 'INBOUND', null],
+                                },
+                                lineCode: { type: ['string', 'null'] },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
           401: { $ref: '#/components/responses/Unauthorized' },
           403: { description: 'Se requiere rol ADMIN' },
           404: { description: 'Conductor no encontrado' },

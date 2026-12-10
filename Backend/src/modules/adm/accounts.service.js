@@ -1,4 +1,4 @@
-import { Driver, Shift, Trip, User } from '../../db/models/index.js';
+import { Driver, Line, Route, Shift, Trip, User, Vehicle } from '../../db/models/index.js';
 import { sequelize } from '../../db/connection.js';
 import { logger } from '../../config/logger.js';
 import { AppError, ConflictError, NotFoundError } from '../../shared/errors.js';
@@ -54,9 +54,46 @@ export async function getDriver(driverUserId) {
   const shifts = await Shift.findAll({
     where: { driverId: driver.userId, status: ['SCHEDULED', 'IN_PROGRESS'] },
     order: [['scheduledStart', 'ASC']],
-    include: [{ model: Trip, separate: true, order: [['sequence', 'ASC']] }],
+    include: [
+      { model: Vehicle, required: false, attributes: ['id', 'identifier'] },
+      {
+        model: Trip,
+        separate: true,
+        order: [['sequence', 'ASC']],
+        include: [
+          {
+            model: Route,
+            required: false,
+            attributes: ['id', 'direction', 'lineId'],
+            include: [{ model: Line, required: false, attributes: ['id', 'code'] }],
+          },
+        ],
+      },
+    ],
   });
-  return { ...serializeDriver(driver), shifts };
+  return { ...serializeDriver(driver), shifts: shifts.map(serializeDriverShift) };
+}
+
+function serializeDriverShift(shift) {
+  return {
+    id: shift.id,
+    status: shift.status,
+    scheduledStart: shift.scheduledStart,
+    scheduledEnd: shift.scheduledEnd,
+    actualStart: shift.actualStart,
+    vehicleId: shift.vehicleId,
+    vehicleIdentifier: shift.Vehicle?.identifier ?? null,
+    trips: shift.Trips.map((trip) => ({
+      id: trip.id,
+      sequence: trip.sequence,
+      status: trip.status,
+      scheduledStart: trip.scheduledStart,
+      actualStart: trip.actualStart,
+      routeId: trip.routeId,
+      direction: trip.Route?.direction ?? null,
+      lineCode: trip.Route?.Line?.code ?? null,
+    })),
+  };
 }
 
 export async function createDriver({ name, email, rut, phone }, adminUser) {

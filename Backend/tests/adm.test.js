@@ -385,6 +385,14 @@ describe('conductores y cuentas (ADM-02; C07, C13, C26, C71, C72)', () => {
     const detail = await get(`/api/v1/admin/drivers/${drivers.carolina.id}`, admin);
     expect(detail.status).toBe(200);
     expect(detail.body.shifts.length).toBeGreaterThanOrEqual(1);
+    const live = detail.body.shifts.find((shift) => shift.status === 'IN_PROGRESS');
+    const vehicle = await Vehicle.findByPk(live.vehicleId);
+    expect(live.vehicleIdentifier).toBe(vehicle.identifier);
+    expect(live).not.toHaveProperty('Trips');
+    expect(live).not.toHaveProperty('Vehicle');
+    expect(typeof live.trips[0].lineCode).toBe('string');
+    expect(['OUTBOUND', 'INBOUND']).toContain(live.trips[0].direction);
+    expect(live.trips[0].status).toBeTruthy();
   });
 
   it('edita nombre y RUT de un conductor', async () => {
