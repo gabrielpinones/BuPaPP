@@ -1,51 +1,34 @@
-import { listLines, listStops } from '@/services/admin';
+import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 
-import { Async, Empty, Row, Subtitle, useLoad } from './async';
-import { LINE_STATUS } from './labels';
+import { ChoiceChip } from '@/components/driver/ChoiceChip';
+import { Spacing } from '@/constants/theme';
+import { listAdminLines, listAdminStops } from '@/services/admin/network';
+
+import { NetworkLines } from './NetworkLines';
+import { NetworkStops } from './NetworkStops';
+import { useReloadable } from './use-panel-action';
+
+type Tab = 'lines' | 'stops';
 
 export default function NetworkPanel() {
-  const lines = useLoad(listLines);
-  const stops = useLoad(listStops);
+  const [tab, setTab] = useState<Tab>('lines');
+  // Las dos listas viven aquí para conservarlas al cambiar de pestaña.
+  const lines = useReloadable(listAdminLines);
+  const stops = useReloadable(listAdminStops);
 
   return (
-    <>
-      <Subtitle text="Líneas" />
-      <Async state={lines}>
-        {(items) =>
-          items.length === 0 ? (
-            <Empty text="No hay líneas registradas." />
-          ) : (
-            items.map((l) => (
-              <Row
-                key={l.id}
-                title={l.name}
-                lines={[
-                  `Código ${l.code} · ${LINE_STATUS[l.status] ?? l.status}`,
-                  ...(l.endpoints ? [`${l.endpoints.start.name} → ${l.endpoints.end.name}`] : []),
-                  ...(l.statusReason ? [l.statusReason] : []),
-                ]}
-              />
-            ))
-          )
-        }
-      </Async>
-
-      <Subtitle text="Paraderos" />
-      <Async state={stops}>
-        {(items) =>
-          items.length === 0 ? (
-            <Empty text="No hay paraderos registrados." />
-          ) : (
-            items.map((p) => (
-              <Row
-                key={p.id}
-                title={`${p.code} · ${p.name}`}
-                lines={[`${p.latitude.toFixed(4)}, ${p.longitude.toFixed(4)}`]}
-              />
-            ))
-          )
-        }
-      </Async>
-    </>
+    <View style={styles.wrapper}>
+      <View role="radiogroup" accessibilityLabel="Mostrar" style={styles.tabs}>
+        <ChoiceChip label="Líneas" selected={tab === 'lines'} onPress={() => setTab('lines')} />
+        <ChoiceChip label="Paraderos" selected={tab === 'stops'} onPress={() => setTab('stops')} />
+      </View>
+      {tab === 'lines' ? <NetworkLines lines={lines} /> : <NetworkStops stops={stops} />}
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  wrapper: { gap: Spacing.three },
+  tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+});

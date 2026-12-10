@@ -112,14 +112,6 @@ export interface LineRow {
   endpoints: { start: { code: string; name: string }; end: { code: string; name: string } } | null;
 }
 
-export interface StopRow {
-  id: number;
-  code: string;
-  name: string;
-  latitude: number;
-  longitude: number;
-}
-
 export interface Metrics {
   trips: {
     planned: number;
@@ -166,6 +158,5 @@ export const getOperationSettings = () => api.get<OperationSettings>('/admin/ope
 const asList = <T>(res: T[] | { items: T[] }): T[] => (Array.isArray(res) ? res : res.items);
 
 export const listLines = async () => asList(await api.get<LineRow[] | { items: LineRow[] }>('/lines'));
-export const listStops = async () => asList(await api.get<StopRow[] | { items: StopRow[] }>('/stops'));
 
 export * from './drivers';

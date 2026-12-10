@@ -27,6 +27,9 @@ export interface LineRecord {
   expectedResumeAt: string | null;
 }
 
+// Suspender y reactivar responden sin nombre ni color (summarize de red/lines.service.js).
+export type LineStatusRecord = Omit<LineRecord, 'name' | 'color'>;
+
 export interface RouteRecord {
   id: number;
   lineId: number;
@@ -78,8 +81,9 @@ export const createLine = (data: NewLine) => api.post<LineRecord>('/admin/lines'
 export const updateLine = (id: number, changes: LineChanges) =>
   api.patch<LineRecord>(`/admin/lines/${id}`, changes);
 export const suspendLine = (id: number, data: LineSuspension) =>
-  api.post<LineRecord>(`/admin/lines/${id}/suspend`, data);
-export const reactivateLine = (id: number) => api.post<LineRecord>(`/admin/lines/${id}/reactivate`);
+  api.post<LineStatusRecord>(`/admin/lines/${id}/suspend`, data);
+export const reactivateLine = (id: number) =>
+  api.post<LineStatusRecord>(`/admin/lines/${id}/reactivate`);
 // Con viajes programados el backend responde 409 LINE_HAS_FUTURE_TRIPS; force los cancela (C66).
 export const deactivateLine = (id: number, force = false) =>
   api.post<LineRecord>(`/admin/lines/${id}/deactivate${forceQuery(force)}`);
