@@ -29,7 +29,9 @@ export function notifyText(kind: 'drivers' | 'passengers', count: number): strin
 }
 
 const ERROR_TEXT: Record<string, string> = {
-  INCIDENT_NOT_OPEN: 'Esta incidencia ya no está abierta. Actualiza la lista para ver su estado.',
+  INCIDENT_NOT_OPEN: 'Otro administrador ya la revisó. Se muestra su estado actual.',
+  INCIDENT_RESOLVED: 'La incidencia ya está resuelta. Se muestra su estado actual.',
+  ALREADY_NOTIFIED: 'Ese aviso ya se había enviado. Se muestra su estado actual.',
   INCIDENT_WITHOUT_TRIP:
     'La incidencia no tiene un viaje asociado, así que no hay recorrido ni línea a los que avisar.',
   NO_DRIVERS_TO_NOTIFY: 'No hay otros conductores con un viaje en curso en este recorrido.',

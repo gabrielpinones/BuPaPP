@@ -49,21 +49,24 @@ export interface UnregisteredStop {
   } | null;
 }
 
-const noteBody = (adminNote?: string) => {
-  const note = adminNote?.trim();
-  return note ? { adminNote: note } : {};
+// Nota vacía con una anterior guardada: se manda '' para borrarla; sin nada que borrar no se manda.
+const noteBody = (note: string, previous: string | null) => {
+  const trimmed = note.trim();
+  if (trimmed) return { adminNote: trimmed };
+  return previous?.trim() ? { adminNote: '' } : {};
 };
 
 export const listAdminIncidents = (page: number, pageSize: number, filter: IncidentFilter = {}) =>
   api.get<Paged<AdminIncident>>(`/admin/incidents${qs({ page, pageSize, status: filter.status })}`);
 export const getIncident = (id: number) => api.get<AdminIncident>(`/admin/incidents/${id}`);
 
-// 409: revisar solo desde OPEN (INCIDENT_NOT_OPEN); los avisos exigen viaje (INCIDENT_WITHOUT_TRIP)
-// y otros conductores en curso en el recorrido (NO_DRIVERS_TO_NOTIFY).
-export const reviewIncident = (id: number, adminNote?: string) =>
-  api.post<AdminIncident>(`/admin/incidents/${id}/review`, noteBody(adminNote));
-export const resolveIncident = (id: number, adminNote?: string) =>
-  api.post<AdminIncident>(`/admin/incidents/${id}/resolve`, noteBody(adminNote));
+// 409: revisar solo desde OPEN (INCIDENT_NOT_OPEN); los avisos exigen viaje (INCIDENT_WITHOUT_TRIP),
+// otros conductores en curso en el recorrido (NO_DRIVERS_TO_NOTIFY), una incidencia sin resolver
+// (INCIDENT_RESOLVED) y que el aviso no se haya enviado antes (ALREADY_NOTIFIED).
+export const reviewIncident = (id: number, note: string, previous: string | null) =>
+  api.post<AdminIncident>(`/admin/incidents/${id}/review`, noteBody(note, previous));
+export const resolveIncident = (id: number, note: string, previous: string | null) =>
+  api.post<AdminIncident>(`/admin/incidents/${id}/resolve`, noteBody(note, previous));
 export const notifyDrivers = (id: number) =>
   api.post<NotifyResult>(`/admin/incidents/${id}/notify-drivers`);
 export const notifyPassengers = (id: number) =>

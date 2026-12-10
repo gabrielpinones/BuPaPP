@@ -80,6 +80,23 @@ test('incidentActions: resuelta no ofrece acciones', () => {
   assert.deepEqual(incidentActions(incident({ status: 'RESOLVED' })), []);
 });
 
+test('incidentActions: resuelta sin viaje no ofrece acciones', () => {
+  assert.deepEqual(incidentActions(incident({ status: 'RESOLVED', tripId: null })), []);
+});
+
+test('incidentActions: revisada con ambos avisos enviados solo ofrece resolver', () => {
+  assert.deepEqual(
+    incidentActions(
+      incident({
+        status: 'REVIEWED',
+        driversNotifiedAt: '2026-01-01T11:00:00Z',
+        passengersNotifiedAt: '2026-01-01T11:05:00Z',
+      }),
+    ),
+    ['resolve'],
+  );
+});
+
 test('incidentActions: sin viaje no ofrece avisos', () => {
   assert.deepEqual(incidentActions(incident({ tripId: null })), ['review', 'resolve']);
 });
@@ -127,7 +144,21 @@ test('notifyText: pasajeros con 0, 1 y 3', () => {
 test('incidentErrorText: código INCIDENT_NOT_OPEN devuelve su texto', () => {
   assert.equal(
     incidentErrorText('INCIDENT_NOT_OPEN', 'x'),
-    'Esta incidencia ya no está abierta. Actualiza la lista para ver su estado.',
+    'Otro administrador ya la revisó. Se muestra su estado actual.',
+  );
+});
+
+test('incidentErrorText: código INCIDENT_RESOLVED devuelve su texto', () => {
+  assert.equal(
+    incidentErrorText('INCIDENT_RESOLVED', 'La incidencia ya está resuelta; no se envían avisos'),
+    'La incidencia ya está resuelta. Se muestra su estado actual.',
+  );
+});
+
+test('incidentErrorText: código ALREADY_NOTIFIED devuelve su texto', () => {
+  assert.equal(
+    incidentErrorText('ALREADY_NOTIFIED', 'x'),
+    'Ese aviso ya se había enviado. Se muestra su estado actual.',
   );
 });
 
