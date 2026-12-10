@@ -32,6 +32,47 @@ export interface LiveVehicle {
 export const getLiveVehicles = () =>
   api.get<{ items: LiveVehicle[]; total: number }>('/admin/live');
 
+export interface LiveTripDetail extends Omit<LiveVehicle, 'latitude' | 'longitude' | 'at'> {
+  latitude: number | null;
+  longitude: number | null;
+  at: string | null;
+  routeId: number;
+  driver: { id: number; name: string; rut: string };
+  shift: {
+    id: number;
+    scheduledStart: string;
+    scheduledEnd: string;
+    actualStart: string | null;
+    startDelayMin: number | null;
+  };
+  trip: {
+    sequence: number;
+    scheduledStart: string;
+    actualStart: string | null;
+    startDelayMin: number | null;
+  };
+  vehicle: {
+    id: number;
+    identifier: string;
+    licensePlate: string;
+    status: VehicleStatus;
+    lastStatusChange: { toStatus: VehicleStatus; reason: string | null; changedAt: string } | null;
+  };
+  pendingStops: {
+    stopId: number;
+    stopOrder: number;
+    code: string;
+    name: string;
+    passStatus: string;
+    openRequests: number;
+    nextRequests: number;
+  }[];
+  incidents: Pick<IncidentRow, 'id' | 'type' | 'severity' | 'status' | 'description' | 'reportedAt'>[];
+}
+
+// Solo responde con viajes en curso: uno terminado da 409 TRIP_NOT_IN_PROGRESS.
+export const getLiveTrip = (tripId: number) => api.get<LiveTripDetail>(`/admin/live/trips/${tripId}`);
+
 // ---------- tipos de las listas ----------
 
 export type VehicleStatus =

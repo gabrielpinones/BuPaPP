@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 
 import { api } from './api';
+import type { LocationPayload } from './driverGpsBuffer';
 
 export type VehicleStatus =
   | 'OPERATIONAL'
@@ -26,8 +27,11 @@ export interface Shift {
   scheduledStart: string;
   scheduledEnd: string;
   actualStart: string | null;
+  actualEnd: string | null;
   vehicle: { id: number; identifier: string; status: VehicleStatus } | null;
   trips: Trip[];
+  // Solo viene en el detalle (GET /driver/shifts/:id).
+  justification?: string | null;
 }
 
 interface Paged<T> {
@@ -44,6 +48,27 @@ export async function getCurrentShift(): Promise<Shift | null> {
   // La lista viene de más nuevo a más antiguo: el próximo turno es el último.
   return scheduled.items[scheduled.items.length - 1];
 }
+
+// Turnos cerrados, del más nuevo al más antiguo: la justificación se edita hasta 24 h después (C63).
+export async function getFinishedShifts(): Promise<Shift[]> {
+  const page = await api.get<Paged<Shift>>('/driver/shifts?status=FINISHED&pageSize=10');
+  return page.items;
+}
+
+export const getShiftDetail = (shiftId: number) => api.get<Shift>(`/driver/shifts/${shiftId}`);
+
+export const setJustification = (shiftId: number, justification: string) =>
+  api.put(`/driver/shifts/${shiftId}/justification`, { justification });
+
+export interface LocationsResult {
+  received: number;
+  accepted: number;
+  discardedAccuracy: number;
+  discardedFuture: number;
+}
+
+export const postLocations = (tripId: number, locations: LocationPayload[]) =>
+  api.post<LocationsResult>(`/driver/trips/${tripId}/locations`, { locations });
 
 export const startShift = (shiftId: number, vehicleStatus: VehicleStatus, reason?: string) =>
   api.post(`/driver/shifts/${shiftId}/start`, { vehicleStatus, reason });
