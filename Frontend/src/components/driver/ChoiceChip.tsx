@@ -9,16 +9,18 @@ export interface ChoiceChipProps {
   label: string;
   selected: boolean;
   onPress: () => void;
+  /** 'checkbox' para una opción que se marca sola, fuera de un grupo de selección única. */
+  role?: 'radio' | 'checkbox';
 }
 
 /** Opción de un grupo de selección única. La elegida lleva fondo, borde grueso y texto en negrita. */
-export function ChoiceChip({ label, selected, onPress }: ChoiceChipProps) {
+export function ChoiceChip({ label, selected, onPress, role = 'radio' }: ChoiceChipProps) {
   const theme = useTheme();
   const { handlers, ringStyle } = useKeyboardFocusRing();
 
   return (
     <Pressable
-      role="radio"
+      role={role}
       aria-checked={selected}
       accessibilityState={{ checked: selected, selected }}
       accessibilityLabel={label}

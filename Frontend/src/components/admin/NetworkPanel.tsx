@@ -13,7 +13,7 @@ type Tab = 'lines' | 'stops';
 
 export default function NetworkPanel() {
   const [tab, setTab] = useState<Tab>('lines');
-  // Las dos listas viven aquí para conservarlas al cambiar de pestaña.
+  // Las dos listas viven aquí: el editor de recorridos necesita los paraderos.
   const lines = useReloadable(listAdminLines);
   const stops = useReloadable(listAdminStops);
 
@@ -23,7 +23,7 @@ export default function NetworkPanel() {
         <ChoiceChip label="Líneas" selected={tab === 'lines'} onPress={() => setTab('lines')} />
         <ChoiceChip label="Paraderos" selected={tab === 'stops'} onPress={() => setTab('stops')} />
       </View>
-      {tab === 'lines' ? <NetworkLines lines={lines} /> : <NetworkStops stops={stops} />}
+      {tab === 'lines' ? <NetworkLines lines={lines} stops={stops} /> : <NetworkStops stops={stops} />}
     </View>
   );
 }

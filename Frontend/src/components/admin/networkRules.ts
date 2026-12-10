@@ -112,16 +112,28 @@ export function scheduleDays(
   });
 }
 
+export interface ScheduleDayErrors {
+  start?: string;
+  end?: string;
+}
+
+const TIME_FORMAT_ERROR = 'Usa horas de 24 h con dos dígitos, por ejemplo 06:30.';
+
 // Los días sin operación no se validan. Las horas son HH:MM de 24 h, como pide el backend.
-export function scheduleErrors(days: ScheduleDay[]): Record<number, string> {
-  const errors: Record<number, string> = {};
+// El orden solo se compara con ambas horas bien formadas.
+export function scheduleErrors(days: ScheduleDay[]): Record<number, ScheduleDayErrors> {
+  const errors: Record<number, ScheduleDayErrors> = {};
   for (const day of days) {
     if (!day.enabled) continue;
-    if (!TIME_FIELD.test(day.startTime) || !TIME_FIELD.test(day.endTime)) {
-      errors[day.dayOfWeek] = 'Usa horas de 24 h con dos dígitos, por ejemplo 06:30.';
-    } else if (day.endTime <= day.startTime) {
-      errors[day.dayOfWeek] = 'El término debe ser posterior al inicio.';
+    const dayErrors: ScheduleDayErrors = {};
+    const startValid = TIME_FIELD.test(day.startTime);
+    const endValid = TIME_FIELD.test(day.endTime);
+    if (!startValid) dayErrors.start = TIME_FORMAT_ERROR;
+    if (!endValid) dayErrors.end = TIME_FORMAT_ERROR;
+    if (startValid && endValid && day.endTime <= day.startTime) {
+      dayErrors.end = 'El término debe ser posterior al inicio.';
     }
+    if (dayErrors.start || dayErrors.end) errors[day.dayOfWeek] = dayErrors;
   }
   return errors;
 }

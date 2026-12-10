@@ -266,16 +266,29 @@ test('scheduleErrors: disabled day gives no error', () => {
   assert.deepStrictEqual(errors, {});
 });
 
-test('scheduleErrors: invalid time gives error keyed by dayOfWeek', () => {
+const FORMAT_ERROR = 'Usa horas de 24 h con dos dígitos, por ejemplo 06:30.';
+const ORDER_ERROR = 'El término debe ser posterior al inicio.';
+
+test('scheduleErrors: invalid start marks only start', () => {
   const days = [{ dayOfWeek: 1, enabled: true, startTime: '6:30', endTime: '22:30' }];
-  const errors = scheduleErrors(days);
-  assert.strictEqual(errors[1], 'Usa horas de 24 h con dos dígitos, por ejemplo 06:30.');
+  assert.deepStrictEqual(scheduleErrors(days), { 1: { start: FORMAT_ERROR } });
 });
 
-test('scheduleErrors: endTime <= startTime gives error', () => {
+test('scheduleErrors: invalid end marks only end', () => {
+  const days = [{ dayOfWeek: 1, enabled: true, startTime: '06:30', endTime: '25:00' }];
+  assert.deepStrictEqual(scheduleErrors(days), { 1: { end: FORMAT_ERROR } });
+});
+
+test('scheduleErrors: both invalid mark both fields', () => {
+  const days = [{ dayOfWeek: 4, enabled: true, startTime: '', endTime: 'abc' }];
+  assert.deepStrictEqual(scheduleErrors(days), { 4: { start: FORMAT_ERROR, end: FORMAT_ERROR } });
+});
+
+test('scheduleErrors: endTime <= startTime marks only end', () => {
   const days = [{ dayOfWeek: 2, enabled: true, startTime: '08:30', endTime: '08:30' }];
-  const errors = scheduleErrors(days);
-  assert.strictEqual(errors[2], 'El término debe ser posterior al inicio.');
+  assert.deepStrictEqual(scheduleErrors(days), { 2: { end: ORDER_ERROR } });
+  const earlier = [{ dayOfWeek: 2, enabled: true, startTime: '09:00', endTime: '08:00' }];
+  assert.deepStrictEqual(scheduleErrors(earlier), { 2: { end: ORDER_ERROR } });
 });
 
 test('scheduleErrors: correct times give no error', () => {
@@ -284,7 +297,7 @@ test('scheduleErrors: correct times give no error', () => {
   assert.deepStrictEqual(errors, {});
 });
 
-test('scheduleErrors: keys are dayOfWeek numbers', () => {
+test('scheduleErrors: keys are only the days with errors', () => {
   const days = [
     { dayOfWeek: 1, enabled: true, startTime: '6:30', endTime: '15:00' },
     { dayOfWeek: 3, enabled: true, startTime: '07:00', endTime: '15:00' },
