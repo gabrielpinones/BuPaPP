@@ -3357,7 +3357,7 @@ paths:
         "404":
           description: "Incidencia no encontrada"
         "409":
-          description: "La incidencia ya está resuelta"
+          description: "CONFLICT: la incidencia ya está resuelta"
   "/admin/incidents/{id}/notify-drivers":
     post:
       tags:
@@ -3382,7 +3382,7 @@ paths:
         "404":
           description: "Incidencia no encontrada"
         "409":
-          description: "INCIDENT_WITHOUT_TRIP (sin viaje asociado) o NO_DRIVERS_TO_NOTIFY (sin otros conductores con viaje en curso en el recorrido)"
+          description: "INCIDENT_RESOLVED (incidencia resuelta), ALREADY_NOTIFIED (conductores ya avisados), INCIDENT_WITHOUT_TRIP (sin viaje asociado) o NO_DRIVERS_TO_NOTIFY (sin otros conductores con viaje en curso en el recorrido)"
   "/admin/incidents/{id}/notify-passengers":
     post:
       tags:
@@ -3407,7 +3407,7 @@ paths:
         "404":
           description: "Incidencia no encontrada"
         "409":
-          description: "INCIDENT_WITHOUT_TRIP: sin viaje asociado"
+          description: "INCIDENT_RESOLVED (incidencia resuelta), ALREADY_NOTIFIED (pasajeros ya avisados) o INCIDENT_WITHOUT_TRIP (sin viaje asociado)"
   "/admin/trip-stops/unregistered":
     get:
       tags:

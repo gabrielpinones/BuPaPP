@@ -1396,6 +1396,81 @@ describe('incidencias y paraderos sin registro (ADM-04, ADM-05; C61, C73, C80)',
     expect((await Incident.findByPk(quiet.id)).passengersNotifiedAt).toBeNull();
   });
 
+  it('no avisa de una incidencia resuelta (409 INCIDENT_RESOLVED)', async () => {
+    const resolved = await Incident.create({
+      driverId: drivers.carolina.id,
+      vehicleId: vehicles[0].id,
+      tripId: secondTrip.id,
+      type: 'ROUTE',
+      severity: 'LOW',
+      description: 'Desvío ya normalizado',
+      status: 'RESOLVED',
+      reportedAt: new Date(),
+    });
+    for (const path of ['notify-drivers', 'notify-passengers']) {
+      const response = await post(`/api/v1/admin/incidents/${resolved.id}/${path}`, admin);
+      expect(response.status).toBe(409);
+      expect(response.body.error.code).toBe('INCIDENT_RESOLVED');
+    }
+  });
+
+  it('no repite el aviso a conductores ni a pasajeros (409 ALREADY_NOTIFIED)', async () => {
+    const notified = await Incident.create({
+      driverId: drivers.carolina.id,
+      vehicleId: vehicles[0].id,
+      tripId: secondTrip.id,
+      type: 'ROUTE',
+      severity: 'LOW',
+      description: 'Tránsito lento en avenida',
+      driversNotifiedAt: new Date(),
+      passengersNotifiedAt: new Date(),
+      reportedAt: new Date(),
+    });
+    for (const path of ['notify-drivers', 'notify-passengers']) {
+      const response = await post(`/api/v1/admin/incidents/${notified.id}/${path}`, admin);
+      expect(response.status).toBe(409);
+      expect(response.body.error.code).toBe('ALREADY_NOTIFIED');
+    }
+  });
+
+  it('revisar una incidencia ya revisada o resolver dos veces responde 409', async () => {
+    const reviewed = await Incident.create({
+      driverId: drivers.carolina.id,
+      vehicleId: vehicles[0].id,
+      tripId: null,
+      type: 'VEHICLE',
+      severity: 'LOW',
+      description: 'Espejo suelto',
+      status: 'REVIEWED',
+      reportedAt: new Date(),
+    });
+    const again = await post(`/api/v1/admin/incidents/${reviewed.id}/review`, admin);
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe('INCIDENT_NOT_OPEN');
+
+    const first = await post(`/api/v1/admin/incidents/${reviewed.id}/resolve`, admin);
+    expect(first.status).toBe(200);
+    const second = await post(`/api/v1/admin/incidents/${reviewed.id}/resolve`, admin);
+    expect(second.status).toBe(409);
+  });
+
+  it('resolver sin nota conserva la nota previa', async () => {
+    const noted = await Incident.create({
+      driverId: drivers.carolina.id,
+      vehicleId: vehicles[0].id,
+      tripId: null,
+      type: 'VEHICLE',
+      severity: 'LOW',
+      description: 'Luz interior intermitente',
+      status: 'REVIEWED',
+      adminNote: 'Taller agendado',
+      reportedAt: new Date(),
+    });
+    const response = await post(`/api/v1/admin/incidents/${noted.id}/resolve`, admin);
+    expect(response.status).toBe(200);
+    expect(response.body.adminNote).toBe('Taller agendado');
+  });
+
   it('filtra por gravedad y tipo, y lista primero las abiertas (ADM-02)', async () => {
     const reviewed = await Incident.create({
       driverId: drivers.carolina.id,

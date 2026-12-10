@@ -143,12 +143,28 @@ export async function resolveIncident(incidentId, { adminNote }, adminUser) {
   return incidentSummary(incident);
 }
 
+// Una incidencia resuelta ya no amerita avisos, y un segundo aviso repetiría
+// el mismo mensaje a la misma gente.
+function assertNotifiable(incident, notifiedAt, audience) {
+  if (incident.status === 'RESOLVED') {
+    throw new AppError(
+      409,
+      'INCIDENT_RESOLVED',
+      'La incidencia ya está resuelta; no se envían avisos',
+    );
+  }
+  if (notifiedAt) {
+    throw new AppError(409, 'ALREADY_NOTIFIED', `Ya se avisó a los ${audience} de esta incidencia`);
+  }
+}
+
 // C61: escalamiento a los otros conductores del recorrido. «Recorrido» es la
 // ruta del viaje de la incidencia (un sentido de la línea): alcanza solo a
 // quienes tienen un viaje en curso en esa misma ruta. Sin viaje asociado no hay
 // recorrido de qué avisar (409).
 export async function notifyDrivers(incidentId, adminUser) {
   const incident = await loadIncident(incidentId);
+  assertNotifiable(incident, incident.driversNotifiedAt, 'conductores');
   if (!incident.tripId) {
     throw new AppError(
       409,
@@ -197,6 +213,7 @@ export async function notifyDrivers(incidentId, adminUser) {
 // favoritos (los favoritos son por línea, C25).
 export async function notifyPassengers(incidentId, adminUser) {
   const incident = await loadIncident(incidentId);
+  assertNotifiable(incident, incident.passengersNotifiedAt, 'pasajeros');
   if (!incident.tripId) {
     throw new AppError(
       409,
@@ -311,7 +328,7 @@ export async function listUnregisteredTripStops(query) {
       },
     ],
     order: [
-      ['reviewedAt', 'ASC'], // pendientes (NULL) primero
+      ['reviewedAt', 'ASC NULLS FIRST'], // PostgreSQL deja los NULL al final en ASC
       ['tripId', 'ASC'],
       ['stopOrder', 'ASC'],
     ],

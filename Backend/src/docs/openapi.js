@@ -2841,7 +2841,7 @@ export const openapiDocument = {
           401: { $ref: '#/components/responses/Unauthorized' },
           403: { description: 'Se requiere rol ADMIN' },
           404: { description: 'Incidencia no encontrada' },
-          409: { description: 'La incidencia ya está resuelta' },
+          409: { description: 'CONFLICT: la incidencia ya está resuelta' },
         },
       },
     },
@@ -2861,7 +2861,7 @@ export const openapiDocument = {
           404: { description: 'Incidencia no encontrada' },
           409: {
             description:
-              'INCIDENT_WITHOUT_TRIP (sin viaje asociado) o NO_DRIVERS_TO_NOTIFY (sin otros conductores con viaje en curso en el recorrido)',
+              'INCIDENT_RESOLVED (incidencia resuelta), ALREADY_NOTIFIED (conductores ya avisados), INCIDENT_WITHOUT_TRIP (sin viaje asociado) o NO_DRIVERS_TO_NOTIFY (sin otros conductores con viaje en curso en el recorrido)',
           },
         },
       },
@@ -2881,7 +2881,10 @@ export const openapiDocument = {
           401: { $ref: '#/components/responses/Unauthorized' },
           403: { description: 'Se requiere rol ADMIN' },
           404: { description: 'Incidencia no encontrada' },
-          409: { description: 'INCIDENT_WITHOUT_TRIP: sin viaje asociado' },
+          409: {
+            description:
+              'INCIDENT_RESOLVED (incidencia resuelta), ALREADY_NOTIFIED (pasajeros ya avisados) o INCIDENT_WITHOUT_TRIP (sin viaje asociado)',
+          },
         },
       },
     },
