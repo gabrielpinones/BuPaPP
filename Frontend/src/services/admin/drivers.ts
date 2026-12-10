@@ -28,14 +28,20 @@ export const listDrivers = () => api.get<Paged<DriverRow>>(`/admin/drivers${qs({
 export const createDriver = (data: NewDriver) => api.post('/admin/drivers', data);
 
 export const updateDriver = (id: number, data: DriverChanges) =>
-  api.patch(`/admin/drivers/${id}`, data);
+  api.patch<DriverRow>(`/admin/drivers/${id}`, data);
 
 export const resendActivation = (id: number) => api.post(`/admin/drivers/${id}/resend-activation`);
 
 // Para deshabilitar con turnos programados, el backend pide confirmar con ?force=true.
-export const disableUser = (id: number, force = false) =>
-  api.post(`/admin/users/${id}/disable${qs({ force: force ? 'true' : undefined })}`);
+export interface AccountStatusRecord {
+  id: number;
+  status: string;
+}
 
-export const enableUser = (id: number) => api.post(`/admin/users/${id}/enable`);
+export const disableUser = (id: number, force = false) =>
+  api.post<AccountStatusRecord & { cancelledShifts: boolean }>(`/admin/users/${id}/disable${qs({ force: force ? 'true' : undefined })}`);
+
+export const enableUser = (id: number) =>
+  api.post<AccountStatusRecord>(`/admin/users/${id}/enable`);
 
 export const resetTwoFactor = (id: number) => api.post(`/admin/users/${id}/reset-2fa`);

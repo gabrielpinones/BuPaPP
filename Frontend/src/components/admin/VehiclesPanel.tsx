@@ -36,6 +36,8 @@ import { VehicleStatusHistory } from './VehicleStatusHistory';
 
 type Notice = { kind: 'success' | 'error'; text: string };
 type Confirm = { title: string; message?: string; confirmLabel: string; onConfirm: () => void };
+// El contenido se conserva al cerrar para que el diálogo no quede vacío durante su animación.
+type ConfirmState = (Confirm & { open: boolean }) | null;
 type FormState = { mode: 'create' } | { mode: 'edit'; vehicle: VehicleRow } | null;
 
 const PAGE_SIZE = 20;
@@ -68,7 +70,9 @@ export default function VehiclesPanel({ onChanged }: SectionBodyProps) {
   const [selected, setSelected] = useState<number | null>(null);
   const [form, setForm] = useState<FormState>(null);
   const [formKey, setFormKey] = useState(0);
-  const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const [confirm, setConfirmState] = useState<ConfirmState>(null);
+  const setConfirm = (next: Confirm | null) =>
+    setConfirmState((prev) => (next ? { ...next, open: true } : prev && { ...prev, open: false }));
   const [busy, setBusy] = useState(false);
   // Un doble toque antes del render no debe lanzar la misma acción dos veces.
   const busyRef = useRef(false);
@@ -233,7 +237,7 @@ export default function VehiclesPanel({ onChanged }: SectionBodyProps) {
       )}
 
       <ConfirmDialog
-        visible={confirm !== null}
+        visible={confirm?.open ?? false}
         title={confirm?.title ?? ''}
         message={confirm?.message}
         confirmLabel={confirm?.confirmLabel ?? 'Confirmar'}

@@ -32,6 +32,8 @@ import { usePagedList } from './use-paged-list';
 
 type Notice = { kind: 'success' | 'error'; text: string };
 type Confirm = { title: string; message?: string; confirmLabel: string; onConfirm: () => void };
+// El contenido se conserva al cerrar para que el diálogo no quede vacío durante su animación.
+type ConfirmState = (Confirm & { open: boolean }) | null;
 type FormState = { mode: 'create' } | { mode: 'edit'; driver: DriverRow } | null;
 
 const PAGE_SIZE = 20;
@@ -52,12 +54,16 @@ export default function DriversPanel({ onChanged }: SectionBodyProps) {
     loadMore,
     reload,
     retry,
+    replaceItem,
     hasMore,
   } = usePagedList(fetchDrivers);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [form, setForm] = useState<FormState>(null);
-  const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const [formKey, setFormKey] = useState(0);
+  const [confirm, setConfirmState] = useState<ConfirmState>(null);
+  const setConfirm = (next: Confirm | null) =>
+    setConfirmState((prev) => (next ? { ...next, open: true } : prev && { ...prev, open: false }));
   const [busy, setBusy] = useState(false);
   // Un doble toque antes del render no debe lanzar la misma acción dos veces.
   const busyRef = useRef(false);
@@ -74,11 +80,16 @@ export default function DriversPanel({ onChanged }: SectionBodyProps) {
     setBusy(false);
   };
 
-  const run = async (action: () => Promise<unknown>, success: string): Promise<boolean> => {
+  // La fila se reemplaza con su versión actualizada; solo el alta recarga la lista.
+  const run = async (
+    action: () => Promise<DriverRow | 'reload' | null>,
+    success: string,
+  ): Promise<boolean> => {
     if (!begin()) return false;
     try {
-      await action();
-      await reload();
+      const row = await action();
+      if (row === 'reload') await reload();
+      else if (row) replaceItem((item) => item.driverId === row.driverId, row);
       setNotice({ kind: 'success', text: success });
       return true;
     } catch (e) {
@@ -89,21 +100,27 @@ export default function DriversPanel({ onChanged }: SectionBodyProps) {
     }
   };
 
-  // Con turnos programados el backend responde 409 y pide confirmar la cancelación en cascada.
+  // Con turnos programados el backend responde 409 y pide confirmar la cancelación en cascada;
+  // con un turno en curso (ACTIVE_SHIFT) no hay forma de forzarlo.
   const disable = async (d: DriverRow, force = false) => {
     setConfirm(null);
     if (!begin()) return;
     try {
-      await disableUser(d.driverId, force);
-      await reload();
+      const res = await disableUser(d.driverId, force);
+      replaceItem((item) => item.driverId === d.driverId, { ...d, accountStatus: res.status });
       setNotice({ kind: 'success', text: `${d.name} quedó deshabilitado.` });
     } catch (e) {
       if (!force && e instanceof ApiError && e.code === 'SHIFTS_IN_PROGRESS') {
         setConfirm({
           title: 'Turnos programados',
-          message: `${e.message} Si continúas, esos turnos se cancelarán.`,
+          message: 'Tiene turnos programados. Si lo deshabilitas, se cancelan junto con sus viajes.',
           confirmLabel: 'Cancelar turnos y deshabilitar',
           onConfirm: () => void disable(d, true),
+        });
+      } else if (e instanceof ApiError && e.code === 'ACTIVE_SHIFT') {
+        setNotice({
+          kind: 'error',
+          text: 'Tiene un turno en curso. Podrás deshabilitarlo cuando termine.',
         });
       } else {
         setNotice({ kind: 'error', text: errText(e) });
@@ -115,7 +132,10 @@ export default function DriversPanel({ onChanged }: SectionBodyProps) {
 
   const submitCreate = async (data: NewDriver) => {
     const ok = await run(
-      () => createDriver(data),
+      async () => {
+        await createDriver(data);
+        return 'reload';
+      },
       `Conductor creado. Se envió el enlace de activación a ${data.email}.`,
     );
     if (ok) {
@@ -125,8 +145,18 @@ export default function DriversPanel({ onChanged }: SectionBodyProps) {
   };
 
   const submitEdit = async (id: number, changes: DriverChanges) => {
-    const ok = await run(() => updateDriver(id, changes), 'Datos actualizados.');
+    const ok = await run(
+      () => updateDriver(id, changes),
+      'Datos actualizados.',
+    );
     if (ok) setForm(null);
+  };
+
+  const openForm = (next: FormState) => {
+    setNotice(null);
+    // Reabrir el mismo conductor tras guardar debe partir de sus datos actuales.
+    setFormKey((k) => k + 1);
+    setForm(next);
   };
 
   return (
@@ -141,7 +171,7 @@ export default function DriversPanel({ onChanged }: SectionBodyProps) {
 
       {form ? (
         <DriverForm
-          key={form.mode === 'edit' ? form.driver.driverId : 'new'}
+          key={formKey}
           driver={form.mode === 'edit' ? form.driver : undefined}
           busy={busy}
           onCancel={() => setForm(null)}
@@ -154,10 +184,7 @@ export default function DriversPanel({ onChanged }: SectionBodyProps) {
           icon={UserPlus}
           variant="secondary"
           disabled={busy}
-          onPress={() => {
-            setNotice(null);
-            setForm({ mode: 'create' });
-          }}
+          onPress={() => openForm({ mode: 'create' })}
         />
       )}
 
@@ -181,13 +208,13 @@ export default function DriversPanel({ onChanged }: SectionBodyProps) {
               open={selected === d.driverId}
               busy={busy}
               onToggle={() => setSelected(selected === d.driverId ? null : d.driverId)}
-              onEdit={() => {
-                setNotice(null);
-                setForm({ mode: 'edit', driver: d });
-              }}
+              onEdit={() => openForm({ mode: 'edit', driver: d })}
               onResend={() =>
                 void run(
-                  () => resendActivation(d.driverId),
+                  async () => {
+                    await resendActivation(d.driverId);
+                    return null;
+                  },
                   `Enlace de activación reenviado a ${d.email}.`,
                 )
               }
@@ -199,7 +226,10 @@ export default function DriversPanel({ onChanged }: SectionBodyProps) {
                   onConfirm: () => {
                     setConfirm(null);
                     void run(
-                      () => resetTwoFactor(d.driverId),
+                      async () => {
+                        await resetTwoFactor(d.driverId);
+                        return { ...d, twoFactorEnabled: false };
+                      },
                       'Verificación en dos pasos restablecida.',
                     );
                   },
@@ -214,7 +244,10 @@ export default function DriversPanel({ onChanged }: SectionBodyProps) {
                 })
               }
               onEnable={() =>
-                void run(() => enableUser(d.driverId), `${d.name} quedó habilitado.`)
+                void run(async () => {
+                  const res = await enableUser(d.driverId);
+                  return { ...d, accountStatus: res.status };
+                }, `${d.name} quedó habilitado.`)
               }
             />
           ))}
@@ -231,7 +264,7 @@ export default function DriversPanel({ onChanged }: SectionBodyProps) {
       )}
 
       <ConfirmDialog
-        visible={confirm !== null}
+        visible={confirm?.open ?? false}
         title={confirm?.title ?? ''}
         message={confirm?.message}
         confirmLabel={confirm?.confirmLabel ?? 'Confirmar'}
