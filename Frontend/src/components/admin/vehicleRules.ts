@@ -25,7 +25,8 @@ export function validateVehicleForm(input: VehicleFormInput): VehicleFormErrors 
     errors.identifier = `El número interno admite hasta ${IDENTIFIER_MAX} caracteres.`;
 
   const plate = input.licensePlate.trim();
-  if (plate.length < PLATE_MIN || plate.length > PLATE_MAX)
+  // El backend mide el largo antes de normalizar: «ab-c» pasaría y quedaría guardada como «ABC».
+  if (plate.length > PLATE_MAX || normalizePlate(plate).length < PLATE_MIN)
     errors.licensePlate = `La patente debe tener entre ${PLATE_MIN} y ${PLATE_MAX} caracteres.`;
 
   const capacity = input.capacity.trim();

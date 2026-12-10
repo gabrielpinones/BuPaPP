@@ -7,7 +7,10 @@ import SettingsPanel from './SettingsPanel';
 import ShiftsPanel from './ShiftsPanel';
 import VehiclesPanel from './VehiclesPanel';
 
-export const SECTION_BODIES: Record<string, () => ReactElement> = {
+// onChanged avisa a AdminView que un alta o cambio puede mover los contadores del resumen.
+export type SectionBodyProps = { onChanged: () => void };
+
+export const SECTION_BODIES: Record<string, (props: SectionBodyProps) => ReactElement> = {
   drivers: DriversPanel,
   vehicles: VehiclesPanel,
   shifts: ShiftsPanel,

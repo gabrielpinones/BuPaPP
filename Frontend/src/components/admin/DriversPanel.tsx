@@ -27,6 +27,7 @@ import {
 import { api, ApiError, qs, type Paged } from '@/services/api';
 
 import { Empty, PagedFooter } from './async';
+import type { SectionBodyProps } from './SectionBodies';
 import { usePagedList } from './use-paged-list';
 
 type Notice = { kind: 'success' | 'error'; text: string };
@@ -40,7 +41,7 @@ const fetchDrivers = (page: number) =>
 const errText = (e: unknown) =>
   e instanceof ApiError ? e.message : 'Ocurrió un error inesperado. Inténtalo de nuevo.';
 
-export default function DriversPanel() {
+export default function DriversPanel({ onChanged }: SectionBodyProps) {
   const theme = useTheme();
   const {
     items: drivers,
@@ -117,7 +118,10 @@ export default function DriversPanel() {
       () => createDriver(data),
       `Conductor creado. Se envió el enlace de activación a ${data.email}.`,
     );
-    if (ok) setForm(null);
+    if (ok) {
+      setForm(null);
+      onChanged();
+    }
   };
 
   const submitEdit = async (id: number, changes: DriverChanges) => {

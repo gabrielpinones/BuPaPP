@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import ExpandableSection from '@/components/admin/ExpandableSection';
@@ -32,14 +32,24 @@ export default function AdminView() {
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [selectedTrip, setSelectedTrip] = useState<number | null>(null);
+  const [summaryKey, setSummaryKey] = useState(0);
+  const refreshSummary = useCallback(() => setSummaryKey((k) => k + 1), []);
 
   useEffect(() => {
+    let active = true;
     getAdminSummary()
-      .then(setSummary)
-      .catch((e) =>
-        setError(e instanceof ApiError ? e.message : 'No se pudo cargar el resumen.'),
-      );
-  }, []);
+      .then((data) => {
+        if (!active) return;
+        setSummary(data);
+        setError(null);
+      })
+      .catch((e) => {
+        if (active) setError(e instanceof ApiError ? e.message : 'No se pudo cargar el resumen.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [summaryKey]);
 
   const markers = useMemo<MapMarker[]>(
     () =>
@@ -127,7 +137,7 @@ export default function AdminView() {
               expanded={open === s.id}
               onToggle={() => setOpen(open === s.id ? null : s.id)}
             >
-              <Body />
+              <Body onChanged={refreshSummary} />
             </ExpandableSection>
           );
         })}

@@ -229,3 +229,9 @@ test('statusActions OUT_OF_SERVICE', () => {
   const actions = statusActions('OUT_OF_SERVICE' as VehicleStatus);
   assert.deepEqual(actions, ['MAINTENANCE', 'OPERATIONAL']);
 });
+
+test('validateVehicleForm licensePlate counts characters after normalizing', () => {
+  const message = `La patente debe tener entre ${PLATE_MIN} y ${PLATE_MAX} caracteres.`;
+  assert.strictEqual(validateVehicleForm({ identifier: 'V07', licensePlate: 'ab-c', capacity: '40' }).licensePlate, message);
+  assert.strictEqual(validateVehicleForm({ identifier: 'V07', licensePlate: '----', capacity: '40' }).licensePlate, message);
+});

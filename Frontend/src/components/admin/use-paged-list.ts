@@ -93,6 +93,11 @@ export function usePagedList<T>(fetchPage: (page: number) => Promise<Paged<T>>) 
     return load(state.page + 1);
   }, [hasMore, load, state.page]);
 
+  // Una acción sobre una fila no recarga la lista: con «Ver más» se perderían las páginas siguientes.
+  const replaceItem = useCallback((isTarget: (item: T) => boolean, next: T) => {
+    setState((prev) => ({ ...prev, items: prev.items.map((item) => (isTarget(item) ? next : item)) }));
+  }, []);
+
   const retry = useCallback(
     () => (state.failedPage === 1 ? reload() : loadMore()),
     [loadMore, reload, state.failedPage],
@@ -107,6 +112,7 @@ export function usePagedList<T>(fetchPage: (page: number) => Promise<Paged<T>>) 
     loadMore,
     reload,
     retry,
+    replaceItem,
     hasMore,
   };
 }
