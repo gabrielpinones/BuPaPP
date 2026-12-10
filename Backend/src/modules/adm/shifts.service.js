@@ -210,7 +210,7 @@ export async function listShifts(query) {
       { model: Vehicle, required: true },
       { model: Trip, separate: true, order: [['sequence', 'ASC']] },
     ],
-    order: [['scheduledStart', 'DESC']],
+    order: [['scheduledStart', 'DESC'], ['id', 'DESC']],
     limit,
     offset,
     distinct: true,

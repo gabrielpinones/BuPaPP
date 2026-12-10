@@ -4,7 +4,10 @@ import type { ShiftStatus, TripStatus } from '@/services/admin';
 
 const DATE_FIELD = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/;
 const TIME_FIELD = /^([01]?\d|2[0-3]):([0-5]\d)$/;
-const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Día siguiente por calendario y no +24 h: en Chile el cambio de horario es a medianoche.
+const nextDay = (d: Date) =>
+  new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, d.getHours(), d.getMinutes());
 
 /** «dd/mm/aaaa» y «hh:mm» a un instante; null si el texto no es una fecha u hora real. */
 export function parseLocalDateTime(date: string, time: string): Date | null {
@@ -27,7 +30,7 @@ export function shiftWindow(
   const start = parseLocalDateTime(date, startTime);
   const sameDayEnd = parseLocalDateTime(date, endTime);
   if (!start || !sameDayEnd) return null;
-  const end = sameDayEnd > start ? sameDayEnd : new Date(sameDayEnd.getTime() + DAY_MS);
+  const end = sameDayEnd > start ? sameDayEnd : nextDay(sameDayEnd);
   return { start, end };
 }
 
@@ -55,7 +58,7 @@ export function tripStartWithin(
   const end = new Date(shift.scheduledEnd);
   const sameDay = parseLocalDateTime(toDateField(shift.scheduledStart), time);
   if (!sameDay) return null;
-  const candidate = sameDay >= start ? sameDay : new Date(sameDay.getTime() + DAY_MS);
+  const candidate = sameDay >= start ? sameDay : nextDay(sameDay);
   return candidate < end ? candidate : null;
 }
 
@@ -80,7 +83,6 @@ const ERROR_TEXT: Record<string, string> = {
   USER_DISABLED: 'El conductor está deshabilitado.',
   VEHICLE_DISABLED: 'El vehículo está deshabilitado.',
   VEHICLE_NOT_OPERATIONAL: 'El vehículo no está operativo; elige otro.',
-  INVALID_SCHEDULE: 'El término del turno debe ser posterior al inicio.',
   SHIFT_NOT_SCHEDULED:
     'El turno ya comenzó o terminó: solo se pueden cambiar su vehículo y sus viajes pendientes.',
   SHIFT_CLOSED: 'El turno está cerrado y no admite cambios.',

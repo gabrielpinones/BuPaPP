@@ -254,3 +254,22 @@ test('shiftErrorText: trailing whitespace trimmed', () => {
   const result = shiftErrorText(undefined, 'leading message (C76) ');
   assert.strictEqual(result, 'leading message');
 });
+
+// Chile cambia de horario a medianoche: el término del día siguiente se arma por calendario.
+test('shiftWindow and tripStartWithin across a DST change in America/Santiago', () => {
+  const previous = process.env.TZ;
+  process.env.TZ = 'America/Santiago';
+  try {
+    for (const date of ['05/09/2026', '04/04/2026']) {
+      const window = shiftWindow(date, '22:00', '06:00');
+      assert.ok(window);
+      assert.strictEqual(window.end.getHours(), 6);
+      const shift = { scheduledStart: window.start.toISOString(), scheduledEnd: window.end.toISOString() };
+      const trip = tripStartWithin(shift, '02:00');
+      assert.ok(trip);
+      assert.strictEqual(trip.getHours(), 2);
+    }
+  } finally {
+    process.env.TZ = previous;
+  }
+});
