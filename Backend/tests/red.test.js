@@ -6,7 +6,7 @@ import { createMigrator, createSeeder } from '../src/db/migrator.js';
 import { createApp } from '../src/app.js';
 import { clearRateLimits } from '../src/shared/rateLimit.js';
 import { setRoutingProvider, RoutingProvider } from '../src/routing/index.js';
-import { Line, Route, RouteSchedule, Stop } from '../src/db/models/index.js';
+import { FavoriteLine, Line, Route, RouteSchedule, Stop } from '../src/db/models/index.js';
 import { BUSINESS_TIMEZONE, NETWORK_RATE_LIMIT } from '../src/config/constants.js';
 import { env } from '../src/config/env.js';
 
@@ -478,5 +478,27 @@ describe('lecturas del catálogo para el admin (ADM-01)', () => {
     for (const path of ['/api/v1/admin/lines', '/api/v1/admin/lines/1', '/api/v1/admin/stops']) {
       await agent().get(path).set('Authorization', `Bearer ${driver.body.token}`).expect(403);
     }
+  });
+});
+
+describe('eliminar lo que sigue en uso (C69)', () => {
+  it('una línea sin recorridos que alguien tiene en favoritos responde 409 IN_USE', async () => {
+    const line = await Line.create({
+      code: '997',
+      name: 'Línea favorita',
+      color: '#654321',
+      searchText: '997 linea favorita',
+    });
+    const driver = await agent()
+      .post('/api/v1/auth/login')
+      .send({ identifier: 'carolina.rojas@voybus.cl', password: process.env.ADMIN_SEED_PASSWORD });
+    await FavoriteLine.create({ userId: driver.body.user.id, lineId: line.id });
+
+    const response = await agent()
+      .delete(`/api/v1/admin/lines/${line.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(409);
+    expect(response.body.error.code).toBe('IN_USE');
+    expect(await Line.findByPk(line.id)).not.toBeNull();
   });
 });

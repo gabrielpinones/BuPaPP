@@ -24,6 +24,15 @@ function normalize(err) {
   if (err?.name === 'SequelizeUniqueConstraintError') {
     return new AppError(409, 'CONFLICT', 'Ya existe un registro con esos datos');
   }
+  // Una FK RESTRICT que el servicio no revisó antes de borrar (favoritos, paraderos de viajes
+  // pasados): el registro sigue en uso.
+  if (err?.name === 'SequelizeForeignKeyConstraintError') {
+    return new AppError(
+      409,
+      'IN_USE',
+      'Está en uso en otros registros y no se puede eliminar; solo se desactiva',
+    );
+  }
   return null;
 }
 
