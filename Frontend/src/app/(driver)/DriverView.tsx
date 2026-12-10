@@ -23,6 +23,7 @@ import {
   type IncidentDraft,
 } from '@/components/driver';
 import { GpsStatus } from '@/components/driver/GpsStatus';
+import { StopAlertsCard } from '@/components/driver/StopAlertsCard';
 import { useTripGps } from '@/components/driver/use-trip-gps';
 import { Banner, BANNER_ICONS, Button } from '@/components/ui';
 import { Spacing, Type } from '@/constants/theme';
@@ -292,12 +293,8 @@ export default function DriverView() {
               {tripInProgress && <GpsStatus state={gps} onRetryPermission={gps.retryPermission} />}
             </ShiftCard>
 
-            {/* VEH-02: alertas de parada */}
-            <SectionCard title="Alertas de parada">
-              <Text style={muted}>
-                Las solicitudes llegan en tiempo real (Socket.IO). Se conectan en un paso posterior.
-              </Text>
-            </SectionCard>
+            {/* VEH-02 */}
+            <StopAlertsCard tripId={tripInProgress?.id ?? null} />
 
             {shift.status === 'IN_PROGRESS' && (
               <>

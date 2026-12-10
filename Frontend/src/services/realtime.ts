@@ -256,7 +256,9 @@ export function connectRealtime(): void {
   });
 
   nextSocket.on('connect', () => {
-    void resubscribeRooms(nextSocket);
+    void resubscribeRooms(nextSocket).then(() => {
+      for (const cb of reconnectListeners) cb();
+    });
   });
 
   nextSocket.on('connect_error', (err) => {
@@ -370,6 +372,16 @@ export async function subscribeTrip(tripId: number): Promise<boolean> {
 export function unsubscribeTrip(tripId: number): void {
   activeTrips.delete(tripId);
   socket?.emit('trip:unsubscribe', { tripId });
+}
+
+const reconnectListeners = new Set<() => void>();
+
+/** Avisa cada vez que el socket conecta y ya volvió a unirse a sus salas; los eventos del corte se perdieron. */
+export function onRealtimeReconnect(cb: () => void): () => void {
+  reconnectListeners.add(cb);
+  return () => {
+    reconnectListeners.delete(cb);
+  };
 }
 
 export function onRealtime<K extends RealtimeEventName>(
