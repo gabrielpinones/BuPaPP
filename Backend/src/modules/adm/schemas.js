@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { normalizePlate } from '../../shared/plate.js';
 import { ROUTE_SCHEDULES_MAX, SETTINGS_LIMITS } from '../../config/constants.js';
 import {
   ACCOUNT_STATUS,
@@ -13,6 +14,9 @@ import {
 // C65–C76). Los conflictos con efectos en cascada usan force=true.
 
 const rut = z.string().regex(/^\d{6,9}-[0-9kK]$/, 'RUT con dígito verificador (12345678-9)');
+// El largo se mide sobre la patente normalizada: «----» quedaría vacía.
+const licensePlate = z.string().trim().transform(normalizePlate).pipe(z.string().min(4).max(12));
+
 const timeHHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 
 const routeStops = z
@@ -93,13 +97,13 @@ export const schemas = {
 
   createVehicle: z.object({
     identifier: z.string().trim().min(1).max(20),
-    licensePlate: z.string().trim().min(4).max(12),
+    licensePlate,
     capacity: z.number().int().min(1).max(200),
   }),
 
   updateVehicle: z.object({
     identifier: z.string().trim().min(1).max(20).optional(),
-    licensePlate: z.string().trim().min(4).max(12).optional(),
+    licensePlate: licensePlate.optional(),
     capacity: z.number().int().min(1).max(200).optional(),
     isEnabled: z.boolean().optional(),
   }),

@@ -5,6 +5,7 @@ import { sequelize } from '../../db/connection.js';
 import { logger } from '../../config/logger.js';
 import { AppError, ConflictError, NotFoundError } from '../../shared/errors.js';
 import { parsePagination, toPagedList } from '../../shared/pagination.js';
+import { normalizePlate } from '../../shared/plate.js';
 import { notifyUsers } from '../ntf/service.js';
 import { notifyVehicleStatusChange } from '../ntf/events.js';
 import {
@@ -17,8 +18,6 @@ import {
 // Vehículos (ADM-02; C45, C59, C70, C71). Solo el admin pone «en
 // mantenimiento» y devuelve a operativo desde mantenimiento o fuera de
 // servicio (C59). Un vehículo deshabilitado no se asigna (C70/C71).
-
-const normalizePlate = (value) => value.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 function newLinkCode() {
   // C45: código aleatorio del QR, distinto de la patente.

@@ -4613,6 +4613,8 @@ components:
           example: "V11"
         licensePlate:
           type: "string"
+          minLength: 4
+          maxLength: 12
           example: "ABCD12"
         capacity:
           type: "integer"
@@ -4624,6 +4626,8 @@ components:
           type: "string"
         licensePlate:
           type: "string"
+          minLength: 4
+          maxLength: 12
         capacity:
           type: "integer"
         isEnabled:

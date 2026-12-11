@@ -3738,7 +3738,7 @@ export const openapiDocument = {
         required: ['identifier', 'licensePlate', 'capacity'],
         properties: {
           identifier: { type: 'string', example: 'V11' },
-          licensePlate: { type: 'string', example: 'ABCD12' },
+          licensePlate: { type: 'string', minLength: 4, maxLength: 12, example: 'ABCD12' },
           capacity: { type: 'integer', example: 30 },
         },
       },
@@ -3746,7 +3746,7 @@ export const openapiDocument = {
         type: 'object',
         properties: {
           identifier: { type: 'string' },
-          licensePlate: { type: 'string' },
+          licensePlate: { type: 'string', minLength: 4, maxLength: 12 },
           capacity: { type: 'integer' },
           isEnabled: { type: 'boolean' },
         },
