@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { Clock, Mail, MessageSquareReply } from "lucide-react";
 
@@ -11,12 +11,12 @@ import {
 } from "@/components/ui/accordion";
 import { site } from "@/config/site";
 
-export const metadata: Metadata = {
+export const metadata = pageMetadata({
   title: "Soporte",
   description:
     "Resuelve dudas de VoyBus: acceso a tu cuenta, códigos de verificación, buses en el mapa, solicitud de parada y QR. También puedes escribirnos.",
-  alternates: { canonical: "/soporte" },
-};
+  path: "/soporte",
+});
 
 const contact = [
   {
@@ -167,7 +167,7 @@ const faqs = [
 
 export default function SoportePage() {
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 py-12 sm:px-6 sm:py-16">
+    <main id="contenido" className="mx-auto w-full max-w-3xl px-4 py-12 sm:px-6 sm:py-16">
       <header>
         <h1 className="text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
           Soporte

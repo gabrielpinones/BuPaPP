@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { TriangleAlert } from "lucide-react";
 
@@ -8,18 +8,18 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { site } from "@/config/site";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = {
+export const metadata = pageMetadata({
   title: "Eliminar cuenta",
   description:
     "Pide la eliminación de tu cuenta de VoyBus: cómo funciona el proceso, qué datos se borran, cuáles se conservan y por qué, y en qué plazo se procesa.",
-  alternates: { canonical: "/eliminar-cuenta" },
-};
+  path: "/eliminar-cuenta",
+});
 
 const h2 = "text-xl font-semibold tracking-tight";
 
 export default function EliminarCuentaPage() {
   return (
-    <main className="px-4 py-12 sm:px-6 sm:py-16">
+    <main id="contenido" className="mx-auto w-full max-w-3xl px-4 py-12 sm:px-6 sm:py-16">
       <div className="mx-auto w-full max-w-[70ch]">
         <header className="border-b border-border pb-8">
           <h1 className="text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
