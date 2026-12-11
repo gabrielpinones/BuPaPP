@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AdminProviders } from "@/components/admin/AdminProviders";
 
 export const metadata: Metadata = {
   title: { default: "Panel de administración", template: "%s · Admin VoyBus" },
@@ -6,5 +7,9 @@ export const metadata: Metadata = {
 };
 
 export default function AdminLayout({ children }: LayoutProps<"/admin">) {
-  return <div className="dark flex min-h-svh flex-1 bg-background text-foreground">{children}</div>;
+  return (
+    <div className="dark flex min-h-svh flex-1 bg-background text-foreground">
+      <AdminProviders>{children}</AdminProviders>
+    </div>
+  );
 }
