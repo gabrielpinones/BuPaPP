@@ -1,8 +1,8 @@
 import { OperationSettings } from '../db/models/index.js';
 import { AppError } from './errors.js';
 
-export async function loadSettings() {
-  const settings = await OperationSettings.findOne();
+export async function loadSettings(options = {}) {
+  const settings = await OperationSettings.findOne(options);
   if (!settings) {
     throw new AppError(
       500,

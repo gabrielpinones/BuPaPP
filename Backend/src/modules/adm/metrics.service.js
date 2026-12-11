@@ -8,6 +8,7 @@ import {
   TripDeviation,
   TripStop,
 } from '../../db/models/index.js';
+import { sequelize } from '../../db/connection.js';
 import { NotFoundError, ValidationError } from '../../shared/errors.js';
 import { loadSettings } from '../../shared/settings.js';
 import { logger } from '../../config/logger.js';
@@ -59,22 +60,31 @@ export async function getOperationSettings() {
 // así que cambia también para el histórico. El radio de paso y la
 // distancia mínima de solicitud quedan de solo lectura (supuesto, README).
 export async function updateOperationSettings(changes, adminUser) {
-  const settings = await loadSettings();
-  const stale = changes.staleLocationSeconds ?? settings.staleLocationSeconds;
-  const lost = changes.lostLocationSeconds ?? settings.lostLocationSeconds;
-  if (lost <= stale) {
-    throw new ValidationError('La ubicación perdida debe ser posterior a la atrasada', [
-      {
-        path: 'lostLocationSeconds',
-        message: `Debe ser mayor que staleLocationSeconds (${stale})`,
-      },
-    ]);
-  }
-  await settings.update({ ...changes, updatedBy: adminUser.id });
+  // Bloquear la fila serializa los PUT simultáneos: el segundo valida contra
+  // el valor ya confirmado del primero y no deja el par lost <= stale.
+  const result = await sequelize.transaction(async (transaction) => {
+    const settings = await loadSettings({
+      transaction,
+      lock: transaction.LOCK.NO_KEY_UPDATE,
+      order: [['id', 'ASC']],
+    });
+    const stale = changes.staleLocationSeconds ?? settings.staleLocationSeconds;
+    const lost = changes.lostLocationSeconds ?? settings.lostLocationSeconds;
+    if (lost <= stale) {
+      throw new ValidationError('La ubicación perdida debe ser posterior a la atrasada', [
+        {
+          path: 'lostLocationSeconds',
+          message: `Debe ser mayor que staleLocationSeconds (${stale})`,
+        },
+      ]);
+    }
+    await settings.update({ ...changes, updatedBy: adminUser.id }, { transaction });
+    return serializeSettings(settings);
+  });
   logger.info(
     `operation_settings actualizado por admin ${adminUser.id}: ${Object.keys(changes).join(', ')} (C04, C74)`,
   );
-  return serializeSettings(settings);
+  return result;
 }
 
 // C78: cumplimiento (completados sobre completados + cancelados), puntualidad
