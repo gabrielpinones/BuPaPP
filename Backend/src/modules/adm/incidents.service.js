@@ -42,6 +42,8 @@ const incidentSummary = (incident) => ({
   lineId: incident.Trip?.Route?.lineId ?? null,
   lineCode: incident.Trip?.Route?.Line?.code ?? null,
   reportedAt: incident.reportedAt,
+  reviewedBy: incident.reviewedBy,
+  reviewerName: incident.reviewer?.name ?? null,
   reviewedAt: incident.reviewedAt,
   resolvedAt: incident.resolvedAt,
   driversNotifiedAt: incident.driversNotifiedAt,
@@ -56,6 +58,7 @@ const incidentInclude = [
     include: [{ model: User, required: false, attributes: ['id', 'name'] }],
   },
   { model: Vehicle, required: false, attributes: ['id', 'identifier'] },
+  { model: User, as: 'reviewer', required: false, attributes: ['id', 'name'] },
   {
     model: Trip,
     required: false,
@@ -124,7 +127,7 @@ export async function reviewIncident(incidentId, { adminNote }, adminUser) {
     reviewedAt: new Date(),
     adminNote: adminNote ?? incident.adminNote,
   });
-  return incidentSummary(incident);
+  return incidentSummary(await loadIncident(incidentId));
 }
 
 // Se resuelve desde REVISADA o directo desde ABIERTA (ciclo de vida).
@@ -140,7 +143,7 @@ export async function resolveIncident(incidentId, { adminNote }, adminUser) {
     reviewedBy: incident.reviewedBy ?? adminUser.id,
     reviewedAt: incident.reviewedAt ?? new Date(),
   });
-  return incidentSummary(incident);
+  return incidentSummary(await loadIncident(incidentId));
 }
 
 // Una incidencia resuelta ya no amerita avisos, y un segundo aviso repetiría
@@ -281,6 +284,7 @@ const unregisteredSummary = (tripStop) => ({
   stopOrder: tripStop.stopOrder,
   passStatus: tripStop.passStatus,
   reviewedBy: tripStop.reviewedBy,
+  reviewerName: tripStop.reviewer?.name ?? null,
   reviewedAt: tripStop.reviewedAt,
   stop: tripStop.Stop
     ? { id: tripStop.Stop.id, code: tripStop.Stop.code, name: tripStop.Stop.name }
@@ -297,36 +301,39 @@ const unregisteredSummary = (tripStop) => ({
     : null,
 });
 
-export async function listUnregisteredTripStops(query) {
-  const { page, pageSize, limit, offset } = parsePagination(query);
-  const { rows, count } = await TripStop.findAndCountAll({
-    where: { passStatus: 'UNREGISTERED' },
+const unregisteredInclude = [
+  { model: Stop, required: true },
+  {
+    model: Trip,
+    required: true,
     include: [
-      { model: Stop, required: true },
       {
-        model: Trip,
+        model: Route,
         required: true,
+        include: [{ model: Line, required: true, attributes: ['id', 'code'] }],
+      },
+      {
+        model: Shift,
+        required: true,
+        attributes: ['driverId'],
         include: [
           {
-            model: Route,
+            model: Driver,
             required: true,
-            include: [{ model: Line, required: true, attributes: ['id', 'code'] }],
-          },
-          {
-            model: Shift,
-            required: true,
-            attributes: ['driverId'],
-            include: [
-              {
-                model: Driver,
-                required: true,
-                include: [{ model: User, required: true, attributes: ['name'] }],
-              },
-            ],
+            include: [{ model: User, required: true, attributes: ['name'] }],
           },
         ],
       },
     ],
+  },
+  { model: User, as: 'reviewer', required: false, attributes: ['id', 'name'] },
+];
+
+export async function listUnregisteredTripStops(query) {
+  const { page, pageSize, limit, offset } = parsePagination(query);
+  const { rows, count } = await TripStop.findAndCountAll({
+    where: { passStatus: 'UNREGISTERED' },
+    include: unregisteredInclude,
     order: [
       ['reviewedAt', 'ASC NULLS FIRST'], // PostgreSQL deja los NULL al final en ASC
       ['tripId', 'ASC'],
@@ -351,33 +358,6 @@ export async function reviewTripStop(tripStopId, adminUser) {
   }
   await tripStop.update({ reviewedBy: adminUser.id, reviewedAt: new Date() });
   return unregisteredSummary(
-    await TripStop.findByPk(tripStop.id, {
-      include: [
-        { model: Stop, required: true },
-        {
-          model: Trip,
-          required: true,
-          include: [
-            {
-              model: Route,
-              required: true,
-              include: [{ model: Line, required: true, attributes: ['id', 'code'] }],
-            },
-            {
-              model: Shift,
-              required: true,
-              attributes: ['driverId'],
-              include: [
-                {
-                  model: Driver,
-                  required: true,
-                  include: [{ model: User, required: true, attributes: ['name'] }],
-                },
-              ],
-            },
-          ],
-        },
-      ],
-    }),
+    await TripStop.findByPk(tripStop.id, { include: unregisteredInclude }),
   );
 }

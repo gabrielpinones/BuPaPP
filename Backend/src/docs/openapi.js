@@ -2825,7 +2825,8 @@ export const openapiDocument = {
         ],
         responses: {
           200: {
-            description: 'Lista paginada de incidencias, con driverName y vehicleIdentifier',
+            description:
+              'Lista paginada de incidencias, con driverName, vehicleIdentifier y el revisor (reviewedBy y reviewerName, null si nadie la revisó)',
           },
           401: { $ref: '#/components/responses/Unauthorized' },
           403: { description: 'Se requiere rol ADMIN' },
@@ -2840,7 +2841,10 @@ export const openapiDocument = {
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
         responses: {
-          200: { description: 'Detalle de la incidencia, con driverName y vehicleIdentifier' },
+          200: {
+            description:
+              'Detalle de la incidencia, con driverName, vehicleIdentifier y el revisor (reviewedBy y reviewerName, null si nadie la revisó)',
+          },
           401: { $ref: '#/components/responses/Unauthorized' },
           403: { description: 'Se requiere rol ADMIN' },
           404: { description: 'Incidencia no encontrada' },
@@ -2865,7 +2869,7 @@ export const openapiDocument = {
           },
         },
         responses: {
-          200: { description: 'Incidencia marcada como REVIEWED' },
+          200: { description: 'Incidencia marcada como REVIEWED, con reviewedBy y reviewerName' },
           401: { $ref: '#/components/responses/Unauthorized' },
           403: { description: 'Se requiere rol ADMIN' },
           404: { description: 'Incidencia no encontrada' },
@@ -2894,7 +2898,7 @@ export const openapiDocument = {
           },
         },
         responses: {
-          200: { description: 'Incidencia marcada como RESOLVED' },
+          200: { description: 'Incidencia marcada como RESOLVED, con reviewedBy y reviewerName' },
           401: { $ref: '#/components/responses/Unauthorized' },
           403: { description: 'Se requiere rol ADMIN' },
           404: { description: 'Incidencia no encontrada' },
@@ -2956,7 +2960,10 @@ export const openapiDocument = {
           { name: 'pageSize', in: 'query', schema: { type: 'integer', default: 20 } },
         ],
         responses: {
-          200: { description: 'Lista paginada de pasos sin registro' },
+          200: {
+            description:
+              'Lista paginada de pasos sin registro, con reviewedBy y reviewerName (null si no se revisó)',
+          },
           401: { $ref: '#/components/responses/Unauthorized' },
           403: { description: 'Se requiere rol ADMIN' },
         },
@@ -2970,7 +2977,9 @@ export const openapiDocument = {
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
         responses: {
-          200: { description: 'Paradero revisado (reviewedBy y reviewedAt registrados)' },
+          200: {
+            description: 'Paradero revisado (reviewedBy, reviewerName y reviewedAt registrados)',
+          },
           401: { $ref: '#/components/responses/Unauthorized' },
           403: { description: 'Se requiere rol ADMIN' },
           404: { description: 'Registro de paradero no encontrado' },

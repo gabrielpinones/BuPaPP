@@ -3357,7 +3357,7 @@ paths:
               - "ROUTE"
       responses:
         "200":
-          description: "Lista paginada de incidencias, con driverName y vehicleIdentifier"
+          description: "Lista paginada de incidencias, con driverName, vehicleIdentifier y el revisor (reviewedBy y reviewerName, null si nadie la revisó)"
         "401":
           "$ref": "#/components/responses/Unauthorized"
         "403":
@@ -3378,7 +3378,7 @@ paths:
             type: "integer"
       responses:
         "200":
-          description: "Detalle de la incidencia, con driverName y vehicleIdentifier"
+          description: "Detalle de la incidencia, con driverName, vehicleIdentifier y el revisor (reviewedBy y reviewerName, null si nadie la revisó)"
         "401":
           "$ref": "#/components/responses/Unauthorized"
         "403":
@@ -3410,7 +3410,7 @@ paths:
                   maxLength: 1000
       responses:
         "200":
-          description: "Incidencia marcada como REVIEWED"
+          description: "Incidencia marcada como REVIEWED, con reviewedBy y reviewerName"
         "401":
           "$ref": "#/components/responses/Unauthorized"
         "403":
@@ -3445,7 +3445,7 @@ paths:
                   maxLength: 1000
       responses:
         "200":
-          description: "Incidencia marcada como RESOLVED"
+          description: "Incidencia marcada como RESOLVED, con reviewedBy y reviewerName"
         "401":
           "$ref": "#/components/responses/Unauthorized"
         "403":
@@ -3525,7 +3525,7 @@ paths:
             default: 20
       responses:
         "200":
-          description: "Lista paginada de pasos sin registro"
+          description: "Lista paginada de pasos sin registro, con reviewedBy y reviewerName (null si no se revisó)"
         "401":
           "$ref": "#/components/responses/Unauthorized"
         "403":
@@ -3546,7 +3546,7 @@ paths:
             type: "integer"
       responses:
         "200":
-          description: "Paradero revisado (reviewedBy y reviewedAt registrados)"
+          description: "Paradero revisado (reviewedBy, reviewerName y reviewedAt registrados)"
         "401":
           "$ref": "#/components/responses/Unauthorized"
         "403":
