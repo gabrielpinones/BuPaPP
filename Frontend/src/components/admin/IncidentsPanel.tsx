@@ -19,7 +19,7 @@ import {
 } from '@/services/admin/incidents';
 import { ApiError } from '@/services/api';
 
-import { Empty, PagedFooter } from './async';
+import { Empty, PagedFooter, Subtitle } from './async';
 import { IncidentDetail } from './IncidentDetail';
 import { incidentErrorText, notifyText } from './incidentRules';
 import { dayTime, INCIDENT_STATUS, INCIDENT_TYPE, SEVERITY } from './labels';
@@ -60,8 +60,14 @@ function NoticeBanner({ notice }: { notice: Notice }) {
   );
 }
 
-export default function IncidentsPanel({ onChanged }: SectionBodyProps) {
+export default function IncidentsPanel({ onChanged, focus }: SectionBodyProps) {
   const [tab, setTab] = useState<Tab>('incidents');
+  // Un aviso que apunta a una incidencia vuelve a la pestaña donde se fija.
+  const [seenFocus, setSeenFocus] = useState(focus);
+  if (seenFocus !== focus) {
+    setSeenFocus(focus);
+    if (focus?.incidentId !== undefined) setTab('incidents');
+  }
 
   return (
     <View style={styles.wrapper}>
@@ -79,7 +85,7 @@ export default function IncidentsPanel({ onChanged }: SectionBodyProps) {
       </View>
       {/* Las dos quedan montadas: cambiar de pestaña no pierde las páginas cargadas ni el filtro. */}
       <View style={tab !== 'incidents' && styles.hidden}>
-        <IncidentList onChanged={onChanged} />
+        <IncidentList onChanged={onChanged} focus={focus} />
       </View>
       <View style={tab !== 'unregistered' && styles.hidden}>
         <UnregisteredStops />
@@ -88,7 +94,7 @@ export default function IncidentsPanel({ onChanged }: SectionBodyProps) {
   );
 }
 
-function IncidentList({ onChanged }: SectionBodyProps) {
+function IncidentList({ onChanged, focus }: SectionBodyProps) {
   const theme = useTheme();
   const [filter, setFilter] = useState<Filter>('OPEN');
   const current = FILTERS.find((f) => f.key === filter) ?? FILTERS[0];
@@ -119,7 +125,10 @@ function IncidentList({ onChanged }: SectionBodyProps) {
     setNotice(null);
   };
 
-  const lostNotice = notice && !items.some((i) => i.id === noticeId) ? notice : null;
+  const pinnedId = focus?.incidentId;
+  const visible = pinnedId === undefined ? items : items.filter((i) => i.id !== pinnedId);
+  const lostNotice =
+    notice && noticeId !== pinnedId && !items.some((i) => i.id === noticeId) ? notice : null;
 
   const body = () => {
     if (loading) {
@@ -135,12 +144,16 @@ function IncidentList({ onChanged }: SectionBodyProps) {
         />
       );
     }
-    if (items.length === 0) {
-      return <Empty text={current.empty} />;
+    if (visible.length === 0) {
+      return (
+        <Empty
+          text={items.length > 0 ? 'No hay otras incidencias con este estado.' : current.empty}
+        />
+      );
     }
     return (
       <>
-        {items.map((i) => (
+        {visible.map((i) => (
           <IncidentItem
             key={i.id}
             incident={i}
@@ -185,6 +198,18 @@ function IncidentList({ onChanged }: SectionBodyProps) {
         ))}
       </View>
       {lostNotice && <NoticeBanner notice={lostNotice} />}
+      {pinnedId !== undefined && (
+        <PinnedIncident
+          key={pinnedId}
+          id={pinnedId}
+          notice={notice && noticeId === pinnedId ? notice : null}
+          busy={busy}
+          actOn={actOn}
+          askConfirm={askConfirm}
+          setNotice={setNotice}
+          onChanged={replace}
+        />
+      )}
       {body()}
       <ConfirmDialog
         visible={confirm?.open ?? false}
@@ -196,6 +221,82 @@ function IncidentList({ onChanged }: SectionBodyProps) {
         onConfirm={() => confirm?.onConfirm()}
         onCancel={() => askConfirm(null)}
       />
+    </View>
+  );
+}
+
+const pinnedErrorText = (e: unknown) => {
+  if (e instanceof ApiError) return e.status === 404 ? 'La incidencia ya no existe.' : e.message;
+  return 'No se pudo cargar la incidencia.';
+};
+
+// Incidencia abierta desde un aviso: va fija arriba de la lista, con su detalle desplegado.
+function PinnedIncident({
+  id,
+  notice,
+  busy,
+  actOn,
+  askConfirm,
+  setNotice,
+  onChanged,
+}: {
+  id: number;
+  notice: Notice | null;
+  busy: boolean;
+  actOn: (id: number) => Run;
+  askConfirm: (next: Confirm | null) => void;
+  setNotice: (notice: Notice | null) => void;
+  onChanged: (next: AdminIncident) => void;
+}) {
+  const [state, setState] = useState<{ data: AdminIncident | null; error: string | null }>({
+    data: null,
+    error: null,
+  });
+  const [open, setOpen] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    getIncident(id).then(
+      (data) => {
+        if (active) setState({ data, error: null });
+      },
+      (e: unknown) => {
+        if (active) setState({ data: null, error: pinnedErrorText(e) });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [id]);
+
+  if (state.error) {
+    return <Banner variant="error" icon={BANNER_ICONS.error} title={state.error} />;
+  }
+  if (!state.data) return null;
+
+  const apply = (next: AdminIncident) => {
+    setState({ data: next, error: null });
+    onChanged(next);
+  };
+
+  return (
+    <View style={styles.pinned}>
+      <Subtitle text="Incidencia del aviso" />
+      <IncidentItem
+        incident={state.data}
+        open={open}
+        notice={notice}
+        onToggle={() => setOpen(!open)}
+      >
+        <IncidentBody
+          id={id}
+          busy={busy}
+          actOn={actOn}
+          askConfirm={askConfirm}
+          setNotice={setNotice}
+          onChanged={apply}
+        />
+      </IncidentItem>
     </View>
   );
 }
@@ -374,5 +475,6 @@ const styles = StyleSheet.create({
     borderRadius: Radius.sm,
   },
   more: { marginTop: Spacing.three },
+  pinned: { gap: Spacing.two },
   hidden: { display: 'none' },
 });

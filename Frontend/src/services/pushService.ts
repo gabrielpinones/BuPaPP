@@ -9,6 +9,7 @@ export type RegisterForPushResult =
   | { status: 'skipped'; reason: string };
 
 export interface PushTapData {
+  notificationId?: number;
   relatedType?: string;
   relatedId?: number;
   type?: string;
@@ -32,18 +33,25 @@ function isPushEnvironmentSupported(): boolean {
   return Device.isDevice;
 }
 
+function finiteNumber(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return undefined;
+}
+
 function parseTapData(raw: Record<string, unknown> | undefined): PushTapData {
   if (!raw || typeof raw !== 'object') return {};
   const data: PushTapData = {};
+  const notificationId = finiteNumber(raw.notificationId);
+  if (notificationId !== undefined) data.notificationId = notificationId;
   if (typeof raw.relatedType === 'string' && raw.relatedType) {
     data.relatedType = raw.relatedType;
   }
-  if (typeof raw.relatedId === 'number' && Number.isFinite(raw.relatedId)) {
-    data.relatedId = raw.relatedId;
-  } else if (typeof raw.relatedId === 'string' && raw.relatedId.trim() !== '') {
-    const parsed = Number(raw.relatedId);
-    if (Number.isFinite(parsed)) data.relatedId = parsed;
-  }
+  const relatedId = finiteNumber(raw.relatedId);
+  if (relatedId !== undefined) data.relatedId = relatedId;
   if (typeof raw.type === 'string' && raw.type) {
     data.type = raw.type;
   }

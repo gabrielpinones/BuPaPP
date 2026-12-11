@@ -1,4 +1,5 @@
 import {
+  Bell,
   Bus,
   CalendarDays,
   Route,
@@ -13,11 +14,19 @@ export type AdminSection = {
   title: string;
   icon: LucideIcon;
   description: string;
-  count?: 'drivers' | 'vehicles' | 'activeShifts' | 'openIncidents';
+  count?: 'drivers' | 'vehicles' | 'activeShifts' | 'openIncidents' | 'unreadNotices';
   countSuffix?: string;
 };
 
 export const ADMIN_SECTIONS: AdminSection[] = [
+  {
+    id: 'notices',
+    title: 'Avisos',
+    icon: Bell,
+    description: 'Alertas de la operación.',
+    count: 'unreadNotices',
+    countSuffix: 'sin leer',
+  },
   {
     id: 'drivers',
     title: 'Conductores',

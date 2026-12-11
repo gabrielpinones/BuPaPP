@@ -10,9 +10,16 @@ export type PassengerNotificationType =
   | 'FAVORITE_LINE_REACTIVATED'
   | (string & {});
 
+export type AppNotificationType =
+  | PassengerNotificationType
+  | 'NEW_INCIDENT'
+  | 'VEHICLE_OUT_OF_SERVICE'
+  | 'LOCATION_STALE'
+  | 'SHIFT_NOT_STARTED';
+
 export interface AppNotification {
   id: number;
-  type: PassengerNotificationType;
+  type: AppNotificationType;
   message: string;
   payload: Record<string, unknown>;
   relatedType: NotificationRelatedType | (string & {});
@@ -25,7 +32,7 @@ export interface GetNotificationsParams {
   page?: number;
   pageSize?: number;
   unread?: boolean;
-  type?: PassengerNotificationType;
+  type?: AppNotificationType;
 }
 
 export interface DeleteNotificationResponse {
@@ -50,6 +57,10 @@ export function getNotifications(params: GetNotificationsParams = {}) {
 
 export function markNotificationRead(id: number) {
   return api.post<AppNotification>(`/notifications/${id}/read`);
+}
+
+export function markAllNotificationsRead() {
+  return api.post<{ updated: number }>('/notifications/read-all');
 }
 
 export function deleteNotification(id: number) {

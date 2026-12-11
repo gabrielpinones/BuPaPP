@@ -1,14 +1,17 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { unreadCountText, type AdminNoticeTarget } from '@/components/admin/adminNoticeRules';
 import ExpandableSection from '@/components/admin/ExpandableSection';
 import { LiveTripPanel } from '@/components/admin/LiveTripPanel';
 import { SECTION_BODIES } from '@/components/admin/SectionBodies';
 import { ADMIN_SECTIONS, type AdminSection } from '@/components/admin/sections';
 import { useAdminLive } from '@/components/admin/use-admin-live';
+import { useAdminPush } from '@/components/admin/use-admin-push';
 import type { MapMarker } from '@/components/map/types';
 import MapPanelLayout from '@/components/MapPanelLayout';
+import { useUnreadCount, useUnreadSync } from '@/components/notices';
 import { Banner, BANNER_ICONS, Card } from '@/components/ui';
 import { Spacing, Type } from '@/constants/theme';
 import { useKeyboardFocusRing } from '@/hooks/use-keyboard-focus-ring';
@@ -18,6 +21,8 @@ import { ApiError } from '@/services/api';
 import { useSession } from '@/services/session';
 
 type Summary = { drivers: number; vehicles: number; activeShifts: number; openIncidents: number };
+
+const LIVE_TRIP_ID = 'admin-live-trip';
 
 const hhmmss = (iso: string) =>
   new Date(iso).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -31,7 +36,11 @@ export default function AdminView() {
   const { vehicles, error: liveError } = useAdminLive();
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [focus, setFocus] = useState<{ incidentId?: number } | null>(null);
   const [selectedTrip, setSelectedTrip] = useState<number | null>(null);
+  // Cuenta las veces que un aviso abrió un viaje: cada una vuelve a llevar la vista al panel.
+  const [tripScroll, setTripScroll] = useState(0);
+  const unreadNotices = useUnreadCount();
   const [summaryKey, setSummaryKey] = useState(0);
   const refreshSummary = useCallback(() => setSummaryKey((k) => k + 1), []);
 
@@ -51,6 +60,32 @@ export default function AdminView() {
     };
   }, [summaryKey]);
 
+  useEffect(() => {
+    if (tripScroll === 0 || Platform.OS !== 'web' || typeof document === 'undefined') return;
+    document.getElementById(LIVE_TRIP_ID)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [tripScroll]);
+
+  const toggleSection = (id: string) => {
+    setOpen(open === id ? null : id);
+    setFocus(null);
+  };
+
+  const openTarget = (target: AdminNoticeTarget) => {
+    if (!target) return;
+    if ('trip' in target) {
+      setOpen(null);
+      setFocus(null);
+      setSelectedTrip(target.trip);
+      setTripScroll((n) => n + 1);
+      return;
+    }
+    setOpen(target.section);
+    setFocus(target.section === 'incidents' ? { incidentId: target.incidentId } : null);
+  };
+
+  useUnreadSync();
+  useAdminPush(openTarget);
+
   const markers = useMemo<MapMarker[]>(
     () =>
       vehicles.map((v) => ({
@@ -67,8 +102,10 @@ export default function AdminView() {
     [vehicles],
   );
 
-  const countText = (s: AdminSection) =>
-    s.count ? (summary ? `${summary[s.count]} ${s.countSuffix ?? ''}` : '…') : null;
+  const countText = (s: AdminSection) => {
+    if (s.count === 'unreadNotices') return unreadCountText(unreadNotices);
+    return s.count ? (summary ? `${summary[s.count]} ${s.countSuffix ?? ''}` : '…') : null;
+  };
 
   return (
     <MapPanelLayout
@@ -99,7 +136,9 @@ export default function AdminView() {
         )}
 
         {selectedTrip !== null && (
-          <LiveTripPanel tripId={selectedTrip} onClose={() => setSelectedTrip(null)} />
+          <View nativeID={LIVE_TRIP_ID}>
+            <LiveTripPanel tripId={selectedTrip} onClose={() => setSelectedTrip(null)} />
+          </View>
         )}
 
         <Text role="heading" style={[Type.heading, { color: theme.text }]}>
@@ -135,9 +174,13 @@ export default function AdminView() {
               description={s.description}
               trailing={countText(s)}
               expanded={open === s.id}
-              onToggle={() => setOpen(open === s.id ? null : s.id)}
+              onToggle={() => toggleSection(s.id)}
             >
-              <Body onChanged={refreshSummary} />
+              <Body
+                onChanged={refreshSummary}
+                focus={focus ?? undefined}
+                onOpenTarget={openTarget}
+              />
             </ExpandableSection>
           );
         })}
