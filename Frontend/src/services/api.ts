@@ -18,6 +18,21 @@ export type Paged<T> = {
   total: number;
 };
 
+// Recorre las páginas en secuencia; maxPages evita un bucle si el total nunca se alcanza.
+export async function fetchAllPages<T>(
+  fetchPage: (page: number) => Promise<Paged<T>>,
+  maxPages = 20,
+): Promise<T[]> {
+  const items: T[] = [];
+  let page = 1;
+  for (;;) {
+    const res = await fetchPage(page);
+    items.push(...res.items);
+    if (items.length >= res.total || res.items.length === 0 || page >= maxPages) return items;
+    page += 1;
+  }
+}
+
 export interface AuthImageSource {
   uri: string;
   headers: Record<string, string>;

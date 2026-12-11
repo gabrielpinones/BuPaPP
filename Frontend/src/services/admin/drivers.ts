@@ -1,4 +1,4 @@
-import { api, qs, type Paged } from '@/services/api';
+import { api, fetchAllPages, qs, type Paged } from '@/services/api';
 
 export interface DriverRow {
   driverId: number;
@@ -51,7 +51,10 @@ export interface DriverChanges {
   phone?: string | null;
 }
 
-export const listDrivers = () => api.get<Paged<DriverRow>>(`/admin/drivers${qs({ pageSize: 50 })}`);
+export const listAllDrivers = () =>
+  fetchAllPages((page) =>
+    api.get<Paged<DriverRow>>(`/admin/drivers${qs({ pageSize: 100, page })}`),
+  );
 
 export const getAdminDriver = (id: number) => api.get<DriverDetail>(`/admin/drivers/${id}`);
 

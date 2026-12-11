@@ -5,12 +5,11 @@ import { ChoiceChip } from '@/components/driver/ChoiceChip';
 import { Spacing, Type } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { VehicleRow } from '@/services/admin';
-import { api, qs, type Paged } from '@/services/api';
+import { api, fetchAllPages, qs, type Paged } from '@/services/api';
 
-type Load = { status: 'loading' } | { status: 'error' } | { status: 'ready'; vehicles: VehicleRow[] };
+import { vehicleOptions } from './pickerRules';
 
-// El backend rechaza asignar vehículos en mantención o fuera de servicio.
-const ASSIGNABLE = ['OPERATIONAL', 'OPERATIONAL_WITH_OBSERVATIONS'];
+type Load = { status: 'loading' } | { status: 'error' } | { status: 'ready'; rows: VehicleRow[] };
 
 export function VehiclePicker({
   selected,
@@ -28,10 +27,11 @@ export function VehiclePicker({
 
   useEffect(() => {
     let active = true;
-    api
-      .get<Paged<VehicleRow>>(`/admin/vehicles${qs({ isEnabled: 'true', pageSize: 100 })}`)
-      .then((res) => {
-        if (active) setLoad({ status: 'ready', vehicles: res.items.filter((v) => ASSIGNABLE.includes(v.status)) });
+    fetchAllPages((page) =>
+      api.get<Paged<VehicleRow>>(`/admin/vehicles${qs({ isEnabled: 'true', pageSize: 100, page })}`),
+    )
+      .then((rows) => {
+        if (active) setLoad({ status: 'ready', rows });
       })
       .catch(() => {
         if (active) setLoad({ status: 'error' });
@@ -46,8 +46,8 @@ export function VehiclePicker({
   if (load.status === 'error')
     return <Text style={[Type.body, { color: theme.error }]}>No se pudo cargar la lista de vehículos.</Text>;
 
-  const vehicles = load.vehicles.filter((v) => v.id !== exclude);
-  if (vehicles.length === 0)
+  const options = vehicleOptions(load.rows, selected, exclude);
+  if (options.length === 0)
     return <Text style={[Type.body, { color: theme.textSecondary }]}>No hay vehículos operativos disponibles.</Text>;
 
   return (
@@ -57,12 +57,12 @@ export function VehiclePicker({
       pointerEvents={disabled ? 'none' : 'auto'}
       style={[styles.group, disabled && styles.disabled]}
     >
-      {vehicles.map((v) => (
+      {options.map((o) => (
         <ChoiceChip
-          key={v.id}
-          label={`${v.identifier} · ${v.licensePlate}`}
-          selected={selected === v.id}
-          onPress={() => onSelect(v.id)}
+          key={o.id}
+          label={o.label}
+          selected={selected === o.id}
+          onPress={() => onSelect(o.id)}
         />
       ))}
     </View>
