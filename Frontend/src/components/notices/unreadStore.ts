@@ -35,6 +35,7 @@ export function getSessionKey(
 ): string | null {
   if (status === 'user' && user) return `user:${user.id}`;
   if (status === 'guest' && guest) return `guest:${guest.guestSessionId}`;
+  if (status === 'admin' && user) return `admin:${user.id}`;
   return null;
 }
 

@@ -25,16 +25,19 @@ export default function TabsLayout() {
     return () => setColorSchemeChoice('auto');
   }, [status]);
 
+  // El admin registra su push en AdminView; con su clave este efecto correría antes del Redirect.
+  const pushSessionKey = status === 'user' || status === 'guest' ? sessionKey : null;
+
   // Registra el dispositivo para push una vez por sesión (en web o sin permiso responde skipped).
   useEffect(() => {
-    if (!sessionKey) {
+    if (!pushSessionKey) {
       registeredSessionRef.current = null;
       return;
     }
-    if (registeredSessionRef.current === sessionKey) return;
-    registeredSessionRef.current = sessionKey;
+    if (registeredSessionRef.current === pushSessionKey) return;
+    registeredSessionRef.current = pushSessionKey;
     registerForPush().catch(() => {});
-  }, [sessionKey]);
+  }, [pushSessionKey]);
 
   useEffect(() => {
     if (status !== 'user' && status !== 'guest') return;
