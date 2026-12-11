@@ -475,7 +475,12 @@ describe('avisos de incidencia a los administradores', () => {
     const reported = await report();
     expect(reported.status).toBe(201);
     const payload = await event;
-    expect(payload).toMatchObject({ type: 'NEW_INCIDENT', relatedId: reported.body.id });
+    // El cliente cuenta los avisos en vivo solo si readAt llega como null.
+    expect(payload).toMatchObject({
+      type: 'NEW_INCIDENT',
+      relatedId: reported.body.id,
+      readAt: null,
+    });
     await flushDeliveries();
   });
 
