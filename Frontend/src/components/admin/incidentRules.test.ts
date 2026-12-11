@@ -31,6 +31,8 @@ const incident = (overrides: Partial<AdminIncident> = {}): AdminIncident => ({
   lineId: 5,
   lineCode: 'L1',
   reportedAt: '2026-01-01T10:00:00Z',
+  reviewedBy: null,
+  reviewerName: null,
   reviewedAt: null,
   resolvedAt: null,
   driversNotifiedAt: null,
@@ -44,6 +46,7 @@ const unregistered = (overrides: Partial<UnregisteredStop> = {}): UnregisteredSt
   stopOrder: 2,
   passStatus: 'UNREGISTERED',
   reviewedBy: null,
+  reviewerName: null,
   reviewedAt: null,
   stop: { id: 7, code: 'P-07', name: 'Plaza' },
   trip: {
@@ -189,6 +192,11 @@ test('incidentTimeline: solo reportada da una línea', () => {
   assert.deepEqual(incidentTimeline(incident(), fmt), ['Reportada el <2026-01-01T10:00:00Z>']);
 });
 
+test('incidentTimeline: revisada con nombre muestra quién', () => {
+  const lines = incidentTimeline(incident({ reviewedAt: 'r', reviewerName: 'Eva' }), fmt);
+  assert.equal(lines[1], 'Revisada por Eva el <r>');
+});
+
 test('incidentTimeline: todos los hitos salen en orden', () => {
   const lines = incidentTimeline(
     incident({
@@ -227,6 +235,13 @@ test('unregisteredDetail: revisado muestra la fecha', () => {
   assert.equal(
     unregisteredDetail(unregistered({ reviewedAt: 'x' }), fmt),
     'Línea L1 · Ana · viaje #10 · Revisado el <x>',
+  );
+});
+
+test('unregisteredDetail: revisado con nombre muestra quién', () => {
+  assert.equal(
+    unregisteredDetail(unregistered({ reviewedAt: 'x', reviewedBy: 9, reviewerName: 'Eva' }), fmt),
+    'Línea L1 · Ana · viaje #10 · Revisado por Eva el <x>',
   );
 });
 
