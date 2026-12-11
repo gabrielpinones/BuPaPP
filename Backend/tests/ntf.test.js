@@ -361,6 +361,158 @@ describe('bandeja de avisos (NTF-01 a NTF-03, C82)', () => {
   });
 });
 
+describe('marcar todos los avisos como leídos', () => {
+  const READ_AT = new Date('2026-01-15T10:00:00.000Z');
+  let owner;
+  let ownerToken;
+  let neighbor;
+  let neighborToken;
+  let alreadyRead;
+  let neighborNotice;
+
+  beforeAll(async () => {
+    owner = await createUser({
+      email: 'todos.leidos@voybus.cl',
+      name: 'Admin Lector',
+      role: 'ADMIN',
+    });
+    neighbor = await createUser({
+      email: 'todos.vecino@voybus.cl',
+      name: 'Admin Vecino',
+      role: 'ADMIN',
+    });
+    ownerToken = await login(owner.email, PASSWORD);
+    neighborToken = await login(neighbor.email, PASSWORD);
+    const make = (userId, dedupKey, readAt = null) =>
+      Notification.create({
+        userId,
+        type: 'NEW_INCIDENT',
+        message: `Aviso ${dedupKey}`,
+        payload: {},
+        relatedType: 'line',
+        relatedId: lineId,
+        dedupKey,
+        readAt,
+      });
+    await make(owner.id, 'read-all-1');
+    await make(owner.id, 'read-all-2');
+    await make(owner.id, 'read-all-3');
+    alreadyRead = await make(owner.id, 'read-all-old', READ_AT);
+    neighborNotice = await make(neighbor.id, 'read-all-neighbor');
+  });
+
+  it('exige sesión', async () => {
+    const response = await agent().post('/api/v1/notifications/read-all');
+    expect(response.status).toBe(401);
+  });
+
+  it('marca como leídas solo las propias y conserva la fecha de las ya leídas', async () => {
+    const response = await post('/api/v1/notifications/read-all', ownerToken);
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ updated: 3 });
+
+    const mine = await noticesOf({ userId: owner.id });
+    expect(mine.every((notice) => notice.readAt !== null)).toBe(true);
+    await alreadyRead.reload();
+    expect(alreadyRead.readAt.toISOString()).toBe(READ_AT.toISOString());
+    await neighborNotice.reload();
+    expect(neighborNotice.readAt).toBeNull();
+  });
+
+  it('es idempotente: la segunda llamada no actualiza nada', async () => {
+    const response = await post('/api/v1/notifications/read-all', ownerToken);
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ updated: 0 });
+  });
+
+  it('el contador de no leídos queda en 0', async () => {
+    const unread = await get('/api/v1/notifications?unread=true', ownerToken);
+    expect(unread.body.total).toBe(0);
+    const neighborUnread = await get('/api/v1/notifications?unread=true', neighborToken);
+    expect(neighborUnread.body.total).toBe(1);
+  });
+
+  it('el invitado lo usa y solo toca los avisos de su sesión', async () => {
+    const guest = await newGuest();
+    const guestSessionId = guestIdOf(guest);
+    const otherGuest = await newGuest();
+    const otherGuestSessionId = guestIdOf(otherGuest);
+    await notifyGuests({
+      guestSessionIds: [guestSessionId, otherGuestSessionId],
+      type: 'STOP_NEXT',
+      message: 'Tu paradero es el siguiente',
+      relatedType: 'trip',
+      relatedId: seedTrip.id,
+      dedupKey: 'guest-read-all',
+    });
+    const response = await post('/api/v1/notifications/read-all', guest);
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ updated: 1 });
+    const [mine] = await noticesOf({ guestSessionId });
+    expect(mine.readAt).not.toBeNull();
+    const [theirs] = await noticesOf({ guestSessionId: otherGuestSessionId });
+    expect(theirs.readAt).toBeNull();
+  });
+});
+
+describe('avisos de incidencia a los administradores', () => {
+  const report = () =>
+    agent()
+      .post('/api/v1/driver/incidents')
+      .set(auth(carolinaToken))
+      .field('type', 'ROUTE')
+      .field('severity', 'MEDIUM')
+      .field('description', 'Desvío por evento masivo en el centro');
+
+  it('un admin conectado por socket recibe notification:new con NEW_INCIDENT', async () => {
+    const socket = connectSocket(admin);
+    await new Promise((resolve) => socket.on('connect', resolve));
+    const event = waitForEvent(
+      socket,
+      'notification:new',
+      (payload) => payload.type === 'NEW_INCIDENT',
+    );
+    const reported = await report();
+    expect(reported.status).toBe(201);
+    const payload = await event;
+    expect(payload).toMatchObject({ type: 'NEW_INCIDENT', relatedId: reported.body.id });
+    await flushDeliveries();
+  });
+
+  it('un admin no ve los avisos de otro admin', async () => {
+    const other = await createUser({
+      email: 'ajeno.avisos@voybus.cl',
+      name: 'Admin Ajeno',
+      role: 'ADMIN',
+    });
+    const otherToken = await login(other.email, PASSWORD);
+    const reported = await report();
+    expect(reported.status).toBe(201);
+    const [mineForOther] = await noticesOf({
+      userId: other.id,
+      type: 'NEW_INCIDENT',
+      relatedId: reported.body.id,
+    });
+    const [mineForAdmin] = await noticesOf({
+      userId: adminUser.id,
+      type: 'NEW_INCIDENT',
+      relatedId: reported.body.id,
+    });
+    expect(mineForOther.id).not.toBe(mineForAdmin.id);
+
+    const seenByOther = await get('/api/v1/notifications?pageSize=100', otherToken);
+    const seenByAdmin = await get('/api/v1/notifications?pageSize=100', admin);
+    const otherIds = seenByOther.body.items.map((item) => item.id);
+    const adminIds = seenByAdmin.body.items.map((item) => item.id);
+    expect(otherIds).toContain(mineForOther.id);
+    expect(otherIds).not.toContain(mineForAdmin.id);
+    expect(adminIds).toContain(mineForAdmin.id);
+    expect(adminIds).not.toContain(mineForOther.id);
+    const read = await post(`/api/v1/notifications/${mineForAdmin.id}/read`, otherToken);
+    expect(read.status).toBe(404);
+  });
+});
+
 describe('tokens de push (C02, C16)', () => {
   const token = 'ExponentPushToken[ntf-token-uno]';
 
