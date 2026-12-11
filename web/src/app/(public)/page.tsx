@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/seo";
 
 import { Faq } from "@/components/landing/Faq";
 import { Features } from "@/components/landing/Features";
@@ -6,12 +6,13 @@ import { FinalCta } from "@/components/landing/FinalCta";
 import { Hero } from "@/components/landing/Hero";
 import { Screenshots } from "@/components/landing/Screenshots";
 
-export const metadata: Metadata = {
-  title: { absolute: "VoyBus · Buses de Antofagasta en tiempo real" },
+export const metadata = pageMetadata({
+  title: "VoyBus · Buses de Antofagasta en tiempo real",
+  absoluteTitle: true,
   description:
     "Mira en el mapa los buses de Antofagasta en tiempo real, pide la parada desde el teléfono y recibe un aviso cuando tu paradero sea el próximo.",
-  alternates: { canonical: "/" },
-};
+  path: "/",
+});
 
 export default function Home() {
   return (
