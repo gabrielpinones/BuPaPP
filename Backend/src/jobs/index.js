@@ -2,7 +2,7 @@ import cron from 'node-cron';
 import { BUSINESS_TIMEZONE } from '../config/constants.js';
 import { logger } from '../config/logger.js';
 import { autoCloseTrips, markShiftsNotPerformed } from '../modules/veh/jobs.js';
-import { purgeUnverifiedAccounts } from '../modules/acc/jobs.service.js';
+import { purgeExpiredGuestSessions, purgeUnverifiedAccounts } from '../modules/acc/jobs.service.js';
 import {
   detectLostLocation,
   detectShiftsNotStarted,
@@ -21,6 +21,7 @@ import {
 // - C82: purga diaria de avisos de más de 90 días (03:00 hora de Chile).
 // - Purga diaria de las cuentas sin verificar a las 48 h (03:05).
 // - Purga diaria de los tokens de push sin verse en 90 días (03:10).
+// - Purga diaria de las sesiones de invitado vencidas hace más de 30 días (03:15).
 // Cada minuto basta: ninguna es sensible al segundo.
 
 async function run(name, fn) {
@@ -49,6 +50,9 @@ export function startJobs() {
     cron.schedule('10 3 * * *', () => run('purgeStalePushTokens', purgeStalePushTokens), {
       timezone: BUSINESS_TIMEZONE,
     }),
+    cron.schedule('15 3 * * *', () => run('purgeExpiredGuestSessions', purgeExpiredGuestSessions), {
+      timezone: BUSINESS_TIMEZONE,
+    }),
   ];
   return () => tasks.forEach((task) => task.stop());
 }
@@ -58,6 +62,7 @@ export {
   detectLostLocation,
   detectShiftsNotStarted,
   markShiftsNotPerformed,
+  purgeExpiredGuestSessions,
   purgeOldNotifications,
   purgeStalePushTokens,
   purgeUnverifiedAccounts,

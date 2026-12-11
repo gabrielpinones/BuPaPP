@@ -31,6 +31,10 @@ export const ACTIVATION_LINK_HOURS = 72; // C07
 // el correo o el teléfono de su dueño real (propuesta equipo, hallazgo de la auditoría).
 export const UNVERIFIED_ACCOUNT_HOURS = 48;
 
+// Una sesión de invitado vencida se purga a los 30 días con sus vinculaciones,
+// solicitudes, avisos y tokens de push (propuesta equipo).
+export const GUEST_RETENTION_DAYS = 30;
+
 export const TOTP = { DIGITS: 6, STEP_SECONDS: 30, WINDOW: 1 }; // C13
 
 export const TWOFA_PENDING_MINUTES = 5; // vigencia del paso intermedio de 2FA (propuesta equipo)

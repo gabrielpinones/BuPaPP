@@ -7,6 +7,8 @@ import { rateLimit } from '../../shared/rateLimit.js';
 import { ForbiddenError, ValidationError } from '../../shared/errors.js';
 import { schemas } from './schemas.js';
 import * as profileService from './profile.service.js';
+import { deleteOwnAccount } from './account.service.js';
+import { verifyGoogleIdToken } from './google.js';
 import { listHistory } from './history.service.js';
 import { parseId } from '../../shared/params.js';
 
@@ -63,6 +65,23 @@ meRouter.delete('/photo', async (req, res, next) => {
     next(err);
   }
 });
+
+// Eliminar la cuenta propia (solo pasajero). La contraseña y el código 2FA cuentan en
+// el bloqueo del ingreso; además, un tope por IP de intentos fallidos.
+const deleteLimiter = rateLimit({ keyPrefix: 'me-delete', countFailuresOnly: true });
+meRouter.delete(
+  '/',
+  deleteLimiter,
+  validate({ body: schemas.accountDeletion }),
+  async (req, res, next) => {
+    try {
+      await deleteOwnAccount(req.auth.user, req.validated.body, { verifyGoogleIdToken });
+      res.status(204).end();
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 // Cambio de correo (C24): el nuevo se verifica antes de reemplazar al anterior.
 // Un solo cupo por IP para pedir y confirmar; el resto del control es por cuenta.

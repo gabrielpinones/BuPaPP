@@ -98,6 +98,13 @@ export const schemas = {
   profileUpdate: z.object({ name: name.optional(), alias: alias.nullable().optional() }),
   emailChangeRequest: z.object({ newEmail: email, password: z.string().min(1) }),
   emailChangeVerify: z.object({ code: code6 }),
+  // Eliminar la cuenta propia: qué campo exige depende del proveedor y del 2FA, y
+  // eso lo decide el servicio (EMAIL y PHONE: password; GOOGLE: idToken reciente).
+  accountDeletion: z.object({
+    password: z.string().min(1, 'La contraseña es obligatoria').optional(),
+    idToken: z.string().min(1).optional(),
+    code: code6.optional(),
+  }),
   preferences: z.object({
     theme: z.enum(['LIGHT', 'DARK', 'AUTO']),
     notificationsByType: z.record(z.string(), z.boolean()).optional(),

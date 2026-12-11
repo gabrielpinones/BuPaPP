@@ -655,6 +655,72 @@ export const openapiDocument = {
           409: { description: 'El alias ya está en uso' },
         },
       },
+      delete: {
+        tags: ['ACC'],
+        summary: 'Eliminar la cuenta propia (solo pasajero)',
+        description:
+          'Borra la cuenta y todo lo que cuelga de ella: vinculaciones y sus solicitudes de parada ' +
+          '(también una vinculación activa), avisos, favoritos, preferencias, tokens de push, ' +
+          'códigos y sesiones; después, la foto de perfil. Qué pide el cuerpo depende de la cuenta: ' +
+          'EMAIL y PHONE, `password`; GOOGLE, `idToken` reciente de la misma cuenta; con 2FA ' +
+          'activo, además `code` (TOTP de 6 dígitos). La contraseña y el código cuentan en el mismo ' +
+          'bloqueo del ingreso: 5 fallos bloquean la cuenta 15 min (429 ACCOUNT_LOCKED). Las ' +
+          'solicitudes fallidas tienen además un tope por IP (429 RATE_LIMITED).',
+        operationId: 'deleteMe',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  password: { type: 'string', description: 'Cuentas EMAIL y PHONE' },
+                  idToken: {
+                    type: 'string',
+                    description: 'Cuentas GOOGLE: ID token reciente de la misma cuenta',
+                  },
+                  code: {
+                    type: 'string',
+                    pattern: '^\\d{6}$',
+                    description: 'Código del autenticador, solo con 2FA activo',
+                  },
+                },
+              },
+              examples: {
+                email: {
+                  summary: 'Cuenta de correo o teléfono',
+                  value: { password: 'Clave#Segura9' },
+                },
+                google: { summary: 'Cuenta de Google', value: { idToken: 'eyJhbGciOi...' } },
+                twoFactor: {
+                  summary: 'Cuenta con 2FA',
+                  value: { password: 'Clave#Segura9', code: '123456' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          204: { description: 'Cuenta eliminada; el token deja de servir' },
+          400: {
+            description:
+              'Falta el campo que exige la cuenta (`password`, `idToken` o `code`) o su formato no es válido',
+          },
+          401: {
+            description:
+              'Sin sesión; la contraseña o el código del autenticador no son correctos; o el ID token de Google no es válido o es de otra cuenta',
+          },
+          403: {
+            description:
+              'Cuenta de conductor o administrador (las gestiona un administrador) o sesión de invitado',
+          },
+          429: {
+            description:
+              'Cuenta bloqueada por intentos fallidos (ACCOUNT_LOCKED) o tope por IP (RATE_LIMITED)',
+          },
+        },
+      },
     },
     '/me/photo': {
       post: {
