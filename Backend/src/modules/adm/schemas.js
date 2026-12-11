@@ -37,9 +37,13 @@ const stopCatalog = {
   accessibility: optionalText(200),
   landmark: optionalText(120),
   imageUrl: z
-    .url({ protocol: /^https?$/, error: 'URL http o https válida' })
-    .max(255)
-    .nullable()
+    .preprocess(
+      (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
+      z
+        .url({ protocol: /^https?$/, error: 'URL http o https válida' })
+        .max(255)
+        .nullable(),
+    )
     .optional(),
 };
 

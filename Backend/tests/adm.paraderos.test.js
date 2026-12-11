@@ -163,6 +163,10 @@ describe('esquemas de la ficha del paradero', () => {
     expect(parsed).toEqual({ description: null, imageUrl: null, amenities: null });
   });
 
+  it('una URL de imagen vacía borra el valor como los demás textos', () => {
+    expect(schemas.updateStop.parse({ imageUrl: '  ' })).toEqual({ imageUrl: null });
+  });
+
   it.each([
     ['sector desconocido', { sector: 'ESTE' }],
     ['URL sin http(s)', { imageUrl: 'ftp://example.org/a.jpg' }],
@@ -235,6 +239,24 @@ describe('alta y edición con la ficha', () => {
     expect(response.status).toBe(201);
     expect(Object.keys(response.body).sort()).toEqual(CONTRACT_KEYS);
     expect(response.body).toMatchObject({ sector: 'NORTE', amenities: [], imageUrl: null });
+  });
+
+  it('al mover un paradero sin indicar sector, lo recalcula según la latitud', async () => {
+    const created = await post('/api/v1/admin/stops', admin, {
+      code: 'MOV1',
+      name: 'Paradero que se mueve',
+      latitude: -23.59,
+      longitude: -70.38,
+    });
+    expect(created.body.sector).toBe('NORTE');
+    const moved = await patch(`/api/v1/admin/stops/${created.body.id}`, admin, { latitude: -23.7 });
+    expect(moved.status).toBe(200);
+    expect(moved.body.sector).toBe('SUR');
+    const explicit = await patch(`/api/v1/admin/stops/${created.body.id}`, admin, {
+      latitude: -23.59,
+      sector: 'CENTRO',
+    });
+    expect(explicit.body.sector).toBe('CENTRO');
   });
 
   it('crea y edita con la ficha completa; null borra y lo omitido se conserva', async () => {

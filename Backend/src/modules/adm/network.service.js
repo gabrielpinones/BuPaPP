@@ -251,6 +251,10 @@ export async function updateStop(stopId, { name, latitude, longitude, isActive, 
     latitude: latitude ?? stop.latitude,
     longitude: longitude ?? stop.longitude,
     isActive: isActive ?? stop.isActive,
+    ...(latitude !== undefined &&
+      catalog.sector === undefined && {
+        sector: sectorForLatitude(latitude),
+      }),
     ...pickCatalogFields(catalog),
   });
   return serializeAdminStop(stop);
