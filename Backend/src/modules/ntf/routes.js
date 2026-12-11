@@ -28,6 +28,14 @@ ntfRouter.get(
   },
 );
 
+ntfRouter.post('/notifications/read-all', requireAuth, async (req, res, next) => {
+  try {
+    res.json(await inbox.markAllAsRead(authScope(req)));
+  } catch (err) {
+    next(err);
+  }
+});
+
 ntfRouter.post(
   '/notifications/:id/read',
   requireAuth,

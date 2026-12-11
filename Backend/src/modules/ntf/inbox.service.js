@@ -43,6 +43,15 @@ export async function markAsRead(auth, id) {
   return serializeNotification(notification);
 }
 
+// Marca solo las no leídas del dueño: las ya leídas conservan su fecha.
+export async function markAllAsRead(auth) {
+  const [updated] = await Notification.update(
+    { readAt: new Date() },
+    { where: { ...ownerOf(auth), readAt: null } },
+  );
+  return { updated };
+}
+
 // C82: el usuario puede borrar sus avisos.
 export async function deleteNotification(auth, id) {
   const notification = await ownedNotification(auth, id);

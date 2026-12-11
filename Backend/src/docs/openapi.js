@@ -1880,7 +1880,7 @@ export const openapiDocument = {
         tags: ['NTF'],
         summary: 'Bandeja de avisos propia (NTF-01 a NTF-03)',
         description:
-          'Cuenta o invitado. Del más nuevo al más antiguo. `unread=true` sirve también para el contador de no leídos (`total`). Cada aviso trae `relatedType` y `relatedId` para abrir el viaje, la línea, el turno, el vehículo o la incidencia.',
+          'Cuenta o invitado. Del más nuevo al más antiguo. `unread=true` sirve también para el contador de no leídos (`total`); «marcar todos» (`POST /notifications/read-all`) lo deja en 0. Cada aviso trae `relatedType` y `relatedId` para abrir el viaje, la línea, el turno, el vehículo o la incidencia.',
         operationId: 'listNotifications',
         security: [{ bearerAuth: [] }],
         parameters: [
@@ -1892,6 +1892,31 @@ export const openapiDocument = {
         responses: {
           200: { description: 'Lista paginada de avisos' },
           400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+        },
+      },
+    },
+    '/notifications/read-all': {
+      post: {
+        tags: ['NTF'],
+        summary: 'Marcar todos los avisos propios como leídos',
+        description:
+          'Cuenta o invitado. Idempotente: solo actualiza los no leídos y conserva la fecha de los ya leídos. Sin cuerpo.',
+        operationId: 'markAllNotificationsRead',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: {
+            description: 'Cantidad de avisos que pasaron a leídos',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['updated'],
+                  properties: { updated: { type: 'integer' } },
+                },
+              },
+            },
+          },
           401: { $ref: '#/components/responses/Unauthorized' },
         },
       },
