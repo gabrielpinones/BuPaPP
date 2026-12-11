@@ -949,7 +949,7 @@ export const openapiDocument = {
         tags: ['RED'],
         summary: 'Listar líneas visibles (RED-01, C34)',
         description:
-          'Sin sesión, con límite por IP (600 por 15 min). Incluye inicio y término del recorrido de ida, y si la línea está «en horario» según la hora de Chile. Las desactivadas no aparecen; las suspendidas vienen con su motivo. No trae la geometría de los recorridos: está en el detalle de la línea.',
+          'Sin sesión, con límite por IP (600 por 15 min). Incluye inicio y término del recorrido de ida, y si la línea está «en horario» según la hora de Chile. Las desactivadas no aparecen; las suspendidas vienen con su motivo. Cada línea lista sus recorridos (id, sentido, activo y estado del trazado). No trae la geometría de los recorridos: está en el detalle de la línea.',
         operationId: 'listLines',
         responses: {
           200: {
@@ -3109,6 +3109,20 @@ export const openapiDocument = {
             properties: {
               start: { $ref: '#/components/schemas/StopRef' },
               end: { $ref: '#/components/schemas/StopRef' },
+            },
+          },
+          routes: {
+            type: 'array',
+            description:
+              'Recorridos de la línea, solo lo necesario para elegir uno; el detalle trae trazado, horarios y paraderos',
+            items: {
+              type: 'object',
+              properties: {
+                id: { type: 'integer' },
+                direction: { type: 'string', enum: ['OUTBOUND', 'INBOUND'] },
+                isActive: { type: 'boolean' },
+                geometryStatus: { type: 'string', enum: ['PENDING', 'READY', 'FAILED'] },
+              },
             },
           },
         },

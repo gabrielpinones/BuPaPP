@@ -113,6 +113,13 @@ export async function listLines({ statuses = PUBLIC_STATUSES } = {}) {
     expectedResumeAt: line.expectedResumeAt,
     inServiceNow: computeInServiceNow(line.Routes),
     endpoints: endpointsOf(line.Routes),
+    // El listado trae solo lo necesario para elegir recorrido.
+    routes: line.Routes.map((route) => ({
+      id: route.id,
+      direction: route.direction,
+      isActive: route.isActive,
+      geometryStatus: route.geometryStatus,
+    })),
   }));
 }
 
