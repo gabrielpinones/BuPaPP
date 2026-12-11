@@ -157,8 +157,9 @@ const faqs = [
     question: "¿Cómo elimino mi cuenta?",
     answer: (
       <p>
-        Hazlo desde la página{" "}
-        <Link href="/eliminar-cuenta">Eliminar cuenta</Link>. Allí se explica
+        En la app, entra a Perfil → Seguridad → Eliminar cuenta; se borra en
+        el momento. Si no puedes entrar, pídelo en la página{" "}
+        <Link href="/eliminar-cuenta">Eliminar cuenta</Link>, donde se explica
         qué datos se borran y cuáles se conservan.
       </p>
     ),

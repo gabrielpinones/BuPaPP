@@ -188,9 +188,10 @@ export const termsSections: readonly LegalSection[] = [
     body: (
       <>
         <p>
-          Puedes pedir la eliminación de tu cuenta cuando quieras desde la
-          página <Link href="/eliminar-cuenta">Eliminar cuenta</Link>. Es
-          permanente: pierdes favoritos, historial, preferencias y sesiones.
+          Puedes eliminar tu cuenta cuando quieras desde la app, en Perfil →
+          Seguridad → Eliminar cuenta, o pedirlo en la página{" "}
+          <Link href="/eliminar-cuenta">Eliminar cuenta</Link>. Es permanente:
+          pierdes favoritos, historial, preferencias y sesiones.
         </p>
         <p>
           Nosotros podemos deshabilitar o eliminar una cuenta que incumpla

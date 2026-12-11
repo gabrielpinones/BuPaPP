@@ -43,9 +43,10 @@ export const faq: FaqItem[] = [
   {
     id: "eliminar",
     question: "¿Cómo elimino mi cuenta?",
-    answer: "Puedes pedir que eliminemos tu cuenta y los datos asociados.",
+    answer:
+      "En la app, entra a Perfil → Seguridad → Eliminar cuenta. Se borra en el momento junto con tus datos.",
     link: {
-      lead: "Sigue los pasos de la página",
+      lead: "Si no puedes entrar a la app, pídelo en la página",
       href: "/eliminar-cuenta",
       label: "Eliminar cuenta",
     },

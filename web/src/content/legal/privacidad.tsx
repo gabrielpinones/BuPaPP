@@ -274,7 +274,7 @@ export const privacySections: readonly LegalSection[] = [
             <tbody>
               <tr>
                 <td className={cell}>Cuenta, preferencias y favoritos</td>
-                <td className={cell}>Mientras tengas la cuenta. Se eliminan hasta 30 días después de tu solicitud.</td>
+                <td className={cell}>Mientras tengas la cuenta. Si la eliminas desde la app, se borran en el momento*; si lo pides por la web o por correo, en un máximo de 30 días.</td>
               </tr>
               <tr>
                 <td className={cell}>Cuenta sin verificar</td>
@@ -286,7 +286,7 @@ export const privacySections: readonly LegalSection[] = [
               </tr>
               <tr>
                 <td className={cell}>Sesión de invitado</td>
-                <td className={cell}>Caduca a las 24 horas sin actividad*. Sus registros se borran como máximo a los 30 días.</td>
+                <td className={cell}>Caduca a las 24 horas sin actividad*. Sus registros se borran 30 días después*.</td>
               </tr>
               <tr>
                 <td className={cell}>Avisos recibidos</td>
@@ -324,15 +324,17 @@ export const privacySections: readonly LegalSection[] = [
     body: (
       <>
         <p>
-          Puedes pedir que eliminemos tu cuenta y los datos asociados en
-          cualquier momento desde{" "}
+          Puedes eliminar tu cuenta en cualquier momento desde la app, en
+          Perfil → Seguridad → Eliminar cuenta, y se borra en el momento. Si no
+          puedes entrar, pídelo en{" "}
           <Link href="/eliminar-cuenta">la página de eliminación de cuenta</Link>.
           Allí encuentras el procedimiento, qué se borra, qué se conserva y por
           qué.
         </p>
         <p>
           Si usas VoyBus como invitado, no hay cuenta que borrar: tu sesión
-          caduca sola a las 24 horas sin actividad.
+          caduca sola a las 24 horas sin actividad y sus registros se borran 30
+          días después.
         </p>
       </>
     ),

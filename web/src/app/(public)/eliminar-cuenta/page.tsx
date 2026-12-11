@@ -26,8 +26,8 @@ export default function EliminarCuentaPage() {
             Eliminar tu cuenta de VoyBus
           </h1>
           <p className="mt-4 text-lg leading-7 text-muted-foreground">
-            Aquí puedes pedir que borremos tu cuenta y los datos asociados.
-            Antes de hacerlo, revisa qué se elimina y qué se conserva.
+            Puedes eliminar tu cuenta desde la app o pedirlo aquí. Antes de
+            hacerlo, revisa qué se elimina y qué se conserva.
           </p>
         </header>
 
@@ -44,13 +44,27 @@ export default function EliminarCuentaPage() {
               </p>
               <p>
                 Si usas VoyBus como invitado, no tienes cuenta que eliminar: tu
-                sesión caduca sola a las 24 horas sin actividad.
+                sesión caduca sola a las 24 horas sin actividad y sus registros
+                se borran 30 días después.
+              </p>
+            </div>
+          </section>
+
+          <section aria-labelledby="desde-app-titulo">
+            <h2 id="desde-app-titulo" className={h2}>Desde la app</h2>
+            <div className={cn("mt-3", proseClass)}>
+              <p>
+                Entra a tu cuenta y ve a{" "}
+                <strong>Perfil → Seguridad → Eliminar cuenta</strong>. Te
+                pedimos tu contraseña, o que confirmes con Google si entras así,
+                y el código de verificación en dos pasos si lo tienes activado.
+                La cuenta se elimina en el momento.
               </p>
             </div>
           </section>
 
           <section aria-labelledby="procedimiento-titulo">
-            <h2 id="procedimiento-titulo" className={h2}>Cómo pedir la eliminación</h2>
+            <h2 id="procedimiento-titulo" className={h2}>Si no puedes entrar a la app</h2>
             <div className={cn("mt-3", proseClass)}>
               <ol>
                 <li>
