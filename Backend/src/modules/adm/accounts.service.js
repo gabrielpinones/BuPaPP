@@ -179,27 +179,35 @@ export async function setUserEnabled(targetUserId, enabled, { force }, adminUser
 
   const driver = await Driver.findByPk(user.id);
   let hadBlocking = false;
-  if (driver) {
-    const blocking = await findBlockingShifts({ driverId: driver.userId });
-    assertNoShiftInProgress(blocking);
-    if (blocking.length > 0 && !force) {
-      throw shiftsConflict(
-        blocking,
-        'Tiene turnos programados; revísalos o confirma con force=true para cancelarlos',
+  // El chequeo de turnos y el cambio de estado van en una sola transacción: un
+  // turno que arranca entre ambos dejaría la cuenta deshabilitada en pleno turno.
+  await sequelize.transaction(async (transaction) => {
+    if (driver) {
+      // Primero las filas de los turnos, como el orden global turno → conductor
+      // → vehículo de adm/shifts.service.js; startShift espera o ya se ve en curso.
+      const blocking = await findBlockingShifts(
+        { driverId: driver.userId },
+        { transaction, lock: transaction.LOCK.NO_KEY_UPDATE },
       );
-    }
-    if (blocking.length > 0) {
-      hadBlocking = true;
-      await sequelize.transaction(async (transaction) => {
+      assertNoShiftInProgress(blocking);
+      if (blocking.length > 0 && !force) {
+        throw shiftsConflict(
+          blocking,
+          'Tiene turnos programados; revísalos o confirma con force=true para cancelarlos',
+        );
+      }
+      if (blocking.length > 0) {
+        hadBlocking = true;
         await cancelShiftsCascade(
           blocking.map((shift) => shift.id),
           { transaction },
         );
-      });
+      }
     }
-  }
-  await user.update({ status: 'DISABLED' });
-  await revokeAllSessions(user.id); // C26: no inicia sesión y se revocan las sesiones
+    await user.update({ status: 'DISABLED' }, { transaction });
+    // C26: no inicia sesión y se revocan las sesiones
+    await revokeAllSessions(user.id, { transaction });
+  });
   logger.info(`Cuenta ${user.id} deshabilitada por admin ${adminUser.id}`);
   return { id: user.id, status: 'DISABLED', cancelledShifts: hadBlocking };
 }

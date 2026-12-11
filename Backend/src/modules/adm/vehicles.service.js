@@ -88,35 +88,45 @@ export async function updateVehicle(vehicleId, body, { force }, adminUser) {
   // C70/C71: con un turno en curso se rechaza sin force; con turnos
   // programados exige force=true, que los cancela y avisa a sus conductores.
   if (next.isEnabled === false && vehicle.isEnabled) {
-    const blocking = await findBlockingShifts({ vehicleId: vehicle.id });
-    assertNoShiftInProgress(blocking);
-    if (blocking.length > 0 && !force) {
-      throw shiftsConflict(
-        blocking,
-        'El vehículo tiene turnos programados; confirma con force=true para cancelarlos',
+    const { identifier } = vehicle; // el aviso nombra el vehículo como lo conocía el conductor
+    // Chequeo y deshabilitación en una sola transacción, bloqueando primero los
+    // turnos (orden turno → conductor → vehículo de adm/shifts.service.js): un
+    // turno que arranca a la vez espera o ya se ve en curso.
+    const blocking = await sequelize.transaction(async (transaction) => {
+      const found = await findBlockingShifts(
+        { vehicleId: vehicle.id },
+        { transaction, lock: transaction.LOCK.NO_KEY_UPDATE },
       );
-    }
-    if (blocking.length > 0) {
-      await sequelize.transaction(async (transaction) => {
+      assertNoShiftInProgress(found);
+      if (found.length > 0 && !force) {
+        throw shiftsConflict(
+          found,
+          'El vehículo tiene turnos programados; confirma con force=true para cancelarlos',
+        );
+      }
+      if (found.length > 0) {
         await cancelShiftsCascade(
-          blocking.map((shift) => shift.id),
+          found.map((shift) => shift.id),
           { transaction },
         );
-      });
-      for (const shift of blocking) {
-        await notifyUsers({
-          userIds: [shift.driverId],
-          type: 'ASSIGNMENT_CHANGED',
-          message: `Tu turno del ${shift.scheduledStart.toISOString()} fue cancelado: el vehículo ${vehicle.identifier} fue deshabilitado (C71)`,
-          payload: { shiftId: shift.id, vehicleId: vehicle.id },
-          relatedType: 'shift',
-          relatedId: shift.id,
-          dedupKey: `ASSIGNMENT_CHANGED:shift:${shift.id}:vehicle-disabled`,
-        });
       }
+      await vehicle.update(next, { transaction });
+      return found;
+    });
+    for (const shift of blocking) {
+      await notifyUsers({
+        userIds: [shift.driverId],
+        type: 'ASSIGNMENT_CHANGED',
+        message: `Tu turno del ${shift.scheduledStart.toISOString()} fue cancelado: el vehículo ${identifier} fue deshabilitado (C71)`,
+        payload: { shiftId: shift.id, vehicleId: vehicle.id },
+        relatedType: 'shift',
+        relatedId: shift.id,
+        dedupKey: `ASSIGNMENT_CHANGED:shift:${shift.id}:vehicle-disabled`,
+      });
     }
+  } else {
+    await vehicle.update(next);
   }
-  await vehicle.update(next);
   logger.info(`Vehículo ${vehicle.id} actualizado por admin ${adminUser.id}`);
   return serializeVehicle(vehicle);
 }

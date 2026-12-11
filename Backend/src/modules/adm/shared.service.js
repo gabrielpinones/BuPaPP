@@ -11,11 +11,13 @@ const affectedShift = (shift) => ({
 });
 
 // Turnos abiertos que afectan deshabilitar a un conductor o un vehículo (C71).
-export async function findBlockingShifts(where) {
+// `options` lleva la transacción y el bloqueo del llamador.
+export async function findBlockingShifts(where, options = {}) {
   return Shift.findAll({
     where: { ...where, status: ['SCHEDULED', 'IN_PROGRESS'] },
     attributes: ['id', 'driverId', 'scheduledStart', 'scheduledEnd', 'status'],
     order: [['scheduledStart', 'ASC']],
+    ...options,
   });
 }
 
