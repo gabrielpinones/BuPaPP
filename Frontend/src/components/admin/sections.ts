@@ -13,7 +13,7 @@ export type AdminSection = {
   title: string;
   icon: LucideIcon;
   description: string;
-  count?: 'drivers' | 'vehicles' | 'activeShifts';
+  count?: 'drivers' | 'vehicles' | 'activeShifts' | 'openIncidents';
   countSuffix?: string;
 };
 
@@ -53,6 +53,8 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     title: 'Incidentes',
     icon: TriangleAlert,
     description: 'Reportes de conductores y su revisión.',
+    count: 'openIncidents',
+    countSuffix: 'abiertas',
   },
   {
     id: 'settings',

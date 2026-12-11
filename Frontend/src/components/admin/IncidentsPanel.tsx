@@ -24,6 +24,7 @@ import { IncidentDetail } from './IncidentDetail';
 import { incidentErrorText, notifyText } from './incidentRules';
 import { dayTime, INCIDENT_STATUS, INCIDENT_TYPE, SEVERITY } from './labels';
 import UnregisteredStops from './UnregisteredStops';
+import type { SectionBodyProps } from './SectionBodies';
 import { usePagedList } from './use-paged-list';
 import { usePanelAction, useReloadable, type Confirm, type Notice } from './use-panel-action';
 
@@ -59,7 +60,7 @@ function NoticeBanner({ notice }: { notice: Notice }) {
   );
 }
 
-export default function IncidentsPanel() {
+export default function IncidentsPanel({ onChanged }: SectionBodyProps) {
   const [tab, setTab] = useState<Tab>('incidents');
 
   return (
@@ -78,7 +79,7 @@ export default function IncidentsPanel() {
       </View>
       {/* Las dos quedan montadas: cambiar de pestaña no pierde las páginas cargadas ni el filtro. */}
       <View style={tab !== 'incidents' && styles.hidden}>
-        <IncidentList />
+        <IncidentList onChanged={onChanged} />
       </View>
       <View style={tab !== 'unregistered' && styles.hidden}>
         <UnregisteredStops />
@@ -87,7 +88,7 @@ export default function IncidentsPanel() {
   );
 }
 
-function IncidentList() {
+function IncidentList({ onChanged }: SectionBodyProps) {
   const theme = useTheme();
   const [filter, setFilter] = useState<Filter>('OPEN');
   const current = FILTERS.find((f) => f.key === filter) ?? FILTERS[0];
@@ -109,6 +110,7 @@ function IncidentList() {
     replaceItem((item) => item.id === next.id, next, {
       moved: previous ? previous.status !== next.status : true,
     });
+    onChanged();
   };
 
   const changeFilter = (next: Filter) => {

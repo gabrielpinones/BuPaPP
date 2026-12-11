@@ -4,15 +4,17 @@ import type { GeometryStatus, RouteDirection } from '@/services/networkService';
 // ---------- resumen ----------
 
 export async function getAdminSummary() {
-  const [drivers, vehicles, activeShifts] = await Promise.all([
+  const [drivers, vehicles, activeShifts, openIncidents] = await Promise.all([
     api.get<Paged<unknown>>(`/admin/drivers${qs({ pageSize: 1 })}`),
     api.get<Paged<unknown>>(`/admin/vehicles${qs({ pageSize: 1 })}`),
     api.get<Paged<unknown>>(`/admin/shifts${qs({ status: 'IN_PROGRESS', pageSize: 1 })}`),
+    api.get<Paged<unknown>>(`/admin/incidents${qs({ status: 'OPEN', pageSize: 1 })}`),
   ]);
   return {
     drivers: drivers.total,
     vehicles: vehicles.total,
     activeShifts: activeShifts.total,
+    openIncidents: openIncidents.total,
   };
 }
 

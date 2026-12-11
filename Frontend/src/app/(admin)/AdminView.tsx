@@ -17,7 +17,7 @@ import { getAdminSummary, type LiveVehicle } from '@/services/admin';
 import { ApiError } from '@/services/api';
 import { useSession } from '@/services/session';
 
-type Summary = { drivers: number; vehicles: number; activeShifts: number };
+type Summary = { drivers: number; vehicles: number; activeShifts: number; openIncidents: number };
 
 const hhmmss = (iso: string) =>
   new Date(iso).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
