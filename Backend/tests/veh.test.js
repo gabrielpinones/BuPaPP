@@ -706,6 +706,7 @@ describe('incidencias (VEH-03, C61)', () => {
       order: [['id', 'DESC']],
     });
     expect(notice).toMatchObject({ relatedType: 'incident', relatedId: response.body.id });
+    expect(notice.message).toMatch(/^Nueva incidencia grave del recorrido en el bus \S+\.$/);
   });
 
   it('acepta la foto opcional (JPG/PNG, máximo 5 MB)', async () => {

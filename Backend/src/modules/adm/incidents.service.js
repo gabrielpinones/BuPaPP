@@ -16,6 +16,7 @@ import {
 import { sequelize } from '../../db/connection.js';
 import { AppError, ConflictError, NotFoundError } from '../../shared/errors.js';
 import { parsePagination, toPagedList } from '../../shared/pagination.js';
+import { SEVERITY_LABEL } from '../../shared/incidentLabels.js';
 import { logger } from '../../config/logger.js';
 import { notifyGuests, notifyUsers } from '../ntf/service.js';
 
@@ -198,7 +199,7 @@ export async function notifyDrivers(incidentId, adminUser) {
   const notified = await notifyUsers({
     userIds: driverIds,
     type: 'ROUTE_INCIDENT',
-    message: `Incidencia ${incident.severity} en tu recorrido: ${incident.description}`,
+    message: `Incidencia ${SEVERITY_LABEL[incident.severity]} en tu recorrido: ${incident.description}`,
     payload: { incidentId: incident.id, tripId: incident.tripId },
     relatedType: 'incident',
     relatedId: incident.id,
@@ -244,7 +245,7 @@ export async function notifyPassengers(incidentId, adminUser) {
   for (const favorite of favorites) userIds.add(favorite.userId);
 
   const message =
-    `Incidencia ${incident.severity} en la línea ${incident.Trip?.Route?.Line?.code ?? ''}: ${incident.description}`.trim();
+    `Incidencia ${SEVERITY_LABEL[incident.severity]} en la línea ${incident.Trip?.Route?.Line?.code ?? ''}: ${incident.description}`.trim();
   let notified = 0;
   if (userIds.size > 0) {
     notified += await notifyUsers({

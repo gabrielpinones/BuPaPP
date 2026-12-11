@@ -1379,6 +1379,9 @@ describe('incidencias y paraderos sin registro (ADM-04, ADM-05; C61, C73, C80)',
       where: { userId: drivers.segundo.id, type: 'ROUTE_INCIDENT', relatedId: fresh.body.id },
     });
     expect(segundoNotice).toBeTruthy();
+    expect(segundoNotice.message).toBe(
+      'Incidencia moderada en tu recorrido: Manifestación corta una pista',
+    );
     // El conductor del sentido opuesto no está en el mismo recorrido (C61).
     const vueltaNotice = await Notification.findOne({
       where: { userId: drivers.vuelta.id, type: 'ROUTE_INCIDENT', relatedId: fresh.body.id },
@@ -1443,6 +1446,9 @@ describe('incidencias y paraderos sin registro (ADM-04, ADM-05; C61, C73, C80)',
       where: { userId: passenger.id, type: 'ROUTE_INCIDENT', relatedId: fresh.body.id },
     });
     expect(passengerNotice).toBeTruthy(); // favorito de la línea
+    expect(passengerNotice.message).toMatch(
+      /^Incidencia leve en la línea \S+: Retraso leve por congestión$/,
+    );
     const linkedNotice = await Notification.findOne({
       where: { userId: drivers.carolina.id, type: 'ROUTE_INCIDENT', relatedId: fresh.body.id },
     });

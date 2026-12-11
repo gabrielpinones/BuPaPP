@@ -17,6 +17,7 @@ import { AppError, NotFoundError, ValidationError } from '../../shared/errors.js
 import { loadSettings } from '../../shared/settings.js';
 import { parsePagination, toPagedList } from '../../shared/pagination.js';
 import { writePhoto } from '../../shared/uploads.js';
+import { INCIDENT_TYPE_LABEL, SEVERITY_LABEL } from '../../shared/incidentLabels.js';
 import { notifyAdmins } from '../ntf/service.js';
 import { serializeIncident, serializeShift, serializeTripBrief } from './serializers.js';
 import { finishInProgressTrip, publishTripEnd } from './tripEnd.js';
@@ -539,7 +540,7 @@ export async function createIncident(driverId, { type, severity, description, ph
 
   await notifyAdmins({
     type: 'NEW_INCIDENT',
-    message: `Nueva incidencia ${type} de gravedad ${severity} del vehículo ${shift.Vehicle.identifier}.`,
+    message: `Nueva incidencia ${SEVERITY_LABEL[severity]} ${INCIDENT_TYPE_LABEL[type]} en el bus ${shift.Vehicle.identifier}.`,
     payload: {
       incidentId: incident.id,
       type,
