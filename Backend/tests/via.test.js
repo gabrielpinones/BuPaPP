@@ -244,7 +244,9 @@ describe('vinculación (VIA-01, C46)', () => {
     expect(unknown.status).toBe(404);
     expect(unknown.body.error.code).toBe('LINK_CODE_NOT_FOUND');
     expect((await preview('')).status).toBe(400);
-    expect((await agent().get('/api/v1/links/preview').query({ linkCode: 'VB-001' })).status).toBe(401);
+    expect((await agent().get('/api/v1/links/preview').query({ linkCode: 'VB-001' })).status).toBe(
+      401,
+    );
   });
 });
 
