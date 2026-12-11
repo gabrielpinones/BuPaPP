@@ -1,5 +1,5 @@
 import { Redirect, useRouter } from 'expo-router';
-import { Bell, CircleAlert, History, KeyRound, LogOut, ShieldCheck, Star, SunMoon, UserPen } from 'lucide-react-native';
+import { Bell, CircleAlert, History, KeyRound, LogOut, ShieldCheck, Star, SunMoon, Trash2, UserPen } from 'lucide-react-native';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
@@ -136,6 +136,12 @@ export default function ProfileScreen() {
       title: 'Verificación en dos pasos',
       subtitle: twoFactorOn ? 'Activada' : 'Desactivada',
       href: '/seguridad',
+    },
+    {
+      icon: Trash2,
+      title: 'Eliminar cuenta',
+      subtitle: 'Borra tu perfil, favoritos e historial',
+      href: '/eliminar-cuenta',
     },
   ];
 

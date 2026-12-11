@@ -113,6 +113,7 @@ const CREDENTIAL_ENDPOINTS = new Set([
   '/auth/2fa/disable',
   '/me/email',
   '/me/email/verify',
+  'DELETE /me',
 ]);
 
 async function request<T>(
@@ -179,7 +180,9 @@ async function request<T>(
     // es un dato mal escrito. Al cerrar sesión el vencimiento ya no importa.
     const code = data?.error?.code || data?.code;
     const sessionEnded =
-      code === 'SESSION_EXPIRED' ? endpoint !== '/auth/logout' : !CREDENTIAL_ENDPOINTS.has(endpoint);
+      code === 'SESSION_EXPIRED'
+        ? endpoint !== '/auth/logout'
+        : !CREDENTIAL_ENDPOINTS.has(endpoint) && !CREDENTIAL_ENDPOINTS.has(`${method} ${endpoint}`);
     if (
       response.status === 401 &&
       !hasCustomAuth &&
@@ -209,8 +212,8 @@ export const api = {
     request<T>(endpoint, 'PUT', body, options),
   patch: <T>(endpoint: string, body?: unknown, options?: RequestOptions) =>
     request<T>(endpoint, 'PATCH', body, options),
-  delete: <T>(endpoint: string, options?: RequestOptions) =>
-    request<T>(endpoint, 'DELETE', undefined, options),
+  delete: <T>(endpoint: string, options?: RequestOptions, body?: unknown) =>
+    request<T>(endpoint, 'DELETE', body, options),
   upload: <T>(
     endpoint: string,
     form: FormData,

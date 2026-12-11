@@ -1,6 +1,7 @@
 export { ACCOUNT_MAX_WIDTH, AccountScreen, type AccountScreenProps } from './AccountScreen';
 export { AccountRow, type AccountRowProps } from './AccountRow';
 export { Avatar, type AvatarProps } from './Avatar';
+export { DeleteAccountSection } from './DeleteAccountSection';
 export { EmailChangeSection, type EmailChangeSectionProps } from './EmailChangeSection';
 export { accountErrorMessage, type AccountAction } from './errors';
 export { NOTICE_TYPES, UNKNOWN_NOTICE } from './noticeTypes';

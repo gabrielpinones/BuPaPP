@@ -197,6 +197,17 @@ export function verifyEmailChange(code: string) {
   return api.post<User>('/me/email/verify', { code });
 }
 
+export interface DeleteAccountBody {
+  password?: string;
+  idToken?: string;
+  code?: string;
+}
+
+// 204 sin cuerpo. 401 clave o código incorrectos, 403 no es pasajero, 429 bloqueo o límite.
+export function deleteAccount(body: DeleteAccountBody) {
+  return api.delete<null>('/me', undefined, body);
+}
+
 export function getPreferences() {
   return api.get<UserPreferences>('/me/preferences');
 }
