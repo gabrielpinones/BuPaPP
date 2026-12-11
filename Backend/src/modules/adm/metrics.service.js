@@ -1,4 +1,4 @@
-import { Op, col, fn } from 'sequelize';
+import { Op, col, fn, literal } from 'sequelize';
 import { DateTime } from 'luxon';
 import {
   Incident,
@@ -258,6 +258,36 @@ export async function metrics(query) {
 const OVERVIEW_MONTHS = 12;
 const TOP_REQUESTED_STOPS = 8;
 
+// Altas de pasajeros por mes calendario de BUSINESS_TIMEZONE desde firstMonth.
+// En PostgreSQL agrupa en SQL (created_at es timestamptz, AT TIME ZONE lo pasa a
+// hora local con horario de verano). SQLite no maneja zonas horarias: agrupa en JS.
+async function passengerSignupsByMonth(passengerWhere, firstMonth) {
+  const where = { ...passengerWhere, createdAt: { [Op.gte]: firstMonth.toJSDate() } };
+  if (sequelize.getDialect() === 'postgres') {
+    const month = literal(
+      `to_char("created_at" AT TIME ZONE ${sequelize.escape(BUSINESS_TIMEZONE)}, 'YYYY-MM')`,
+    );
+    const rows = await User.findAll({
+      where,
+      attributes: [
+        [month, 'month'],
+        [fn('COUNT', col('id')), 'count'],
+      ],
+      group: [month],
+      raw: true,
+    });
+    return new Map(rows.map((row) => [row.month, Number(row.count)]));
+  }
+  const counts = new Map();
+  for (const passenger of await User.findAll({ where, attributes: ['createdAt'] })) {
+    const month = DateTime.fromJSDate(passenger.createdAt)
+      .setZone(BUSINESS_TIMEZONE)
+      .toFormat('yyyy-MM');
+    counts.set(month, (counts.get(month) ?? 0) + 1);
+  }
+  return counts;
+}
+
 // Resumen del panel web: paraderos por estado y sector, pasajeros (altas por mes
 // en BUSINESS_TIMEZONE, los últimos 12 meses con el actual, con ceros), los
 // paraderos más solicitados y las líneas activas.
@@ -271,21 +301,15 @@ export async function overview(now = new Date()) {
   const active = stops.filter((stop) => stop.isActive).length;
 
   const passengerWhere = { role: 'PASSENGER' };
-  const recentPassengers = await User.findAll({
-    where: { ...passengerWhere, createdAt: { [Op.gte]: firstMonth.toJSDate() } },
-    attributes: ['createdAt'],
-  });
   const byMonth = new Map(
     Array.from({ length: OVERVIEW_MONTHS }, (_, index) => [
       firstMonth.plus({ months: index }).toFormat('yyyy-MM'),
       0,
     ]),
   );
-  for (const passenger of recentPassengers) {
-    const month = DateTime.fromJSDate(passenger.createdAt)
-      .setZone(BUSINESS_TIMEZONE)
-      .toFormat('yyyy-MM');
-    if (byMonth.has(month)) byMonth.set(month, byMonth.get(month) + 1);
+  const signups = await passengerSignupsByMonth(passengerWhere, firstMonth);
+  for (const [month, count] of signups) {
+    if (byMonth.has(month)) byMonth.set(month, count);
   }
 
   const requestCount = fn('COUNT', col('id'));

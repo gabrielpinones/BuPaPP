@@ -1,5 +1,7 @@
 import { env } from '../../config/env.js';
 import { defineStop } from '../models/stop.js';
+import { logger } from '../../config/logger.js';
+import { haversineM } from '../../shared/geo.js';
 import { normalizeSearchText } from '../../modules/red/search.service.js';
 import { sectorForLatitude } from '../../shared/stopSector.js';
 import { seedsDemoData } from './002-demo-data.js';
@@ -9,10 +11,24 @@ import { STOP_CATALOG } from './data/stop-catalog.js';
 // hasta completar el catálogo de data/stop-catalog.js. Idempotente y seguro
 // sobre bases ya sembradas: busca por código, crea los que faltan y en los
 // existentes solo rellena los campos vacíos (no pisa lo que editó el admin, ni
-// nombre, coordenadas o sector). Como 002, define el modelo sobre la conexión
+// nombre, coordenadas o sector) y solo si el paradero coincide con la entrada:
+// mismo nombre normalizado o a menos de MATCH_RADIUS_M. Como 002, define el modelo sobre la conexión
 // del contexto de umzug.
 
+const MATCH_RADIUS_M = 150;
 const FILLABLE = ['description', 'address', 'amenities', 'accessibility', 'landmark', 'imageUrl'];
+
+function matchesEntry(stop, entry) {
+  if (normalizeSearchText(stop.name) === normalizeSearchText(entry.name)) return true;
+  return (
+    haversineM(
+      Number(stop.latitude),
+      Number(stop.longitude),
+      Number(entry.latitude),
+      Number(entry.longitude),
+    ) < MATCH_RADIUS_M
+  );
+}
 
 export async function up({ context: queryInterface }) {
   if (!seedsDemoData(env)) return;
@@ -31,6 +47,12 @@ export async function up({ context: queryInterface }) {
         searchText: normalizeSearchText(entry.code, entry.name),
         sector: sectorForLatitude(entry.latitude),
       });
+      continue;
+    }
+    if (!matchesEntry(stop, entry)) {
+      logger.warn(
+        `Seeder 003: el paradero ${entry.code} no coincide con el catálogo (nombre ni distancia); se omite su ficha`,
+      );
       continue;
     }
     const missing = Object.fromEntries(

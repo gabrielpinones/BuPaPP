@@ -9,6 +9,7 @@ import { Stop, StopRequest, User } from '../src/db/models/index.js';
 import { schemas } from '../src/modules/adm/schemas.js';
 import { up as seedStopCatalog } from '../src/db/seeders/003-stop-catalog.js';
 import { STOP_CATALOG } from '../src/db/seeders/data/stop-catalog.js';
+import { overview as overviewService } from '../src/modules/adm/metrics.service.js';
 import { seedDemoStats } from '../src/db/demoStats.js';
 import { BUSINESS_TIMEZONE } from '../src/config/constants.js';
 
@@ -339,6 +340,31 @@ describe('seeder 003 del catálogo', () => {
     expect(await Stop.count()).toBe(total);
     expect((await p01.reload()).description).toBe('Editada por el admin');
   });
+
+  it('no rellena la ficha de un paradero con el código pero otro nombre y lugar', async () => {
+    const p15 = await Stop.findOne({ where: { code: 'P15' } });
+    const original = {
+      name: p15.name,
+      latitude: p15.latitude,
+      longitude: p15.longitude,
+      description: p15.description,
+    };
+    await p15.update({
+      name: 'Otro paradero',
+      latitude: -23.7,
+      longitude: -70.42,
+      description: null,
+    });
+    const total = await Stop.count();
+    await seedStopCatalog({ context: sequelize.getQueryInterface() });
+    expect(await Stop.count()).toBe(total);
+    expect((await p15.reload()).description).toBeNull();
+
+    await p15.update({ name: 'AV. RENDIC / LATORRE' });
+    await seedStopCatalog({ context: sequelize.getQueryInterface() });
+    expect((await p15.reload()).description).toBeTruthy();
+    await p15.update(original);
+  });
 });
 
 describe('GET /admin/stats/overview', () => {
@@ -380,6 +406,18 @@ describe('GET /admin/stats/overview', () => {
     expect(after.passengers.newThisMonth).toBe(before.passengers.newThisMonth + 1);
     expect(after.passengersByMonth[11].count).toBe(before.passengersByMonth[11].count + 1);
     expect(after.passengersByMonth[8].count).toBe(before.passengersByMonth[8].count + 1);
+  });
+
+  it('asigna el mes en hora de Chile en los bordes (horario de verano)', async () => {
+    const now = new Date('2026-12-15T12:00:00Z');
+    const before = await overviewService(now);
+    await createPassenger('stats.borde1@voybus.cl', new Date('2026-12-01T02:59:00Z'));
+    await createPassenger('stats.borde2@voybus.cl', new Date('2026-12-01T03:00:00Z'));
+    const after = await overviewService(now);
+    const count = (body, month) => body.passengersByMonth.find((e) => e.month === month).count;
+    expect(count(after, '2026-11')).toBe(count(before, '2026-11') + 1);
+    expect(count(after, '2026-12')).toBe(count(before, '2026-12') + 1);
+    expect(after.passengersByMonth).toHaveLength(12);
   });
 
   it('los contadores por sector cambian al crear y al desactivar un paradero', async () => {
