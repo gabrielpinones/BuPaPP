@@ -13,6 +13,7 @@ import {
   Vehicle,
 } from '../src/db/models/index.js';
 import { BCRYPT_ROUNDS } from '../src/config/constants.js';
+import { getDriver } from '../src/modules/adm/accounts.service.js';
 import {
   cancelShift,
   cancelTrip,
@@ -389,5 +390,89 @@ describe('detalle de un turno (ADM-03)', () => {
     } finally {
       if (sqlite) await sequelize.query('PRAGMA reverse_unordered_selects = OFF');
     }
+  });
+});
+
+describe('detalle del conductor', () => {
+  let nextRut = 30000000;
+  const makeDriver = async () => {
+    const number = nextRut++;
+    const user = await User.create({
+      role: 'DRIVER',
+      name: `Conductor Detalle ${number}`,
+      email: `detalle.${number}@voybus.cl`,
+      authProvider: 'EMAIL',
+      passwordHash: await bcrypt.hash('Det#Clave123', BCRYPT_ROUNDS),
+      verifiedAt: new Date(),
+      termsAcceptedAt: new Date(),
+    });
+    await Driver.create({ userId: user.id, rut: `${number}-${number % 10}` });
+    return user;
+  };
+
+  it('lista los turnos por inicio programado ascendente aunque se hayan creado desordenados', async () => {
+    const user = await makeDriver();
+    const late = await makeShift(12, { driverId: user.id });
+    const early = await makeShift(3, { driverId: user.id });
+    const middle = await makeShift(9, { driverId: user.id });
+    const detail = await getDriver(user.id);
+    expect(detail.shifts.map((shift) => shift.id)).toEqual([early.id, middle.id, late.id]);
+  });
+
+  it('entrega los viajes de cada turno por secuencia aunque se hayan creado desordenados', async () => {
+    const user = await makeDriver();
+    const shift = await makeShift(9, { driverId: user.id });
+    for (const sequence of [3, 1, 2]) {
+      await Trip.create({
+        shiftId: shift.id,
+        routeId,
+        sequence,
+        scheduledStart: tomorrowAt(9, sequence * 10),
+      });
+    }
+    // Sin el pragma, el índice único (shift_id, sequence) ordena solo y la prueba no demuestra nada.
+    const sqlite = sequelize.getDialect() === 'sqlite';
+    if (sqlite) await sequelize.query('PRAGMA reverse_unordered_selects = ON');
+    try {
+      const detail = await getDriver(user.id);
+      expect(detail.shifts[0].trips.map((trip) => trip.sequence)).toEqual([1, 2, 3]);
+    } finally {
+      if (sqlite) await sequelize.query('PRAGMA reverse_unordered_selects = OFF');
+    }
+  });
+
+  it('un turno programado sin viajes devuelve trips vacío', async () => {
+    const user = await makeDriver();
+    const shift = await makeShift(9, { driverId: user.id });
+    const detail = await getDriver(user.id);
+    expect(detail.shifts).toHaveLength(1);
+    expect(detail.shifts[0]).toMatchObject({ id: shift.id, status: 'SCHEDULED', trips: [] });
+  });
+
+  it('no incluye los turnos finalizados ni cancelados', async () => {
+    const user = await makeDriver();
+    await makeShift(3, { driverId: user.id, status: 'FINISHED' });
+    await makeShift(9, { driverId: user.id, status: 'CANCELLED' });
+    const open = await makeShift(12, { driverId: user.id });
+    const detail = await getDriver(user.id);
+    expect(detail.shifts.map((shift) => shift.id)).toEqual([open.id]);
+  });
+
+  it('lista con su estado el viaje cancelado de un turno en curso', async () => {
+    const user = await makeDriver();
+    const shift = await makeShift(9, { driverId: user.id, status: 'IN_PROGRESS' });
+    const trip = await Trip.create({
+      shiftId: shift.id,
+      routeId,
+      sequence: 1,
+      scheduledStart: tomorrowAt(9, 10),
+      status: 'CANCELLED',
+    });
+    const detail = await getDriver(user.id);
+    expect(detail.shifts).toHaveLength(1);
+    expect(detail.shifts[0].status).toBe('IN_PROGRESS');
+    expect(detail.shifts[0].trips).toEqual([
+      expect.objectContaining({ id: trip.id, sequence: 1, status: 'CANCELLED' }),
+    ]);
   });
 });

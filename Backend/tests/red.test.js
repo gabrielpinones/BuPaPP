@@ -6,7 +6,14 @@ import { createMigrator, createSeeder } from '../src/db/migrator.js';
 import { createApp } from '../src/app.js';
 import { clearRateLimits } from '../src/shared/rateLimit.js';
 import { setRoutingProvider, RoutingProvider } from '../src/routing/index.js';
-import { FavoriteLine, Line, Route, RouteSchedule, Stop } from '../src/db/models/index.js';
+import {
+  FavoriteLine,
+  FavoriteStop,
+  Line,
+  Route,
+  RouteSchedule,
+  Stop,
+} from '../src/db/models/index.js';
 import { BUSINESS_TIMEZONE, NETWORK_RATE_LIMIT } from '../src/config/constants.js';
 import { env } from '../src/config/env.js';
 
@@ -525,5 +532,26 @@ describe('eliminar lo que sigue en uso (C69)', () => {
       .expect(409);
     expect(response.body.error.code).toBe('IN_USE');
     expect(await Line.findByPk(line.id)).not.toBeNull();
+  });
+
+  it('un paradero sin recorridos que alguien tiene en favoritos responde 409 IN_USE', async () => {
+    const stop = await Stop.create({
+      code: 'P97',
+      name: 'Paradero favorito',
+      latitude: -23.66,
+      longitude: -70.41,
+      searchText: 'p97 paradero favorito',
+    });
+    const driver = await agent()
+      .post('/api/v1/auth/login')
+      .send({ identifier: 'carolina.rojas@voybus.cl', password: process.env.ADMIN_SEED_PASSWORD });
+    await FavoriteStop.create({ userId: driver.body.user.id, stopId: stop.id });
+
+    const response = await agent()
+      .delete(`/api/v1/admin/stops/${stop.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(409);
+    expect(response.body.error.code).toBe('IN_USE');
+    expect(await Stop.findByPk(stop.id)).not.toBeNull();
   });
 });
