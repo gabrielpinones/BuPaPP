@@ -15,6 +15,7 @@
     "migrate": "node scripts/migrate.js",
     "migrate:undo": "node scripts/migrate.js --undo",
     "seed": "node scripts/seed.js",
+    "seed:demo-stats": "node scripts/seed-demo-stats.js",
     "simulate": "node scripts/simulate.js",
     "docs:export": "node scripts/export-openapi.js"
   },

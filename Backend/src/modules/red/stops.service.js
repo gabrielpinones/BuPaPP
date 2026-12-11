@@ -20,9 +20,8 @@ function serializeStop(stop, extra = {}) {
   };
 }
 
-// includeInactive es para el admin: entrega también los desactivados, con isActive.
-export async function listStops({ bbox, near, radiusM, q, includeInactive = false }) {
-  const where = includeInactive ? {} : { isActive: true };
+export async function listStops({ bbox, near, radiusM, q }) {
+  const where = { isActive: true };
   if (q) {
     // Coincidencia parcial sobre search_text, que está normalizado (minúsculas y
     // sin tildes, C38): el texto buscado se normaliza igual, porque LIKE solo
@@ -51,9 +50,7 @@ export async function listStops({ bbox, near, radiusM, q, includeInactive = fals
     return stops.map((entry) => serializeStop(entry.stop, { distanceM: entry.distanceM }));
   }
 
-  return stops.map((stop) =>
-    serializeStop(stop, includeInactive ? { isActive: stop.isActive } : {}),
-  );
+  return stops.map((stop) => serializeStop(stop));
 }
 
 // Detalle con las líneas que pasan por el paradero y sus sentidos (RED-02).

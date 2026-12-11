@@ -20,6 +20,7 @@ export const PLATFORM = ['ANDROID', 'IOS'];
 export const LINE_STATUS = ['ACTIVE', 'SUSPENDED', 'INACTIVE'];
 export const DIRECTION = ['OUTBOUND', 'INBOUND'];
 export const GEOMETRY_STATUS = ['PENDING', 'READY', 'FAILED'];
+export const STOP_SECTOR = ['NORTE', 'CENTRO', 'SUR']; // sector del paradero en Antofagasta
 export const VEHICLE_STATUS = [
   'OPERATIONAL',
   'OPERATIONAL_WITH_OBSERVATIONS',

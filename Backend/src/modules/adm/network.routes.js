@@ -3,6 +3,7 @@ import { validate } from '../../middlewares/validate.js';
 import { schemas } from './schemas.js';
 import { isForceRequested } from '../../shared/force.js';
 import * as service from './network.service.js';
+import { listAdminStops } from './stops.service.js';
 import { parseId } from '../../shared/params.js';
 
 // Gestión del catálogo de red (ADM-01; C35, C36, C40, C65–C69). La suspensión
@@ -48,6 +49,14 @@ networkRouter.post('/lines/:id/deactivate', async (req, res, next) => {
 networkRouter.delete('/lines/:id', async (req, res, next) => {
   try {
     res.json(await service.deleteLine(parseId(req.params.id)));
+  } catch (err) {
+    next(err);
+  }
+});
+
+networkRouter.get('/stops', async (_req, res, next) => {
+  try {
+    res.json(await listAdminStops());
   } catch (err) {
     next(err);
   }

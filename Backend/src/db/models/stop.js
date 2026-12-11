@@ -1,6 +1,9 @@
 import { DataTypes } from 'sequelize';
+import { STOP_SECTOR } from '../enums.js';
 
-// Paradero (C38): punto geográfico con texto de búsqueda precomputado.
+// Paradero (C38): punto geográfico con texto de búsqueda precomputado y la
+// ficha del panel web (migración 013). Sin timestamps de Sequelize: created_at
+// es una columna común con valor por defecto y no hay updated_at.
 export function defineStop(sequelize) {
   return sequelize.define(
     'Stop',
@@ -12,6 +15,14 @@ export function defineStop(sequelize) {
       longitude: { type: DataTypes.DOUBLE, allowNull: false },
       isActive: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
       searchText: { type: DataTypes.STRING, allowNull: false },
+      sector: { type: DataTypes.ENUM(...STOP_SECTOR), allowNull: false, defaultValue: 'CENTRO' },
+      description: { type: DataTypes.TEXT, allowNull: true },
+      address: { type: DataTypes.STRING, allowNull: true },
+      amenities: { type: DataTypes.JSON, allowNull: true }, // arreglo de textos
+      accessibility: { type: DataTypes.STRING, allowNull: true },
+      landmark: { type: DataTypes.STRING, allowNull: true },
+      imageUrl: { type: DataTypes.STRING, allowNull: true },
+      createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     },
     { tableName: 'stops', underscored: true, timestamps: false },
   );

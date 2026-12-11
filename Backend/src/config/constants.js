@@ -139,6 +139,10 @@ export const ROUTE_STOPS = { MIN: 2, MAX: 50 }; // C68
 export const ROUTE_SCHEDULES_MAX = 7; // C36: un horario por día de la semana
 
 export const STOPS_NEAR_RADIUS_DEFAULT_M = 500; // radio por defecto de paraderos cercanos (C39)
+// Sector por latitud cuando el admin no lo indica: NORTE desde -23.620 (al norte
+// del centro), SUR bajo -23.660 (desde la Universidad de Antofagasta hacia el sur).
+export const STOP_SECTOR_LATITUDE = { NORTH_FROM: -23.62, SOUTH_BELOW: -23.66 };
+
 export const SEARCH_MIN_LENGTH = 2; // largo mínimo de la búsqueda (propuesta equipo)
 
 // Zona horaria de los horarios de negocio (recorridos y turnos); la API y la BD

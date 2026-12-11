@@ -18,6 +18,7 @@ import { defineTrip } from '../models/trip.js';
 import { defineTripStop } from '../models/tripStop.js';
 import { defineVehicle } from '../models/vehicle.js';
 import { normalizeSearchText } from '../../modules/red/search.service.js';
+import { sectorForLatitude } from '../../shared/stopSector.js';
 
 // Datos de prueba del catálogo (convenciones del documento de decisiones):
 // admin con el correo del CEO, 3 líneas con ida y vuelta y sus horarios,
@@ -187,6 +188,7 @@ export async function up({ context: queryInterface }) {
         await Stop.create({
           ...seed,
           searchText: normalizeSearchText(seed.code, seed.name),
+          sector: sectorForLatitude(seed.latitude),
         }),
       );
     }

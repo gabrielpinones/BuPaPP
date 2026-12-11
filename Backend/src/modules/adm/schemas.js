@@ -7,6 +7,7 @@ import {
   INCIDENT_TYPE,
   SEVERITY,
   SHIFT_STATUS,
+  STOP_SECTOR,
   VEHICLE_STATUS,
 } from '../../db/enums.js';
 
@@ -16,6 +17,31 @@ import {
 const rut = z.string().regex(/^\d{6,9}-[0-9kK]$/, 'RUT con dígito verificador (12345678-9)');
 // El largo se mide sobre la patente normalizada: «----» quedaría vacía.
 const licensePlate = z.string().trim().transform(normalizePlate).pipe(z.string().min(4).max(12));
+
+// Ficha del paradero (migración 013): todo opcional en alta y edición, porque la
+// app móvil no la envía. null borra el valor; un texto vacío también.
+const optionalText = (max) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .transform((value) => value || null)
+    .nullable()
+    .optional();
+
+const stopCatalog = {
+  sector: z.enum(STOP_SECTOR).optional(),
+  description: optionalText(600),
+  address: optionalText(120),
+  amenities: z.array(z.string().trim().min(1).max(40)).max(10).nullable().optional(),
+  accessibility: optionalText(200),
+  landmark: optionalText(120),
+  imageUrl: z
+    .url({ protocol: /^https?$/, error: 'URL http o https válida' })
+    .max(255)
+    .nullable()
+    .optional(),
+};
 
 const timeHHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 
@@ -172,6 +198,7 @@ export const schemas = {
     name: z.string().trim().min(2).max(60),
     latitude: z.number().min(-90).max(90),
     longitude: z.number().min(-180).max(180),
+    ...stopCatalog,
   }),
 
   updateStop: z.object({
@@ -179,6 +206,7 @@ export const schemas = {
     latitude: z.number().min(-90).max(90).optional(),
     longitude: z.number().min(-180).max(180).optional(),
     isActive: z.boolean().optional(),
+    ...stopCatalog,
   }),
 
   createRoute: z.object({

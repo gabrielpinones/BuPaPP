@@ -1,13 +1,19 @@
-import { Op } from 'sequelize';
+import { Op, col, fn } from 'sequelize';
+import { DateTime } from 'luxon';
 import {
   Incident,
   Line,
   Route,
   Shift,
+  Stop,
+  StopRequest,
   Trip,
   TripDeviation,
   TripStop,
+  User,
 } from '../../db/models/index.js';
+import { STOP_SECTOR } from '../../db/enums.js';
+import { BUSINESS_TIMEZONE } from '../../config/constants.js';
 import { sequelize } from '../../db/connection.js';
 import { NotFoundError, ValidationError } from '../../shared/errors.js';
 import { loadSettings } from '../../shared/settings.js';
@@ -246,5 +252,88 @@ export async function metrics(query) {
     parameters: {
       toleranceMinutes: settings.toleranceMinutes,
     },
+  };
+}
+
+const OVERVIEW_MONTHS = 12;
+const TOP_REQUESTED_STOPS = 8;
+
+// Resumen del panel web: paraderos por estado y sector, pasajeros (altas por mes
+// en BUSINESS_TIMEZONE, los últimos 12 meses con el actual, con ceros), los
+// paraderos más solicitados y las líneas activas.
+export async function overview(now = new Date()) {
+  const thisMonth = DateTime.fromJSDate(now).setZone(BUSINESS_TIMEZONE).startOf('month');
+  const firstMonth = thisMonth.minus({ months: OVERVIEW_MONTHS - 1 });
+
+  const stops = await Stop.findAll({ attributes: ['isActive', 'sector'] });
+  const bySector = Object.fromEntries(STOP_SECTOR.map((sector) => [sector, 0]));
+  for (const stop of stops) bySector[stop.sector] += 1;
+  const active = stops.filter((stop) => stop.isActive).length;
+
+  const passengerWhere = { role: 'PASSENGER' };
+  const recentPassengers = await User.findAll({
+    where: { ...passengerWhere, createdAt: { [Op.gte]: firstMonth.toJSDate() } },
+    attributes: ['createdAt'],
+  });
+  const byMonth = new Map(
+    Array.from({ length: OVERVIEW_MONTHS }, (_, index) => [
+      firstMonth.plus({ months: index }).toFormat('yyyy-MM'),
+      0,
+    ]),
+  );
+  for (const passenger of recentPassengers) {
+    const month = DateTime.fromJSDate(passenger.createdAt)
+      .setZone(BUSINESS_TIMEZONE)
+      .toFormat('yyyy-MM');
+    if (byMonth.has(month)) byMonth.set(month, byMonth.get(month) + 1);
+  }
+
+  const requestCount = fn('COUNT', col('id'));
+  const topRows = await StopRequest.findAll({
+    attributes: [
+      [col('stop_id'), 'stopId'],
+      [requestCount, 'count'],
+    ],
+    group: [col('stop_id')],
+    order: [
+      [requestCount, 'DESC'],
+      [col('stop_id'), 'ASC'],
+    ],
+    limit: TOP_REQUESTED_STOPS,
+    raw: true,
+  });
+  const topStops = new Map(
+    (await Stop.findAll({ where: { id: topRows.map((row) => row.stopId) } })).map((stop) => [
+      stop.id,
+      stop,
+    ]),
+  );
+
+  return {
+    stops: { total: stops.length, active, inactive: stops.length - active, bySector },
+    passengers: {
+      total: await User.count({ where: passengerWhere }),
+      newThisMonth: await User.count({
+        where: { ...passengerWhere, createdAt: { [Op.gte]: thisMonth.toJSDate() } },
+      }),
+    },
+    passengersByMonth: [...byMonth].map(([month, count]) => ({ month, count })),
+    topRequestedStops: topRows.map((row) => {
+      const stop = topStops.get(row.stopId);
+      return {
+        stopId: row.stopId,
+        code: stop.code,
+        name: stop.name,
+        sector: stop.sector,
+        count: Number(row.count),
+      };
+    }),
+    stopRequests: {
+      total: await StopRequest.count(),
+      thisMonth: await StopRequest.count({
+        where: { requestedAt: { [Op.gte]: thisMonth.toJSDate() } },
+      }),
+    },
+    linesActive: await Line.count({ where: { status: 'ACTIVE' } }),
   };
 }

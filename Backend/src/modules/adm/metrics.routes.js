@@ -3,12 +3,20 @@ import { validate } from '../../middlewares/validate.js';
 import { schemas } from './schemas.js';
 import * as service from './metrics.service.js';
 
-// Métricas del monitoreo (C78) y configuración operativa (C74).
+// Métricas del monitoreo (C78), resumen del panel web y configuración operativa (C74).
 export const metricsRouter = Router();
 
 metricsRouter.get('/metrics', validate({ query: schemas.metricsQuery }), async (req, res, next) => {
   try {
     res.json(await service.metrics(req.validated.query));
+  } catch (err) {
+    next(err);
+  }
+});
+
+metricsRouter.get('/stats/overview', async (_req, res, next) => {
+  try {
+    res.json(await service.overview());
   } catch (err) {
     next(err);
   }

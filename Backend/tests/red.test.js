@@ -16,6 +16,7 @@ import {
 } from '../src/db/models/index.js';
 import { BUSINESS_TIMEZONE, NETWORK_RATE_LIMIT } from '../src/config/constants.js';
 import { env } from '../src/config/env.js';
+import { STOP_CATALOG } from '../src/db/seeders/data/stop-catalog.js';
 
 // Suite del módulo RED (RED-01, RED-02, C34 a C40): consulta pública de
 // líneas y paraderos, búsqueda normalizada, suspensión/reactivación admin
@@ -49,7 +50,7 @@ afterAll(async () => {
 });
 
 describe('seed del catálogo (convenciones, C44)', () => {
-  it('crea el catálogo mínimo: admin, 3 líneas, 10 paraderos, 10 vehículos, conductores y turnos de hoy', async () => {
+  it('crea el catálogo: admin, 3 líneas, los paraderos del catálogo, 10 vehículos, conductores y turnos de hoy', async () => {
     const [counts] = await sequelize.query(`
       SELECT
         (SELECT COUNT(*) FROM users WHERE role = 'ADMIN') AS admins,
@@ -67,7 +68,7 @@ describe('seed del catálogo (convenciones, C44)', () => {
       admins: 1,
       lines: 3,
       routes: 6,
-      stops: 10,
+      stops: STOP_CATALOG.length,
       vehicles: 10,
       drivers: 3,
       shifts: 3,
@@ -181,12 +182,12 @@ describe('consulta de líneas (RED-01, C34)', () => {
 describe('consulta de paraderos (RED-02, C39, C40)', () => {
   it('lista paraderos activos y filtra por bbox del área visible', async () => {
     const all = await agent().get('/api/v1/stops').expect(200);
-    expect(all.body).toHaveLength(10);
+    expect(all.body).toHaveLength(STOP_CATALOG.length);
 
     const bbox = '-70.400,-23.655,-70.390,-23.640'; // sector norte
     const filtered = await agent().get(`/api/v1/stops?bbox=${bbox}`).expect(200);
     expect(filtered.body.length).toBeGreaterThan(0);
-    expect(filtered.body.length).toBeLessThan(10);
+    expect(filtered.body.length).toBeLessThan(all.body.length);
     for (const stop of filtered.body) {
       expect(stop.latitude).toBeGreaterThan(-23.655);
       expect(stop.latitude).toBeLessThan(-23.64);

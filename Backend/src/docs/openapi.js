@@ -2583,7 +2583,8 @@ export const openapiDocument = {
       get: {
         tags: ['ADM'],
         summary: 'Listar todos los paraderos, también los desactivados (ADM-01, C40)',
-        description: 'Sin filtros. Cada paradero trae isActive.',
+        description:
+          'Sin filtros ni paginación (el panel pagina en el cliente). Cada paradero trae la ficha completa.',
         operationId: 'listAdminStops',
         security: [{ bearerAuth: [] }],
         responses: {
@@ -2591,15 +2592,7 @@ export const openapiDocument = {
             description: 'Arreglo de paraderos ordenados por código',
             content: {
               'application/json': {
-                schema: {
-                  type: 'array',
-                  items: {
-                    allOf: [
-                      { $ref: '#/components/schemas/Stop' },
-                      { type: 'object', properties: { isActive: { type: 'boolean' } } },
-                    ],
-                  },
-                },
+                schema: { type: 'array', items: { $ref: '#/components/schemas/AdminStop' } },
               },
             },
           },
@@ -2617,20 +2610,30 @@ export const openapiDocument = {
           content: {
             'application/json': {
               schema: {
-                type: 'object',
-                required: ['code', 'name', 'latitude', 'longitude'],
-                properties: {
-                  code: { type: 'string' },
-                  name: { type: 'string' },
-                  latitude: { type: 'number' },
-                  longitude: { type: 'number' },
-                },
+                allOf: [
+                  {
+                    type: 'object',
+                    required: ['code', 'name', 'latitude', 'longitude'],
+                    properties: {
+                      code: { type: 'string' },
+                      name: { type: 'string' },
+                      latitude: { type: 'number' },
+                      longitude: { type: 'number' },
+                    },
+                  },
+                  { $ref: '#/components/schemas/StopCatalogFields' },
+                ],
               },
             },
           },
         },
         responses: {
-          201: { description: 'Paradero creado' },
+          201: {
+            description: 'Paradero creado; sin sector, se deduce de la latitud',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/AdminStop' } },
+            },
+          },
           400: { $ref: '#/components/responses/BadRequest' },
           401: { $ref: '#/components/responses/Unauthorized' },
           403: { description: 'Se requiere rol ADMIN' },
@@ -2649,19 +2652,29 @@ export const openapiDocument = {
           content: {
             'application/json': {
               schema: {
-                type: 'object',
-                properties: {
-                  name: { type: 'string' },
-                  latitude: { type: 'number' },
-                  longitude: { type: 'number' },
-                  isActive: { type: 'boolean' },
-                },
+                allOf: [
+                  {
+                    type: 'object',
+                    properties: {
+                      name: { type: 'string' },
+                      latitude: { type: 'number' },
+                      longitude: { type: 'number' },
+                      isActive: { type: 'boolean' },
+                    },
+                  },
+                  { $ref: '#/components/schemas/StopCatalogFields' },
+                ],
               },
             },
           },
         },
         responses: {
-          200: { description: 'Paradero actualizado' },
+          200: {
+            description: 'Paradero actualizado',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/AdminStop' } },
+            },
+          },
           400: { $ref: '#/components/responses/BadRequest' },
           401: { $ref: '#/components/responses/Unauthorized' },
           403: { description: 'Se requiere rol ADMIN' },
@@ -3033,6 +3046,26 @@ export const openapiDocument = {
         },
       },
     },
+    '/admin/stats/overview': {
+      get: {
+        tags: ['ADM'],
+        summary: 'Resumen del panel web: paraderos, pasajeros y solicitudes',
+        description:
+          'Paraderos por estado y sector, pasajeros (total, altas del mes y altas por mes de los últimos 12 meses en America/Santiago, del más antiguo al actual, con ceros), los 8 paraderos con más solicitudes de parada (sin ceros, de mayor a menor), solicitudes totales y del mes, y líneas activas.',
+        operationId: 'getStatsOverview',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: {
+            description: 'Resumen',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/StatsOverview' } },
+            },
+          },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          403: { description: 'Se requiere rol ADMIN' },
+        },
+      },
+    },
     '/admin/operation-settings': {
       get: {
         tags: ['ADM'],
@@ -3221,6 +3254,119 @@ export const openapiDocument = {
           latitude: { type: 'number' },
           longitude: { type: 'number' },
           distanceM: { type: 'integer', description: 'Solo cuando se filtra por cercanía' },
+        },
+      },
+      StopCatalogFields: {
+        type: 'object',
+        description: 'Ficha del paradero: todo opcional; null o texto vacío borra el valor.',
+        properties: {
+          sector: { type: 'string', enum: ['NORTE', 'CENTRO', 'SUR'] },
+          description: { type: ['string', 'null'], maxLength: 600 },
+          address: { type: ['string', 'null'], maxLength: 120 },
+          amenities: {
+            type: ['array', 'null'],
+            maxItems: 10,
+            items: { type: 'string', minLength: 1, maxLength: 40 },
+          },
+          accessibility: { type: ['string', 'null'], maxLength: 200 },
+          landmark: { type: ['string', 'null'], maxLength: 120 },
+          imageUrl: {
+            type: ['string', 'null'],
+            format: 'uri',
+            maxLength: 255,
+            description: 'URL http o https',
+          },
+        },
+      },
+      AdminStop: {
+        type: 'object',
+        required: [
+          'id',
+          'code',
+          'name',
+          'latitude',
+          'longitude',
+          'isActive',
+          'sector',
+          'description',
+          'address',
+          'amenities',
+          'accessibility',
+          'landmark',
+          'imageUrl',
+          'createdAt',
+        ],
+        properties: {
+          id: { type: 'integer' },
+          code: { type: 'string' },
+          name: { type: 'string' },
+          latitude: { type: 'number' },
+          longitude: { type: 'number' },
+          isActive: { type: 'boolean' },
+          sector: { type: 'string', enum: ['NORTE', 'CENTRO', 'SUR'] },
+          description: { type: ['string', 'null'] },
+          address: { type: ['string', 'null'] },
+          amenities: { type: 'array', items: { type: 'string' } },
+          accessibility: { type: ['string', 'null'] },
+          landmark: { type: ['string', 'null'] },
+          imageUrl: { type: ['string', 'null'] },
+          createdAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      StatsOverview: {
+        type: 'object',
+        properties: {
+          stops: {
+            type: 'object',
+            properties: {
+              total: { type: 'integer' },
+              active: { type: 'integer' },
+              inactive: { type: 'integer' },
+              bySector: {
+                type: 'object',
+                properties: {
+                  NORTE: { type: 'integer' },
+                  CENTRO: { type: 'integer' },
+                  SUR: { type: 'integer' },
+                },
+              },
+            },
+          },
+          passengers: {
+            type: 'object',
+            properties: { total: { type: 'integer' }, newThisMonth: { type: 'integer' } },
+          },
+          passengersByMonth: {
+            type: 'array',
+            minItems: 12,
+            maxItems: 12,
+            items: {
+              type: 'object',
+              properties: {
+                month: { type: 'string', example: '2026-01' },
+                count: { type: 'integer' },
+              },
+            },
+          },
+          topRequestedStops: {
+            type: 'array',
+            maxItems: 8,
+            items: {
+              type: 'object',
+              properties: {
+                stopId: { type: 'integer' },
+                code: { type: 'string' },
+                name: { type: 'string' },
+                sector: { type: 'string', enum: ['NORTE', 'CENTRO', 'SUR'] },
+                count: { type: 'integer' },
+              },
+            },
+          },
+          stopRequests: {
+            type: 'object',
+            properties: { total: { type: 'integer' }, thisMonth: { type: 'integer' } },
+          },
+          linesActive: { type: 'integer' },
         },
       },
       StopDetail: {

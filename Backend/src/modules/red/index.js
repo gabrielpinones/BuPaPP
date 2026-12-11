@@ -95,13 +95,7 @@ export function redAdminRouter() {
       next(err);
     }
   });
-  router.get('/stops', async (_req, res, next) => {
-    try {
-      res.json(await listStops({ includeInactive: true }));
-    } catch (err) {
-      next(err);
-    }
-  });
+  // GET /admin/stops vive en el módulo ADM, con la ficha completa del paradero.
 
   router.post(
     '/lines/:id/suspend',
