@@ -22,7 +22,7 @@ export function serializeNotification(notification) {
     relatedType: notification.relatedType,
     relatedId: notification.relatedId,
     createdAt: notification.createdAt,
-    readAt: notification.readAt,
+    readAt: notification.readAt ?? null,
   };
 }
 
