@@ -235,3 +235,9 @@ test('validateVehicleForm licensePlate counts characters after normalizing', () 
   assert.strictEqual(validateVehicleForm({ identifier: 'V07', licensePlate: 'ab-c', capacity: '40' }).licensePlate, message);
   assert.strictEqual(validateVehicleForm({ identifier: 'V07', licensePlate: '----', capacity: '40' }).licensePlate, message);
 });
+
+test('validateVehicleForm licensePlate max applies to the normalized value', () => {
+  const message = `La patente debe tener entre ${PLATE_MIN} y ${PLATE_MAX} caracteres.`;
+  assert.strictEqual(validateVehicleForm({ identifier: 'V07', licensePlate: 'ab-cd-12-ab-cd-12', capacity: '40' }).licensePlate, undefined);
+  assert.strictEqual(validateVehicleForm({ identifier: 'V07', licensePlate: 'abcd-1234-abcd-5', capacity: '40' }).licensePlate, message);
+});
