@@ -558,6 +558,46 @@ describe('vehículos (ADM-02; C45, C59, C70, C71)', () => {
     expect(byPlate.status).toBe(409);
   });
 
+  it('mide el largo de la patente ya normalizada (C72)', async () => {
+    for (const [identifier, licensePlate] of [
+      ['V52', '----'],
+      ['V53', 'ab-c'],
+    ]) {
+      const response = await post('/api/v1/admin/vehicles', admin, {
+        identifier,
+        licensePlate,
+        capacity: 20,
+      });
+      expect(response.status).toBe(400);
+      expect(await Vehicle.findOne({ where: { identifier } })).toBeNull();
+    }
+    const longest = await post('/api/v1/admin/vehicles', admin, {
+      identifier: 'V54',
+      licensePlate: 'ab-cd-12-ab-cd-12',
+      capacity: 20,
+    });
+    expect(longest.status).toBe(201);
+    expect(longest.body.licensePlate).toBe('ABCD12ABCD12');
+    const tooLong = await post('/api/v1/admin/vehicles', admin, {
+      identifier: 'V55',
+      licensePlate: 'ab-cd-12-ab-cd-123',
+      capacity: 20,
+    });
+    expect(tooLong.status).toBe(400);
+  });
+
+  it('rechaza editar la patente a una que normalizada es muy corta (C72)', async () => {
+    const vehicle = vehicles[8];
+    const original = vehicle.licensePlate;
+    for (const licensePlate of ['----', 'ab-c']) {
+      const response = await patch(`/api/v1/admin/vehicles/${vehicle.id}`, admin, {
+        licensePlate,
+      });
+      expect(response.status).toBe(400);
+    }
+    expect((await Vehicle.findByPk(vehicle.id)).licensePlate).toBe(original);
+  });
+
   it('regenera el link_code sin afectar vínculos activos (C45)', async () => {
     const vehicle = vehicles[6];
     const before = vehicle.linkCode;
@@ -1582,6 +1622,46 @@ describe('incidencias y paraderos sin registro (ADM-04, ADM-05; C61, C73, C80)',
     expect(relisted.body.items.find((item) => item.id === tripStop.id)).toMatchObject(reviewer);
     const again = await post(`/api/v1/admin/trip-stops/${tripStop.id}/review`, admin);
     expect(again.status).toBe(409); // ya revisado: sigue sin registro
+  });
+
+  describe('orden de la lista de paraderos sin registro', () => {
+    let reviewedStop;
+    let pendingStop;
+
+    beforeEach(async () => {
+      const stops = await TripStop.findAll({
+        where: { tripId: secondTrip.id },
+        order: [['stopOrder', 'ASC']],
+      });
+      [reviewedStop, pendingStop] = [stops[0], stops[2]];
+      await reviewedStop.update({
+        passStatus: 'UNREGISTERED',
+        reviewedAt: new Date('2026-01-01T10:00:00Z'),
+      });
+      await pendingStop.update({ passStatus: 'UNREGISTERED', reviewedAt: null });
+    });
+
+    it('lista primero los sin revisar', async () => {
+      const list = await get('/api/v1/admin/trip-stops/unregistered?pageSize=100', admin);
+      expect(list.status).toBe(200);
+      const ids = list.body.items.map((item) => item.id);
+      expect(ids).toContain(reviewedStop.id);
+      expect(ids.indexOf(pendingStop.id)).toBeLessThan(ids.indexOf(reviewedStop.id));
+    });
+
+    it('pide NULLS FIRST en el SQL para que PostgreSQL ponga primero los sin revisar', async () => {
+      const queries = [];
+      const previous = sequelize.options.logging;
+      sequelize.options.logging = (sql) => queries.push(String(sql));
+      try {
+        const list = await get('/api/v1/admin/trip-stops/unregistered', admin);
+        expect(list.status).toBe(200);
+      } finally {
+        sequelize.options.logging = previous;
+      }
+      // Sequelize emite el alias del atributo (reviewedAt), no la columna reviewed_at.
+      expect(queries.some((sql) => /reviewed_?at["`]?\s+ASC NULLS FIRST/i.test(sql))).toBe(true);
+    });
   });
 });
 
