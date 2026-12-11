@@ -6,7 +6,7 @@ import { Banner, BANNER_ICONS } from '@/components/ui';
 import { Spacing, Type } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { listLines } from '@/services/admin';
-import { getLine, type RouteDirection } from '@/services/networkService';
+import type { RouteDirection } from '@/services/networkService';
 
 interface OfferedRoute {
   id: number;
@@ -27,13 +27,12 @@ const DIRECTION_ORDER: RouteDirection[] = ['OUTBOUND', 'INBOUND'];
 
 async function loadOfferedLines(): Promise<OfferedLine[]> {
   const rows = await listLines();
-  const details = await Promise.all(rows.map((row) => getLine(row.id)));
-  return details
-    .map((line) => ({
-      id: line.id,
-      code: line.code,
-      name: line.name,
-      routes: line.routes
+  return rows
+    .map((row) => ({
+      id: row.id,
+      code: row.code,
+      name: row.name,
+      routes: row.routes
         .filter((r) => r.isActive && r.geometryStatus !== 'FAILED')
         .map((r) => ({ id: r.id, direction: r.direction })),
     }))

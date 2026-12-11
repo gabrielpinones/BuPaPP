@@ -1,4 +1,5 @@
 import { api, qs, type Paged } from '@/services/api';
+import type { GeometryStatus, RouteDirection } from '@/services/networkService';
 
 // ---------- resumen ----------
 
@@ -110,6 +111,7 @@ export interface LineRow {
   status: string;
   statusReason: string | null;
   endpoints: { start: { code: string; name: string }; end: { code: string; name: string } } | null;
+  routes: { id: number; direction: RouteDirection; isActive: boolean; geometryStatus: GeometryStatus }[];
 }
 
 export interface Metrics {
