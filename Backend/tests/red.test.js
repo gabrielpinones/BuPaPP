@@ -90,6 +90,31 @@ describe('consulta de líneas (RED-01, C34)', () => {
     expect(line101.color).toMatch(/^#/);
   });
 
+  it('cada línea del listado trae sus recorridos mínimos, iguales a los del detalle', async () => {
+    const response = await agent().get('/api/v1/lines').expect(200);
+    for (const line of response.body) {
+      expect(Array.isArray(line.routes)).toBe(true);
+      for (const route of line.routes) {
+        expect(Object.keys(route).sort()).toEqual([
+          'direction',
+          'geometryStatus',
+          'id',
+          'isActive',
+        ]);
+      }
+    }
+
+    const line101 = response.body.find((line) => line.code === '101');
+    const directions = line101.routes.map((route) => route.direction).sort();
+    expect(directions).toEqual(['INBOUND', 'OUTBOUND']);
+
+    const detail = await agent().get(`/api/v1/lines/${line101.id}`).expect(200);
+    const byDirection = (a, b) => a.direction.localeCompare(b.direction);
+    const fromDetail = detail.body.routes.map(({ id, direction }) => ({ id, direction }));
+    const fromList = line101.routes.map(({ id, direction }) => ({ id, direction }));
+    expect(fromList.sort(byDirection)).toEqual(fromDetail.sort(byDirection));
+  });
+
   it('oculta las líneas desactivadas del listado (RED-01)', async () => {
     await Line.create({
       code: '999',
