@@ -1,0 +1,9 @@
+
+ RUN  v4.1.12 /home/kripi/Documentos/GitHub/BuPaPP/Backend
+
+
+ Test Files  34 passed (34)
+      Tests  558 passed (558)
+   Start at  19:52:26
+   Duration  90.88s (transform 13.06s, setup 1.91s, import 73.04s, tests 295.76s, environment 12ms)
+

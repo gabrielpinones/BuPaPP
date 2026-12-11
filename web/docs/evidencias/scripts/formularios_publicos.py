@@ -1,0 +1,36 @@
+import sys
+from playwright.sync_api import sync_playwright
+out = sys.argv[1]
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path='/opt/brave-origin-bin/brave', headless=True)
+    pg = b.new_page(viewport={'width': 1280, 'height': 900})
+    # Soporte
+    pg.goto('http://localhost:3110/soporte')
+    form = pg.locator('form')
+    form.get_by_role('button', name='Enviar').click()
+    pg.wait_for_timeout(400)
+    form.scroll_into_view_if_needed()
+    pg.screenshot(path=f'{out}/soporte-1-errores.png', full_page=True)
+    pg.get_by_label('Nombre').fill('Valentina Araya')
+    pg.get_by_label('Correo').fill('valentina@example.com')
+    pg.get_by_role('combobox').click()
+    pg.get_by_role('option', name='Solicitud de parada').click()
+    pg.get_by_label('Descripción').fill('Pedí la parada en Avenida Brasil y no recibí el aviso de que era la próxima.')
+    form.get_by_role('button', name='Enviar').click()
+    pg.wait_for_timeout(1500)
+    pg.screenshot(path=f'{out}/soporte-2-enviado.png', full_page=True)
+    # Eliminar cuenta
+    pg.goto('http://localhost:3110/eliminar-cuenta')
+    pg.get_by_role('button', name='Solicitar eliminación').click()
+    pg.wait_for_timeout(400)
+    pg.screenshot(path=f'{out}/eliminar-1-errores.png', full_page=True)
+    pg.get_by_label('Correo de la cuenta').fill('valentina@example.com')
+    pg.get_by_role('checkbox').click()
+    pg.get_by_role('button', name='Solicitar eliminación').click()
+    pg.get_by_role('alertdialog').wait_for()
+    pg.wait_for_timeout(300)
+    pg.screenshot(path=f'{out}/eliminar-2-confirmar.png')
+    pg.get_by_role('alertdialog').get_by_role('button').last.click()
+    pg.wait_for_timeout(1800)
+    pg.screenshot(path=f'{out}/eliminar-3-recibo.png', full_page=True)
+    b.close()

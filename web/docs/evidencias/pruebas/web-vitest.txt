@@ -1,0 +1,88 @@
+
+ RUN  v5.1.2 /home/kripi/Documentos/GitHub/BuPaPP/web
+
+ ✓ src/lib/seo.test.ts > pageMetadata > arma canonical, Open Graph y Twitter con el mismo título 32ms
+ ✓ src/lib/seo.test.ts > pageMetadata > respeta un título absoluto 6ms
+ ✓ src/lib/admin/stats-series.test.ts > monthLabel > formatea el mes en es-CL 13ms
+ ✓ src/lib/admin/stats-series.test.ts > monthLabel > devuelve la entrada si no es YYYY-MM 3ms
+ ✓ src/lib/admin/stats-series.test.ts > series > convierte pasajeros por mes 6ms
+ ✓ src/lib/admin/stats-series.test.ts > series > arma la dona con etiquetas y color por sector 6ms
+ ✓ src/lib/admin/stats-series.test.ts > series > etiqueta las barras con código y nombre 4ms
+ ✓ src/lib/admin/stop-form.test.ts > stopFormSchema > acepta un formulario válido con coma decimal 21ms
+ ✓ src/lib/admin/stop-form.test.ts > stopFormSchema > exige código solo al crear 13ms
+ ✓ src/lib/admin/stop-form.test.ts > stopFormSchema > rechaza coordenadas fuera de Antofagasta con un mensaje claro 10ms
+ ✓ src/lib/admin/stop-form.test.ts > stopFormSchema > valida la URL de imagen solo si viene 20ms
+ ✓ src/lib/admin/stop-form.test.ts > stopFormSchema > limita la cantidad de equipamiento 3ms
+ ✓ src/lib/admin/stop-form.test.ts > toCreatePayload > convierte números, separa el equipamiento y omite lo vacío 1ms
+ ✓ src/lib/admin/stop-form.test.ts > toCreatePayload > envía el sector solo si no es automático 1ms
+ ✓ src/lib/admin/stop-form.test.ts > toPatchPayload > queda vacío si nada cambió 2ms
+ ✓ src/lib/admin/stop-form.test.ts > toPatchPayload > envía solo lo que cambió y null para borrar 2ms
+ ✓ src/lib/admin/stop-form.test.ts > serverFieldOf > mapea la ruta del detalle al campo del formulario 1ms
+ ✓ src/lib/admin/stops-query.test.ts > filterStops > busca sin tildes ni mayúsculas en código, nombre, dirección y referencia 9ms
+ ✓ src/lib/admin/stops-query.test.ts > filterStops > filtra por sector y estado 4ms
+ ✓ src/lib/admin/stops-query.test.ts > filterStops > devuelve todo con filtros vacíos 1ms
+ ✓ src/lib/admin/stops-query.test.ts > sortStops > ordena el código con números naturales 1ms
+ ✓ src/lib/admin/stops-query.test.ts > sortStops > ordena por nombre descendente y por sector norte-centro-sur 1ms
+ ✓ src/lib/admin/stops-query.test.ts > sortStops > ordena por fecha de alta sin mutar la entrada 1ms
+ ✓ src/lib/admin/stops-query.test.ts > paginate > corta la página pedida 1ms
+ ✓ src/lib/admin/stops-query.test.ts > paginate > acota la página fuera de rango 1ms
+ ✓ src/lib/admin/stops-query.test.ts > paginate > deja una página vacía si no hay elementos 2ms
+ ✓ src/lib/forms/support.test.ts > supportSchema > acepta una consulta válida 14ms
+ ✓ src/lib/forms/support.test.ts > supportSchema > acepta el asunto «Cuenta y acceso» 2ms
+ ✓ src/lib/forms/support.test.ts > supportSchema > acepta el asunto «Mapa y buses» 1ms
+ ✓ src/lib/forms/support.test.ts > supportSchema > acepta el asunto «Solicitud de parada» 1ms
+ ✓ src/lib/forms/support.test.ts > supportSchema > acepta el asunto «Código QR» 1ms
+ ✓ src/lib/forms/support.test.ts > supportSchema > acepta el asunto «Privacidad» 1ms
+ ✓ src/lib/forms/support.test.ts > supportSchema > acepta el asunto «Otro» 1ms
+ ✓ src/lib/forms/support.test.ts > supportSchema > recorta espacios en nombre, correo y descripción 2ms
+ ✓ src/lib/forms/support.test.ts > supportSchema > rechaza un nombre vacío o de un carácter 7ms
+ ✓ src/lib/forms/support.test.ts > supportSchema > rechaza un nombre de más de 80 caracteres 2ms
+ ✓ src/lib/forms/support.test.ts > supportSchema > pide el correo y rechaza formatos inválidos 2ms
+ ✓ src/lib/forms/support.test.ts > supportSchema > rechaza un asunto fuera de la lista o ausente 1ms
+ ✓ src/lib/forms/support.test.ts > supportSchema > exige al menos 20 caracteres en la descripción 1ms
+ ✓ src/lib/forms/support.test.ts > supportSchema > no cuenta los espacios de los bordes en el mínimo 1ms
+ ✓ src/lib/forms/support.test.ts > supportSchema > admite hasta 1000 caracteres en la descripción 1ms
+ ✓ src/lib/forms/delete-account.test.ts > deleteAccountSchema > acepta solo correo y confirmación 12ms
+ ✓ src/lib/forms/delete-account.test.ts > deleteAccountSchema > acepta motivo y comentarios opcionales 2ms
+ ✓ src/lib/forms/delete-account.test.ts > deleteAccountSchema > acepta el motivo «Ya no uso la app» 1ms
+ ✓ src/lib/forms/delete-account.test.ts > deleteAccountSchema > acepta el motivo «Prefiero otra app» 1ms
+ ✓ src/lib/forms/delete-account.test.ts > deleteAccountSchema > acepta el motivo «Preocupaciones de privacidad» 1ms
+ ✓ src/lib/forms/delete-account.test.ts > deleteAccountSchema > acepta el motivo «Problemas técnicos» 1ms
+ ✓ src/lib/forms/delete-account.test.ts > deleteAccountSchema > acepta el motivo «Otro» 1ms
+ ✓ src/lib/forms/delete-account.test.ts > deleteAccountSchema > rechaza un motivo fuera de la lista 4ms
+ ✓ src/lib/forms/delete-account.test.ts > deleteAccountSchema > pide el correo y rechaza formatos inválidos 5ms
+ ✓ src/lib/forms/delete-account.test.ts > deleteAccountSchema > recorta espacios del correo 1ms
+ ✓ src/lib/forms/delete-account.test.ts > deleteAccountSchema > admite hasta 500 caracteres en los comentarios 2ms
+ ✓ src/lib/forms/delete-account.test.ts > deleteAccountSchema > rechaza la confirmación en false 1ms
+ ✓ src/components/landing/Faq.test.tsx > Faq > muestra al menos 5 preguntas 344ms
+ ✓ src/components/landing/StoreButtons.test.tsx > StoreButtons > el botón de Google Play abre el diálogo 506ms
+ ✓ src/components/landing/Faq.test.tsx > Faq > abre la respuesta y enlaza a la política de privacidad 159ms
+ ✓ src/components/landing/StoreButtons.test.tsx > StoreButtons > el botón de App Store abre el diálogo 128ms
+ ✓ src/components/admin/StopsTable.test.tsx > StopsTable > renderiza 10 filas por página con su resumen 477ms
+ ✓ src/components/forms/DeleteAccountForm.test.tsx > DeleteAccountForm > muestra los errores al enviar vacío y no abre el diálogo 554ms
+ ✓ src/components/forms/DeleteAccountForm.test.tsx > DeleteAccountForm > rechaza un correo con formato inválido 296ms
+ ✓ src/components/admin/StopsTable.test.tsx > StopsTable > pagina con los enlaces de la paginación 445ms
+ ✓ src/components/admin/StopsTable.test.tsx > StopsTable > filtra por búsqueda y muestra la dirección bajo el nombre 38ms
+ ✓ src/app/sitemap.test.ts > sitemap y robots > lista solo rutas públicas con URL absoluta 10ms
+ ✓ src/app/sitemap.test.ts > sitemap y robots > bloquea el panel admin y apunta al sitemap 3ms
+ ✓ src/components/admin/StopsTable.test.tsx > StopsTable > filtra por estado 69ms
+ ✓ src/config/site.test.ts > site > expone una URL absoluta para metadataBase 11ms
+ ✓ src/components/admin/StopFormDialog.test.tsx > StopFormDialog > muestra los errores por campo y no llama a la API 852ms
+ ✓ src/components/admin/StopsTable.test.tsx > StopsTable > ordena al pulsar la cabecera y lo refleja en aria-sort 261ms
+ ✓ src/components/forms/DeleteAccountForm.test.tsx > DeleteAccountForm > con datos válidos abre el diálogo de confirmación 420ms
+ ✓ src/components/admin/StopsTable.test.tsx > StopsTable > ofrece limpiar filtros cuando nada coincide 136ms
+ ✓ src/components/admin/StopsTable.test.tsx > StopsTable > muestra el error con reintento 26ms
+ ✓ src/components/forms/DeleteAccountForm.test.tsx > DeleteAccountForm > al cancelar el diálogo conserva el formulario 301ms
+ ✓ src/components/admin/StopFormDialog.test.tsx > StopFormDialog > asigna al campo el error 400 del servidor 457ms
+ ✓ src/components/admin/StopFormDialog.test.tsx > StopFormDialog > al editar no muestra el código como campo editable y ofrece el estado 119ms
+ ✓ src/components/forms/DeleteAccountForm.test.tsx > DeleteAccountForm > al confirmar muestra la solicitud con número, correo y plazo 1080ms
+
+ Test Files  13 passed (13)
+      Tests  75 passed (75)
+   Start at  19:52:18
+   Duration  6.74s (environment 53%, tests 16%, import 15%, setup 14%, transform 2%)
+
+Environment  jsdom was created 13 times · 24.14s total, 53% of tracked time
+             create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)
+             learn more: https://vitest.dev/guide/improving-performance#test-environments
+

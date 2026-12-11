@@ -21,6 +21,7 @@ Proyecto del taller de *Desarrollo de Soluciones Móviles* (UCN, 2026-20). Los r
 | --- | --- | --- |
 | [`Backend/`](Backend/) | VoyBus API: REST, Socket.IO, Express y Sequelize (SQLite en desarrollo, PostgreSQL en producción) | [`Backend/README.md`](Backend/README.md), Swagger en `/api/docs` |
 | [`Frontend/`](Frontend/) | App Expo con React Native: Android, iOS y web | [`Frontend/README.md`](Frontend/README.md) |
+| [`web/`](web/) | Sitio público (landing, legales, soporte, eliminación de cuenta) y panel web de administración, en Next.js | [`web/README.md`](web/README.md) |
 | [`Docs/`](Docs/) | ERS, decisiones de requerimientos y diagramas. Los documentos de trabajo no están todos versionados | — |
 
 ## Puesta en marcha
@@ -41,6 +42,12 @@ cd Frontend
 npm install
 cp .env.example .env     # EXPO_PUBLIC_API_URL apunta al backend
 npx expo start --web
+
+# 3. Web pública y panel (en otra terminal, http://localhost:3100)
+cd web
+npm install
+cp .env.example .env.local
+npm run dev
 ```
 
 El registro de pasajero envía un código por correo. En desarrollo se lee en Mailpit (`cd Backend && docker compose up -d`, interfaz en `http://localhost:8025`).
@@ -55,6 +62,7 @@ El registro de pasajero envía un código por correo. En desarrollo se lee en Ma
 | --- | --- |
 | Backend | `cd Backend && npm test` (Vitest) y `npm run lint` |
 | Frontend | `cd Frontend && npm test` (reglas puras con `node --test`), `npm run lint` y `npx tsc --noEmit` |
+| Web | `cd web && npm test` (Vitest), `npm run lint` y `npm run typecheck` |
 
 ## Convenciones
 
