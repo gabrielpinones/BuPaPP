@@ -19,14 +19,13 @@ import {
 import {
   createLine,
   createRoute,
-  createStop,
   deactivateLine,
   deactivateRoute,
   deleteLine,
   updateLine,
   updateRoute,
-  updateStop,
 } from '../src/modules/adm/network.service.js';
+import { createStop, updateStop } from '../src/modules/adm/stops.service.js';
 import { search } from '../src/modules/red/search.service.js';
 
 // Regresiones de la gestión de red (ADM-01) de la Fase 6: cancelación de

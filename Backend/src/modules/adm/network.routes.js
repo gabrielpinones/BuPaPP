@@ -3,7 +3,7 @@ import { validate } from '../../middlewares/validate.js';
 import { schemas } from './schemas.js';
 import { isForceRequested } from '../../shared/force.js';
 import * as service from './network.service.js';
-import { listAdminStops } from './stops.service.js';
+import { createStop, deleteStop, listAdminStops, updateStop } from './stops.service.js';
 import { parseId } from '../../shared/params.js';
 
 // Gestión del catálogo de red (ADM-01; C35, C36, C40, C65–C69). La suspensión
@@ -64,7 +64,7 @@ networkRouter.get('/stops', async (_req, res, next) => {
 
 networkRouter.post('/stops', validate({ body: schemas.createStop }), async (req, res, next) => {
   try {
-    res.status(201).json(await service.createStop(req.validated.body));
+    res.status(201).json(await createStop(req.validated.body));
   } catch (err) {
     next(err);
   }
@@ -75,7 +75,7 @@ networkRouter.patch(
   validate({ body: schemas.updateStop }),
   async (req, res, next) => {
     try {
-      res.json(await service.updateStop(parseId(req.params.id), req.validated.body));
+      res.json(await updateStop(parseId(req.params.id), req.validated.body));
     } catch (err) {
       next(err);
     }
@@ -84,7 +84,7 @@ networkRouter.patch(
 
 networkRouter.delete('/stops/:id', async (req, res, next) => {
   try {
-    res.json(await service.deleteStop(parseId(req.params.id)));
+    res.json(await deleteStop(parseId(req.params.id)));
   } catch (err) {
     next(err);
   }
