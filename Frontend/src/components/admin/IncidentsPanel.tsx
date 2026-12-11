@@ -92,7 +92,7 @@ function IncidentList() {
   const [filter, setFilter] = useState<Filter>('OPEN');
   const current = FILTERS.find((f) => f.key === filter) ?? FILTERS[0];
   const { items, total, loading, loadingMore, error, loadMore, reload, retry, replaceItem, hasMore } =
-    usePagedList(current.fetch);
+    usePagedList(current.fetch, (i) => i.id);
   const { notice, setNotice, busy, confirm, askConfirm, run } = usePanelAction();
   const [selected, setSelected] = useState<number | null>(null);
   // Incidencia de la última acción: su aviso se muestra en la fila y no arriba.
@@ -104,7 +104,12 @@ function IncidentList() {
   };
 
   // Reemplaza sin recargar: una incidencia que sale del filtro sigue visible con su estado nuevo.
-  const replace = (next: AdminIncident) => replaceItem((item) => item.id === next.id, next);
+  const replace = (next: AdminIncident) => {
+    const previous = items.find((item) => item.id === next.id);
+    replaceItem((item) => item.id === next.id, next, {
+      moved: previous ? previous.status !== next.status : true,
+    });
+  };
 
   const changeFilter = (next: Filter) => {
     setFilter(next);
@@ -112,14 +117,7 @@ function IncidentList() {
     setNotice(null);
   };
 
-  // Una acción puede mover una incidencia de página y «Ver más» traerla otra vez.
-  const seen = new Set<number>();
-  const rows = items.filter((i) => {
-    if (seen.has(i.id)) return false;
-    seen.add(i.id);
-    return true;
-  });
-  const lostNotice = notice && !rows.some((i) => i.id === noticeId) ? notice : null;
+  const lostNotice = notice && !items.some((i) => i.id === noticeId) ? notice : null;
 
   const body = () => {
     if (loading) {
@@ -140,7 +138,7 @@ function IncidentList() {
     }
     return (
       <>
-        {rows.map((i) => (
+        {items.map((i) => (
           <IncidentItem
             key={i.id}
             incident={i}
@@ -159,7 +157,7 @@ function IncidentList() {
           </IncidentItem>
         ))}
         <PagedFooter
-          count={rows.length}
+          count={items.length}
           total={total}
           hasMore={hasMore}
           loadingMore={loadingMore}
