@@ -42,7 +42,7 @@ src/
 ├── db/            connection.js · migrator.js (umzug) · enums.js · models/ (25) · migrations/ · seeders/
 ├── middlewares/   requestId · requestLogger · validate (zod) · auth (JWT) · notFound · errorHandler
 ├── modules/       acc (Fase 2) · red (Fase 3) · gps (Fase 4) · via (Fase 5) · veh (Fase 6) · adm (Fase 7) · ntf (Fase 8)
-├── shared/        errors.js · pagination.js · force.js · time.js (Luxon) · password.js · jwt.js · crypto.js (AES-256-GCM) · totp.js · mailer.js · sms.js · rateLimit.js · geo.js (Haversine y punto–tramo)
+├── shared/        errors.js · pagination.js · force.js · time.js (Luxon) · password.js · jwt.js · crypto.js (AES-256-GCM) · totp.js · mailer.js · sms.js · rateLimit.js · geo.js (Haversine y punto–tramo) · params.js (ids de la URL) · plate.js (patente) · settings.js (parámetros de operación) · uploads.js
 ├── realtime/      Socket.IO: index.js (salas line:{id} · trip:{id} · admin y vehicle:position) · socketAuth.js (JWT del handshake)
 ├── jobs/          tareas programadas (node-cron): cierre en el terminal (C55), turno no realizado (C64), recordatorio de turno (C83), ubicación perdida (C85), turno sin iniciar (NTF-03) y retención de avisos (C82)
 ├── routing/       RoutingProvider con OpenRouteService (C35): provider.js
@@ -50,7 +50,7 @@ src/
 ├── app.js         aplicación Express (sin listen, para las pruebas)
 └── server.js      servidor HTTP + Socket.IO + apagado ordenado
 scripts/           migrate.js · seed.js · simulate.js
-tests/             suite Vitest (440 pruebas)
+tests/             suite Vitest (529 pruebas)
 uploads/           fotos de perfil e incidencias en <carpeta>/<idDueño>/<nombre aleatorio>.jpg (fases 2 y 6; carpeta configurable con UPLOADS_DIR)
 data/              archivo SQLite (ignorado por git, se crea solo)
 ```
@@ -189,7 +189,7 @@ ABIERTA `OPEN` → REVISADA `REVIEWED` → RESUELTA `RESOLVED` (final).
 | REVISADA → RESUELTA | el admin la resuelve (`resolved_at`)                                                   |
 | ABIERTA → RESUELTA  | el admin la resuelve sin revisión previa                                               |
 
-Marcar el aviso como leído no cambia el estado de la incidencia (C73).
+Marcar el aviso como leído no cambia el estado de la incidencia (C73). El listado y el detalle del admin traen `reviewedBy` y `reviewerName` (nombre de quien la revisó o resolvió); `reviewIncident` y `resolveIncident` devuelven la incidencia ya con ese nombre. Los paraderos sin registro revisados traen también `reviewerName`.
 
 ## Base de datos
 
@@ -204,6 +204,8 @@ docker compose exec postgres createdb -U voybus voybus_test
 TEST_DATABASE_URL=postgres://voybus@localhost:5432/voybus_test \
   npx vitest run --no-file-parallelism tests/{acc,adm,gps,models,ntf,params,realtime,red,seed,veh,via}.test.js
 ```
+
+No hay CI: esa corrida se hace a mano.
 
 - **Migraciones con umzug** (no sequelize-cli): sequelize-cli asume CommonJS y choca con `"type": "module"`; umzug corre módulos ES de forma nativa y da up/down programático para scripts y pruebas.
 - `npm run seed` es idempotente: si la migración se deshizo y rehízo, restaura la fila por defecto de `operation_settings` aunque el seeder ya figure como ejecutado. El seeder `002-demo-data.js` crea el admin con `ADMIN_SEED_EMAIL` y, salvo en producción, el catálogo de desarrollo: 3 líneas con ida y vuelta y sus horarios, 10 paraderos, 10 vehículos, 3 conductores y turnos de hoy con un viaje en curso cada uno (C44). En desarrollo las claves iniciales salen de `ADMIN_SEED_PASSWORD` o se generan al azar y se muestran una vez en los logs. Con `NODE_ENV=production` el seed solo crea el admin: exige `ADMIN_SEED_PASSWORD` (falla sin ella y nunca genera ni registra una clave) y omite la demostración, porque trae conductores con la clave del admin y vehículos con códigos de vínculo previsibles (`VB-001`). `SEED_DEMO_DATA=true` la siembra igual (con un aviso en el log) y `false` la omite en desarrollo. Si ya corriste el seed sin la demostración y la quieres después, borra la fila `002-demo-data.js` de `sequelize_seeders` y repite `npm run seed`: cada bloque se salta si ya hay datos.
@@ -306,13 +308,15 @@ El ayudante pidió documentarlas, fase a fase. Ninguna fue revisada una por una 
 - C07/C72 — conductor creado sin contraseña (`passwordHash: null`), con enlace de activación de 72 h que se envía **solo por correo**: el token no viaja en la respuesta HTTP (`activationSent: true`). RUT único validado en creación y edición.
 - C07 (propuesta del equipo) — `POST /admin/drivers/:id/resend-activation` reenvía el enlace a un conductor que aún no tiene contraseña: invalida el anterior, vence a las 72 h y va solo por correo. Se agregó porque un conductor sin activar no puede usar la recuperación de contraseña (exige cuenta verificada). 409 si ya activó (`ALREADY_ACTIVATED`) o si la cuenta está deshabilitada.
 - C13 — restablecer 2FA apaga el doble factor y limpia el secreto cifrado; la acción queda registrada en los logs del servidor (el modelo no incluye tabla de auditoría).
-- C26/C71 — deshabilitar un conductor o un vehículo: con un **turno en curso** responde 409 `ACTIVE_SHIFT` y **no se confirma con `force`** (los viajes en curso siguen, C66); con turnos **programados** responde 409 `SHIFTS_IN_PROGRESS` con la lista y `force=true` los cancela (turno `CANCELLED`, viajes programados `CANCELLED` con `FORCED_DEACTIVATION`) y avisa a sus conductores. Deshabilitar una cuenta revoca todas sus sesiones.
+- C26/C71 — deshabilitar un conductor o un vehículo: con un **turno en curso** responde 409 `ACTIVE_SHIFT` y **no se confirma con `force`** (los viajes en curso siguen, C66); con turnos **programados** responde 409 `SHIFTS_IN_PROGRESS` con la lista y `force=true` los cancela (turno `CANCELLED`, viajes programados `CANCELLED` con `FORCED_DEACTIVATION`) y avisa a sus conductores. Deshabilitar una cuenta revoca todas sus sesiones. El chequeo de turnos, la cascada y el cambio de estado (cuenta o vehículo) ocurren en una sola transacción que bloquea primero las filas de los turnos (orden turno → conductor → vehículo); así un turno que pasa a «en curso» en ese instante no deja la cuenta o el vehículo deshabilitado con un turno activo. Límite conocido: un turno que se inserta en paralelo no lo frena ese bloqueo (`createShift` bloquea al conductor y al vehículo, no la fila de `User`).
 - C59 — solo el administrador puede poner un vehículo en mantenimiento (`MAINTENANCE`) y devolverlo a operativo (`OPERATIONAL`) desde mantenimiento o fuera de servicio, registrando el cambio en `vehicle_status_changes` con `changed_by = admin.id`. `GET /admin/vehicles/:id/status-changes` lista el historial (fecha, responsable y motivo; ADM-02).
 - C60/C75 — reasignar el vehículo de un turno (programado o en curso) valida que el nuevo vehículo esté habilitado, operativo y libre en ese horario; si el vehículo anterior estaba fuera de servicio, desbloquea los viajes pendientes y notifica al conductor (`ASSIGNMENT_CHANGED`).
 - C61/C80 — escalamiento de incidencias por **recorrido** (la ruta del viaje de la incidencia, un sentido de la línea): `POST /admin/incidents/:id/notify-drivers` avisa solo a los otros conductores con viaje en curso en esa ruta; `POST /admin/incidents/:id/notify-passengers` avisa a los usuarios e invitados vinculados a viajes en curso de esa ruta y a los usuarios con la línea en favoritos (los favoritos son por línea).
 - C65/C69 — borrado físico solo de registros nunca usados (sin viajes/recorridos asociados); de lo contrario 409 `IN_USE`. La edición de paraderos de un recorrido invalida su geometría guardada a `PENDING`. Un recorrido se desactiva y reactiva con `POST /admin/routes/:id/deactivate|reactivate` (con viajes programados, 409 `ROUTE_HAS_FUTURE_TRIPS` y `force=true`, como las líneas, C66); una línea desactivada se reactiva con `POST /admin/lines/:id/reactivate`.
 - ADM-01/C35/C67 — un turno solo admite recorridos activos, de línea no desactivada (una línea suspendida sí admite turnos) y con trazado no fallido (`ROUTE_INACTIVE`, `LINE_INACTIVE`, `ROUTE_GEOMETRY_FAILED`).
-- C74/C04 — el admin edita `tolerance_minutes`, `stale_location_seconds` y `lost_location_seconds` (`PUT /admin/operation-settings`); la ubicación perdida debe quedar después de la atrasada.
+- C74/C04 — el admin edita `tolerance_minutes`, `stale_location_seconds` y `lost_location_seconds` (`PUT /admin/operation-settings`); la ubicación perdida debe quedar después de la atrasada. La lectura de la fila, la validación y la escritura van en una transacción con bloqueo: dos `PUT` simultáneos no pueden dejar `lost_location_seconds` por debajo de `stale_location_seconds`.
+- Patente — la patente (`licensePlate`) se normaliza antes de validar (mayúsculas y solo `A-Z0-9`, `src/shared/plate.js`) y el largo de 4 a 12 se mide sobre el valor normalizado: `----` y `ab-c` responden 400 al crear y al editar. La patente es única.
+- Listado de líneas — `GET /lines` y `GET /admin/lines` traen en cada línea `routes: [{ id, direction, isActive, geometryStatus }]`, para elegir un recorrido sin pedir el detalle de cada línea.
 - C78 — `GET /admin/metrics` (cumplimiento, puntualidad, viajes y vehículos activos, tiempo real frente al estimado, incidencias, paraderos sin registro y desvíos) acotado por fechas y línea. Detección de desvíos en el lote de GPS a más de 100 m de la polilínea del recorrido (`TripDeviation`).
 - ADM-04 — `GET /admin/live/trips/:id`: conductor y turno, línea, recorrido y sentido, última ubicación con su hora, paraderos con solicitudes abiertas, estado del vehículo e incidencias.
 
@@ -320,6 +324,8 @@ El ayudante pidió documentarlas, fase a fase. Ninguna fue revisada una por una 
 
 - C02/C29 — cada aviso se guarda siempre en `notifications` y se publica por Socket.IO (`notification:new`, sala personal `user:{id}` o `guest:{id}`); el push (Expo, `expo-server-sdk`) sale solo si hay token registrado y la preferencia del tipo no está en `false`. Las alertas de parada y los avisos de GPS y del vehículo (`STOP_NEXT`, `GPS_LOST`, `LOCATION_STALE`, `VEHICLE_STATUS_CHANGED`, `VEHICLE_OUT_OF_SERVICE`) no se desactivan y salen con prioridad alta (C57). `PUT /me/preferences` rechaza esos tipos y los de otro rol; `GET /me/preferences` devuelve `configurableTypes` y `lockedTypes`. El invitado no tiene preferencias en el servidor (C30): siempre recibe el push de su viaje.
 - NTF-01 a NTF-03 — `GET /notifications` (paginado, `unread`, `type`; con `unread=true` el `total` sirve de contador), `POST /notifications/:id/read` (idempotente; no cambia la incidencia, el vehículo ni el turno, C73) y `DELETE /notifications/:id` (C82). `POST /push-tokens` y `DELETE /push-tokens/:token` registran y quitan el token del dispositivo; un token que Expo devuelve como `DeviceNotRegistered` se borra solo.
+- NTF-01 — `POST /notifications/read-all` marca como leídas todas las no leídas del dueño (cuenta o invitado), conserva la fecha de las ya leídas y responde `{ updated }` con la cantidad; es idempotente (segunda llamada: `updated: 0`). `notification:new` trae siempre `readAt` (`null` si no está leído): sin ese campo el cliente descartaba los avisos en vivo.
+- NTF-03 (admin) — el administrador recibe cuatro tipos de aviso: `NEW_INCIDENT` (`relatedType: incident`, `payload.incidentId`), `VEHICLE_OUT_OF_SERVICE` (`vehicle`), `LOCATION_STALE` (`trip`) y `SHIFT_NOT_STARTED` (`shift`). Solo `NEW_INCIDENT` y `SHIFT_NOT_STARTED` se pueden silenciar y la preferencia apaga únicamente el push: la bandeja y el socket siempre reciben el aviso. Un administrador solo ve los suyos.
 - C81 — `STOP_NEXT` al pasajero o invitado cuando su solicitud nace PRÓXIMA (C52) o pasa de ENVIADA a PRÓXIMA en el lote de GPS; una vez por solicitud (`STOP_NEXT:{solicitud}`).
 - C55/C60 — `TRIP_ENDED_EARLY` a los pasajeros con solicitud abierta cuando el viaje se finaliza antes del último paradero o el vehículo queda fuera de servicio, y `TRIP_CANCELLED` cuando el admin cancela un viaje en curso. Llegar al terminal, el cierre automático y desvincularse no avisan.
 - C67/C81/C86 — `FAVORITE_LINE_SUSPENDED` y `FAVORITE_LINE_REACTIVATED` a los usuarios activos con la línea en favoritos. Cada suspensión es un evento nuevo (la clave lleva la marca de tiempo). Reactivar una línea desactivada no avisa: estaba oculta.
@@ -395,7 +401,7 @@ Decisiones que no están en los documentos (opción conservadora; se pueden ajus
 - Fase 8 — Los avisos a administradores van solo a cuentas activas; el push no consulta recibos de Expo (solo los errores inmediatos del envío).
 - Fase 8 — Preferencias por tipo (C29): un mapa `tipo → boolean` en `preferences.notifications_by_type`; sin entrada, el aviso está activado. «Agrupado por rol» se resuelve porque cada rol solo puede configurar los tipos que recibe (`src/modules/ntf/preferences.js`).
 - Fase 8 — En desarrollo, las tareas de aviso se ejecutan con el servidor: los viajes sembrados que el simulador (`npm run simulate`) no esté moviendo generan avisos de ubicación perdida a los 2 minutos.
-- Fase 8 — No se agregó `read-all` ni un endpoint de contador: `GET /notifications?unread=true` entrega el `total`.
+- Fase 8 — No hay un endpoint de contador: `GET /notifications?unread=true` entrega el `total`. `POST /notifications/read-all` se agregó después, para la bandeja del administrador.
 - Revisión — `reserveAttempt` (contador de intentos) y `reserveCodeAttempt` (códigos de verificación) no usan transacciones: una actualización condicional es atómica en SQLite y en PostgreSQL por sí sola y no depende de la cola de transacciones de SQLite.
 - Revisión — `GET /stops?q=` normaliza el texto como la búsqueda global (minúsculas y sin tildes); los filtros `status` de `/admin/drivers` y `/admin/shifts` son enumeraciones (400 con un valor ajeno); las solicitudes de cada entrada del historial salen de la más antigua a la más reciente.
 - Revisión — `GET /me/history` pagina primero las vinculaciones (con su viaje, recorrido y línea) y trae después las solicitudes de esas vinculaciones en una segunda consulta. Unirlas en una sola hacía que el `LIMIT` contara filas por solicitud: con `pageSize=2` y vinculaciones de 2 solicitudes cada página traía 1 entrada y el `total` no cuadraba. Las vinculaciones van de la más nueva a la más antigua, con el id como desempate.
