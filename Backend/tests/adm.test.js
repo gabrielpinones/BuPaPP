@@ -1194,8 +1194,31 @@ describe('red (ADM-01; C36, C40, C65–C69)', () => {
 describe('incidencias y paraderos sin registro (ADM-04, ADM-05; C61, C73, C80)', () => {
   let incident;
   let inboundTrip; // viaje en curso en el sentido opuesto de la línea
+  let adminUser;
+
+  const createOpenIncident = (description) =>
+    Incident.create({
+      driverId: drivers.carolina.id,
+      vehicleId: vehicles[0].id,
+      tripId: null,
+      type: 'VEHICLE',
+      severity: 'LOW',
+      description,
+      reportedAt: new Date(),
+    });
+
+  async function expectReviewerInDetailAndList(incidentId, reviewer) {
+    const detail = await get(`/api/v1/admin/incidents/${incidentId}`, admin);
+    expect(detail.status).toBe(200);
+    expect(detail.body).toMatchObject(reviewer);
+    const list = await get('/api/v1/admin/incidents?pageSize=100', admin);
+    expect(list.body.items.find((entry) => entry.id === incidentId)).toMatchObject(reviewer);
+  }
 
   beforeAll(async () => {
+    adminUser = await User.findOne({ where: { email: 'admin@voybus.cl' } });
+    expect(adminUser.name).toBeTruthy();
+
     const response = await agent()
       .post('/api/v1/driver/incidents')
       .set('Authorization', `Bearer ${tokens.carolina}`)
@@ -1255,6 +1278,29 @@ describe('incidencias y paraderos sin registro (ADM-04, ADM-05; C61, C73, C80)',
       driverName: drivers.carolina.name,
       vehicleIdentifier: vehicle.identifier,
     });
+  });
+
+  it('una incidencia abierta no trae revisor en el detalle ni en el listado', async () => {
+    const open = await createOpenIncident('Puerta trasera con holgura');
+    await expectReviewerInDetailAndList(open.id, { reviewedBy: null, reviewerName: null });
+  });
+
+  it('revisar fija quién la revisó y el detalle y el listado lo confirman (C73)', async () => {
+    const open = await createOpenIncident('Limpiaparabrisas sin escobilla');
+    const reviewer = { reviewedBy: adminUser.id, reviewerName: adminUser.name };
+    const response = await post(`/api/v1/admin/incidents/${open.id}/review`, admin);
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject(reviewer);
+    await expectReviewerInDetailAndList(open.id, reviewer);
+  });
+
+  it('resolver directo desde abierta también fija el revisor', async () => {
+    const open = await createOpenIncident('Asiento del conductor flojo');
+    const reviewer = { reviewedBy: adminUser.id, reviewerName: adminUser.name };
+    const response = await post(`/api/v1/admin/incidents/${open.id}/resolve`, admin);
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ status: 'RESOLVED', ...reviewer });
+    await expectReviewerInDetailAndList(open.id, reviewer);
   });
 
   it('revisar guarda la nota y cambia ABIERTA a REVISADA (C73)', async () => {
@@ -1511,7 +1557,7 @@ describe('incidencias y paraderos sin registro (ADM-04, ADM-05; C61, C73, C80)',
     expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
   });
 
-  it('lista paraderos sin registro y los marca revisados (C03)', async () => {
+  it('lista paraderos sin registro y los marca revisados con su revisor (C03)', async () => {
     const tripStop = await TripStop.findOne({
       where: { tripId: secondTrip.id, stopOrder: 2 },
     });
@@ -1520,13 +1566,20 @@ describe('incidencias y paraderos sin registro (ADM-04, ADM-05; C61, C73, C80)',
     const list = await get('/api/v1/admin/trip-stops/unregistered', admin);
     expect(list.status).toBe(200);
     const entry = list.body.items.find((item) => item.id === tripStop.id);
-    expect(entry).toMatchObject({ passStatus: 'UNREGISTERED' });
+    expect(entry).toMatchObject({
+      passStatus: 'UNREGISTERED',
+      reviewedBy: null,
+      reviewerName: null,
+    });
     expect(entry.trip.driverName).toBeTruthy();
 
     const reviewed = await post(`/api/v1/admin/trip-stops/${tripStop.id}/review`, admin);
     expect(reviewed.status).toBe(200);
-    expect(reviewed.body).toMatchObject({ passStatus: 'UNREGISTERED' });
+    const reviewer = { reviewedBy: adminUser.id, reviewerName: adminUser.name };
+    expect(reviewed.body).toMatchObject({ passStatus: 'UNREGISTERED', ...reviewer });
     expect(reviewed.body.reviewedAt).toBeTruthy();
+    const relisted = await get('/api/v1/admin/trip-stops/unregistered', admin);
+    expect(relisted.body.items.find((item) => item.id === tripStop.id)).toMatchObject(reviewer);
     const again = await post(`/api/v1/admin/trip-stops/${tripStop.id}/review`, admin);
     expect(again.status).toBe(409); // ya revisado: sigue sin registro
   });
