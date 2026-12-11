@@ -23,7 +23,13 @@ export default function NetworkPanel() {
         <ChoiceChip label="Líneas" selected={tab === 'lines'} onPress={() => setTab('lines')} />
         <ChoiceChip label="Paraderos" selected={tab === 'stops'} onPress={() => setTab('stops')} />
       </View>
-      {tab === 'lines' ? <NetworkLines lines={lines} stops={stops} /> : <NetworkStops stops={stops} />}
+      {/* Las dos quedan montadas: cambiar de pestaña no pierde el formulario abierto. */}
+      <View style={tab !== 'lines' && styles.hidden}>
+        <NetworkLines lines={lines} stops={stops} />
+      </View>
+      <View style={tab !== 'stops' && styles.hidden}>
+        <NetworkStops stops={stops} />
+      </View>
     </View>
   );
 }
@@ -31,4 +37,5 @@ export default function NetworkPanel() {
 const styles = StyleSheet.create({
   wrapper: { gap: Spacing.three },
   tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  hidden: { display: 'none' },
 });
