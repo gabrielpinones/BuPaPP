@@ -1,5 +1,16 @@
 # VoyBus
 
+![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A5%2022.12-5FA04E?logo=nodedotjs&logoColor=white)
+![Expo SDK](https://img.shields.io/badge/Expo-SDK%2058-000020?logo=expo&logoColor=white)
+![React Native](https://img.shields.io/badge/React%20Native-0.88-61DAFB?logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?logo=typescript&logoColor=white)
+![Express](https://img.shields.io/badge/Express-4-000000?logo=express&logoColor=white)
+![Sequelize](https://img.shields.io/badge/Sequelize-6-52B0E7?logo=sequelize&logoColor=white)
+![Socket.IO](https://img.shields.io/badge/Socket.IO-4-010101?logo=socketdotio&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-desarrollo-003B57?logo=sqlite&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-producci%C3%B3n-4169E1?logo=postgresql&logoColor=white)
+![Vitest](https://img.shields.io/badge/Vitest-4-6E9F18?logo=vitest&logoColor=white)
+
 Aplicación de transporte público para Antofagasta. Muestra la red de líneas y paraderos y los vehículos en circulación, y ofrece un flujo distinto según el rol: **invitado, pasajero, conductor y administrador**.
 
 Proyecto del taller de *Desarrollo de Soluciones Móviles* (UCN, 2026-20). Los requerimientos están en la ERS de VoyBus (`Docs/`).
