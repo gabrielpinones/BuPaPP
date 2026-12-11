@@ -1,4 +1,12 @@
-// Cabecera y pie compartidos por las páginas públicas (los completa la Fase 1).
+import { SiteFooter } from "@/components/site/SiteFooter";
+import { SiteHeader } from "@/components/site/SiteHeader";
+
 export default function PublicLayout({ children }: LayoutProps<"/">) {
-  return <>{children}</>;
+  return (
+    <>
+      <SiteHeader />
+      {children}
+      <SiteFooter />
+    </>
+  );
 }

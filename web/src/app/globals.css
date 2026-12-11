@@ -157,3 +157,26 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* ---- Landing (web/landing): aviso que entra en el teléfono del hero ---- */
+@theme {
+  --animate-arrive: vb-arrive 640ms cubic-bezier(0.22, 1, 0.36, 1) 700ms both;
+}
+
+@keyframes vb-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-18px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+/* ---- fin Landing ---- */
