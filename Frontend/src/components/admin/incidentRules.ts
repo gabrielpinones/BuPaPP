@@ -45,13 +45,18 @@ export function incidentErrorText(code: string | undefined, message: string): st
 export function incidentTimeline(
   i: Pick<
     AdminIncident,
-    'reportedAt' | 'reviewedAt' | 'resolvedAt' | 'driversNotifiedAt' | 'passengersNotifiedAt'
+    'reportedAt'
+    | 'reviewedAt'
+    | 'reviewerName'
+    | 'resolvedAt'
+    | 'driversNotifiedAt'
+    | 'passengersNotifiedAt'
   >,
   format: (iso: string) => string,
 ): string[] {
   const steps: [string, string | null][] = [
     ['Reportada', i.reportedAt],
-    ['Revisada', i.reviewedAt],
+    [i.reviewerName ? `Revisada por ${i.reviewerName}` : 'Revisada', i.reviewedAt],
     ['Resuelta', i.resolvedAt],
     ['Conductores avisados', i.driversNotifiedAt],
     ['Pasajeros avisados', i.passengersNotifiedAt],
@@ -68,6 +73,10 @@ export function unregisteredDetail(u: UnregisteredStop, format: (iso: string) =>
   if (u.trip?.lineCode) parts.push(`Línea ${u.trip.lineCode}`);
   if (u.trip?.driverName) parts.push(u.trip.driverName);
   parts.push(`viaje #${u.tripId}`);
-  parts.push(u.reviewedAt ? `Revisado el ${format(u.reviewedAt)}` : 'Pendiente de revisión');
+  if (!u.reviewedAt) parts.push('Pendiente de revisión');
+  else {
+    const by = u.reviewerName ? ` por ${u.reviewerName}` : '';
+    parts.push(`Revisado${by} el ${format(u.reviewedAt)}`);
+  }
   return parts.join(' · ');
 }

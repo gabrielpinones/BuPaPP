@@ -21,6 +21,8 @@ export interface AdminIncident {
   lineId: number | null;
   lineCode: string | null;
   reportedAt: string;
+  reviewedBy: number | null;
+  reviewerName: string | null;
   reviewedAt: string | null;
   resolvedAt: string | null;
   driversNotifiedAt: string | null;
@@ -37,6 +39,7 @@ export interface UnregisteredStop {
   stopOrder: number;
   passStatus: string;
   reviewedBy: number | null;
+  reviewerName: string | null;
   reviewedAt: string | null;
   stop: { id: number; code: string; name: string } | null;
   trip: {
