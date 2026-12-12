@@ -14,7 +14,7 @@ export default function UserLayout() {
     );
   }
 
-  if (status !== 'user') {
+  if (status !== 'user' && status !== 'driver' && status !== 'admin') {
     return <Redirect href="/" />;
   }
 

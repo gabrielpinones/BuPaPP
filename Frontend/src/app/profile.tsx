@@ -92,6 +92,7 @@ export default function ProfileScreen() {
 
   const isGuest = status === 'guest';
   const isUser = status === 'user';
+  const isStaff = status === 'driver' || status === 'admin';
 
   const handleBack = () => {
     if (router.canGoBack()) router.back();
@@ -126,6 +127,12 @@ export default function ProfileScreen() {
       href: '/preferencias',
     },
   ];
+
+  const staffPreferenceRows: AccountRowProps[] = [
+    preferenceRows[0],
+    { icon: Bell, title: 'Notificaciones', subtitle: 'Qué avisos llegan al teléfono', href: '/preferencias' },
+  ];
+
   const securityRows: AccountRowProps[] = [
     { icon: UserPen, title: 'Editar perfil', subtitle: 'Nombre, alias, foto y correo', href: '/editar-perfil' },
     usesGoogle
@@ -160,10 +167,10 @@ export default function ProfileScreen() {
         </View>
       </View>
 
-      {isUser ? (
+      {isUser || isStaff ? (
         <>
-          <RowSection title="Tu actividad" rows={ACTIVITY_ROWS} />
-          <RowSection title="Preferencias" rows={preferenceRows} />
+          {isUser ? <RowSection title="Tu actividad" rows={ACTIVITY_ROWS} /> : null}
+          <RowSection title="Preferencias" rows={isStaff ? staffPreferenceRows : preferenceRows} />
           <RowSection title="Seguridad" rows={securityRows} />
         </>
       ) : null}
