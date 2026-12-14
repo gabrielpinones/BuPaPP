@@ -3,6 +3,7 @@ import * as Device from 'expo-device';
 import { Platform } from 'react-native';
 
 import { registerPushToken, type PushPlatform } from './notificationsService';
+import { foregroundPresentation } from './pushPresentation';
 
 export type RegisterForPushResult =
   | { status: 'registered'; token: string }
@@ -151,6 +152,12 @@ export async function registerForPush(): Promise<RegisterForPushResult> {
       name: 'Notificaciones',
       importance: Notifications.AndroidImportance.DEFAULT,
     });
+    await Notifications.setNotificationChannelAsync('stop-alerts', {
+      name: 'Alertas de parada',
+      importance: Notifications.AndroidImportance.HIGH,
+      sound: 'default',
+      vibrationPattern: [0, 250, 150, 250],
+    });
   }
 
   const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
@@ -172,12 +179,8 @@ export function subscribeToPushTaps(onTap: (data: PushTapData) => void): () => v
     if (cancelled) return;
 
     Notifications.setNotificationHandler({
-      handleNotification: async () => ({
-        shouldShowBanner: true,
-        shouldShowList: true,
-        shouldPlaySound: false,
-        shouldSetBadge: false,
-      }),
+      handleNotification: async (notification) =>
+        foregroundPresentation(notification.request.content.data?.type),
     });
 
     const handleResponse = (response: {

@@ -25,6 +25,7 @@ import {
 import { GpsStatus } from '@/components/driver/GpsStatus';
 import { RecentShiftsCard } from '@/components/driver/RecentShiftsCard';
 import { StopAlertsCard } from '@/components/driver/StopAlertsCard';
+import { useDriverPush } from '@/components/driver/use-driver-push';
 import { useTripGps } from '@/components/driver/use-trip-gps';
 import { Banner, BANNER_ICONS, Button } from '@/components/ui';
 import { Spacing, Type } from '@/constants/theme';
@@ -72,6 +73,7 @@ export default function DriverView() {
   const { user } = useSession();
   const confirmSignOut = useSignOut();
   const theme = useTheme();
+  useDriverPush();
 
   const [shift, setShift] = useState<Shift | null>(null);
   const [loading, setLoading] = useState(true);
