@@ -18,6 +18,7 @@ import { loadSettings } from '../../shared/settings.js';
 import { haversineM } from '../../shared/geo.js';
 import { leaveTripRoom, publishToTripRoom } from '../../realtime/index.js';
 import { notifyStopNext } from '../ntf/events.js';
+import { notifyDriverOfStopRequest } from '../ntf/service.js';
 import { closeTripContext, publishRequestEvents, requestEvent } from './stopRequestLifecycle.js';
 
 // Vínculo y solicitud de parada (VIA-01 a VIA-03, C45 a C52). El CEO definió
@@ -352,12 +353,14 @@ export async function createStopRequest({ auth, linkageId, stopId, idempotencyKe
   }
 
   const created = await StopRequest.findByPk(request.id, { include: [{ model: Stop }] });
+  const stop = { id: stopId, code: created.Stop.code, name: created.Stop.name };
   publishToTripRoom(linkage.tripId, 'stop:requested', {
     tripId: linkage.tripId,
     requestId: created.id,
     status: created.status,
-    stop: { id: stopId, code: created.Stop.code, name: created.Stop.name },
+    stop,
   });
+  notifyDriverOfStopRequest({ tripId: linkage.tripId, stop });
   // C52 + C81: si nació PRÓXIMA, el destino ya es el siguiente y se avisa.
   if (created.status === 'NEXT') {
     await notifyStopNext([requestEvent(linkage.tripId, created, 'NEXT')]);

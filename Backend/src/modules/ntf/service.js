@@ -1,4 +1,14 @@
-import { Notification, PushToken, Preference, User } from '../../db/models/index.js';
+import { Op } from 'sequelize';
+import {
+  Linkage,
+  Notification,
+  Preference,
+  PushToken,
+  Shift,
+  StopRequest,
+  Trip,
+  User,
+} from '../../db/models/index.js';
 import { logger } from '../../config/logger.js';
 import { MAX_PUSH_TOKENS_PER_OWNER } from '../../config/constants.js';
 import { publishToGuest, publishToUser } from '../../realtime/index.js';
@@ -57,10 +67,7 @@ async function pushAllowed(notification) {
   return allowsPush(notification.type, preference?.notificationsByType ?? {});
 }
 
-async function deliverPush(notification) {
-  const owner = isUserNotice(notification)
-    ? { userId: notification.userId }
-    : { guestSessionId: notification.guestSessionId };
+async function sendPushTo(owner, { title, body, sound, priority, channelId, data }) {
   const tokens = await PushToken.findAll({
     where: owner,
     order: [
@@ -70,6 +77,25 @@ async function deliverPush(notification) {
     limit: MAX_PUSH_TOKENS_PER_OWNER,
   });
   if (tokens.length === 0) return;
+
+  const messages = tokens.map((record) => ({
+    to: record.token,
+    title,
+    body,
+    sound,
+    priority,
+    ...(channelId ? { channelId } : {}),
+    data,
+  }));
+  const tickets = await getPushProvider().send(messages);
+  // Un token que Expo ya no reconoce se borra (la app se desinstaló o lo rotó).
+  const stale = tokens.filter((_, index) => tickets[index]?.error === 'DeviceNotRegistered');
+  if (stale.length > 0) {
+    await PushToken.destroy({ where: { id: stale.map((record) => record.id) } });
+  }
+}
+
+async function deliverPush(notification) {
   // Una cuenta deshabilitada no recibe push aunque conserve algún token.
   if (isUserNotice(notification)) {
     const user = await User.findByPk(notification.userId, { attributes: ['status'] });
@@ -77,10 +103,12 @@ async function deliverPush(notification) {
   }
   if (!(await pushAllowed(notification))) return;
 
+  const owner = isUserNotice(notification)
+    ? { userId: notification.userId }
+    : { guestSessionId: notification.guestSessionId };
   // C57: las alertas que no se desactivan salen con prioridad alta.
   const priority = LOCKED_TYPES.includes(notification.type) ? 'high' : 'default';
-  const messages = tokens.map((record) => ({
-    to: record.token,
+  await sendPushTo(owner, {
     title: PUSH_TITLE,
     body: notification.message,
     sound: 'default',
@@ -91,13 +119,7 @@ async function deliverPush(notification) {
       relatedType: notification.relatedType,
       relatedId: notification.relatedId,
     },
-  }));
-  const tickets = await getPushProvider().send(messages);
-  // Un token que Expo ya no reconoce se borra (la app se desinstaló o lo rotó).
-  const stale = tokens.filter((_, index) => tickets[index]?.error === 'DeviceNotRegistered');
-  if (stale.length > 0) {
-    await PushToken.destroy({ where: { id: stale.map((record) => record.id) } });
-  }
+  });
 }
 
 function afterCreate(notification) {
@@ -151,4 +173,34 @@ export async function notifyGuests({ guestSessionIds, ...notice }) {
     if (await createNotice({ guestSessionId }, fieldsOf(notice))) created += 1;
   }
   return created;
+}
+
+// C57: solo push de prioridad alta; no guarda fila en notifications para no llenar la
+// bandeja del conductor (en primer plano la fuente es la tarjeta de alertas).
+export function notifyDriverOfStopRequest({ tripId, stop }) {
+  schedule(async () => {
+    const trip = await Trip.findByPk(tripId, { attributes: ['shiftId'] });
+    if (!trip) return;
+    const shift = await Shift.findByPk(trip.shiftId, { attributes: ['driverId'] });
+    if (!shift) return;
+    const user = await User.findByPk(shift.driverId, { attributes: ['status'] });
+    if (user?.status !== 'ACTIVE') return;
+
+    const n = await StopRequest.count({
+      where: { stopId: stop.id, status: { [Op.ne]: 'CLOSED' } },
+      include: [{ model: Linkage, required: true, where: { tripId } }],
+    });
+    // Corre después de responder: la solicitud pudo cerrarse antes (cancelación, fin del viaje).
+    if (n === 0) return;
+    const owner = { userId: shift.driverId };
+    const label = n === 1 ? 'solicitud' : 'solicitudes';
+    await sendPushTo(owner, {
+      title: PUSH_TITLE,
+      body: `Nueva solicitud de parada en ${stop.name} (${n} ${label}).`,
+      sound: 'default',
+      priority: 'high',
+      channelId: 'stop-alerts',
+      data: { type: 'STOP_REQUESTED', relatedType: 'trip', relatedId: tripId },
+    });
+  });
 }

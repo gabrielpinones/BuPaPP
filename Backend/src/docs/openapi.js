@@ -1412,7 +1412,8 @@ export const openapiDocument = {
           '(IDEMPOTENCY_MISMATCH). Una solicitud abierta por vinculación; para cambiar de ' +
           'destino se cancela y se crea otra (C48). Nace PRÓXIMA si el destino ya es el ' +
           'siguiente paradero y el vehículo está a 150 m o más (C49, C52); si no, ENVIADA. ' +
-          'Publica stop:requested a la sala del viaje.',
+          'Publica stop:requested a la sala del viaje y envía un push de prioridad alta al ' +
+          'conductor (C57).',
         operationId: 'createStopRequest',
         security: [{ bearerAuth: [] }],
         parameters: [

@@ -1488,7 +1488,7 @@ paths:
       tags:
         - "VIA"
       summary: "Solicitar parada en un paradero del recorrido (VIA-02, C48 a C52)"
-      description: "Exige el header Idempotency-Key (C50): con la misma clave y destino devuelve la solicitud existente (200 duplicated), con otro destino responde 409 (IDEMPOTENCY_MISMATCH). Una solicitud abierta por vinculación; para cambiar de destino se cancela y se crea otra (C48). Nace PRÓXIMA si el destino ya es el siguiente paradero y el vehículo está a 150 m o más (C49, C52); si no, ENVIADA. Publica stop:requested a la sala del viaje."
+      description: "Exige el header Idempotency-Key (C50): con la misma clave y destino devuelve la solicitud existente (200 duplicated), con otro destino responde 409 (IDEMPOTENCY_MISMATCH). Una solicitud abierta por vinculación; para cambiar de destino se cancela y se crea otra (C48). Nace PRÓXIMA si el destino ya es el siguiente paradero y el vehículo está a 150 m o más (C49, C52); si no, ENVIADA. Publica stop:requested a la sala del viaje y envía un push de prioridad alta al conductor (C57)."
       operationId: "createStopRequest"
       security:
         - bearerAuth: []
