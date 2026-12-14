@@ -253,7 +253,7 @@ export default function PreferencesScreen() {
                       {NOTICE_TYPES[type].description}
                     </Text>
                     <Text style={[Type.label, { color: theme.text }]}>
-                      Siempre activo: es la función principal de VoyBus.
+                      {NOTICE_TYPES[type].lockedNote ?? 'Siempre activo.'}
                     </Text>
                   </View>
                 </View>

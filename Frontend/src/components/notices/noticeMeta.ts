@@ -1,12 +1,20 @@
 import type { Href } from 'expo-router';
 import {
+  AlarmClock,
   Bell,
   BellRing,
+  Bus,
+  CalendarClock,
   CircleX,
+  Clock,
+  LocateOff,
+  MapPinOff,
   Pause,
   Play,
   RouteOff,
+  Siren,
   TriangleAlert,
+  Wrench,
   type LucideIcon,
 } from 'lucide-react-native';
 
@@ -27,6 +35,14 @@ const NOTICE_ICONS: Record<string, LucideIcon> = {
   ROUTE_INCIDENT: TriangleAlert,
   FAVORITE_LINE_SUSPENDED: Pause,
   FAVORITE_LINE_REACTIVATED: Play,
+  SHIFT_UPCOMING: Clock,
+  ASSIGNMENT_CHANGED: CalendarClock,
+  GPS_LOST: MapPinOff,
+  VEHICLE_STATUS_CHANGED: Bus,
+  SHIFT_NOT_STARTED: AlarmClock,
+  NEW_INCIDENT: Siren,
+  VEHICLE_OUT_OF_SERVICE: Wrench,
+  LOCATION_STALE: LocateOff,
 };
 
 export function getNoticeMeta(type: PassengerNotificationType): NoticeDisplayMeta {
