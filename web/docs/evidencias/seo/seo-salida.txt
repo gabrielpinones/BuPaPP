@@ -1,0 +1,86 @@
+# robots.txt
+User-Agent: *
+Allow: /
+Disallow: /admin/
+
+Sitemap: http://localhost:3100/sitemap.xml
+
+# sitemap.xml
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url>
+<loc>http://localhost:3100/</loc>
+<lastmod>2026-12-11T00:00:00.000Z</lastmod>
+<changefreq>monthly</changefreq>
+<priority>1</priority>
+</url>
+<url>
+<loc>http://localhost:3100/soporte</loc>
+<lastmod>2026-12-11T00:00:00.000Z</lastmod>
+<changefreq>monthly</changefreq>
+<priority>0.7</priority>
+</url>
+<url>
+<loc>http://localhost:3100/eliminar-cuenta</loc>
+<lastmod>2026-12-11T00:00:00.000Z</lastmod>
+<changefreq>yearly</changefreq>
+<priority>0.5</priority>
+</url>
+<url>
+<loc>http://localhost:3100/privacidad</loc>
+<lastmod>2026-12-11T00:00:00.000Z</lastmod>
+<changefreq>yearly</changefreq>
+<priority>0.4</priority>
+</url>
+<url>
+<loc>http://localhost:3100/terminos</loc>
+<lastmod>2026-12-11T00:00:00.000Z</lastmod>
+<changefreq>yearly</changefreq>
+<priority>0.4</priority>
+</url>
+</urlset>
+
+# Cabecera de /admin
+X-Robots-Tag: noindex, nofollow
+# Meta robots de /admin
+<meta name="robots" content="noindex, nofollow, nocache"/>
+# Metadata de /
+<title>VoyBus · Buses de Antofagasta en tiempo real</title>
+<meta name="description" content="Mira en el mapa los buses de Antofagasta en tiempo real, pide la parada desde el teléfono y recibe un aviso cuando tu paradero sea el próximo."/>
+<link rel="canonical" href="http://localhost:3100"/>
+<meta property="og:title" content="VoyBus · Buses de Antofagasta en tiempo real"/>
+<meta property="og:url" content="http://localhost:3100"/>
+<meta name="twitter:card" content="summary_large_image"/>
+<link rel="icon" href="/icon.svg?icon.37vaxakjpa_g2.svg" sizes="any" type="image/svg+xml"/>
+# Metadata de /soporte
+<title>Soporte · VoyBus</title>
+<meta name="description" content="Resuelve dudas de VoyBus: acceso a tu cuenta, códigos de verificación, buses en el mapa, solicitud de parada y QR. También puedes escribirnos."/>
+<link rel="canonical" href="http://localhost:3100/soporte"/>
+<meta property="og:title" content="Soporte · VoyBus"/>
+<meta property="og:url" content="http://localhost:3100/soporte"/>
+<meta name="twitter:card" content="summary_large_image"/>
+<link rel="icon" href="/icon.svg?icon.37vaxakjpa_g2.svg" sizes="any" type="image/svg+xml"/>
+# Metadata de /privacidad
+<title>Política de privacidad · VoyBus</title>
+<meta name="description" content="Qué datos personales guarda VoyBus, para qué los usa, con qué servicios externos los comparte, cuánto los conserva y cómo puedes pedir su eliminación."/>
+<link rel="canonical" href="http://localhost:3100/privacidad"/>
+<meta property="og:title" content="Política de privacidad · VoyBus"/>
+<meta property="og:url" content="http://localhost:3100/privacidad"/>
+<meta name="twitter:card" content="summary_large_image"/>
+<link rel="icon" href="/icon.svg?icon.37vaxakjpa_g2.svg" sizes="any" type="image/svg+xml"/>
+# Metadata de /terminos
+<title>Términos y condiciones · VoyBus</title>
+<meta name="description" content="Condiciones para usar VoyBus en Antofagasta: cuentas y roles, usos prohibidos, límites de responsabilidad sobre horarios y paradas, y ley aplicable."/>
+<link rel="canonical" href="http://localhost:3100/terminos"/>
+<meta property="og:title" content="Términos y condiciones · VoyBus"/>
+<meta property="og:url" content="http://localhost:3100/terminos"/>
+<meta name="twitter:card" content="summary_large_image"/>
+<link rel="icon" href="/icon.svg?icon.37vaxakjpa_g2.svg" sizes="any" type="image/svg+xml"/>
+# Metadata de /eliminar-cuenta
+<title>Eliminar cuenta · VoyBus</title>
+<meta name="description" content="Pide la eliminación de tu cuenta de VoyBus: cómo funciona el proceso, qué datos se borran, cuáles se conservan y por qué, y en qué plazo se procesa."/>
+<link rel="canonical" href="http://localhost:3100/eliminar-cuenta"/>
+<meta property="og:title" content="Eliminar cuenta · VoyBus"/>
+<meta property="og:url" content="http://localhost:3100/eliminar-cuenta"/>
+<meta name="twitter:card" content="summary_large_image"/>
+<link rel="icon" href="/icon.svg?icon.37vaxakjpa_g2.svg" sizes="any" type="image/svg+xml"/>

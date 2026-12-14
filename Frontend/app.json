@@ -1,0 +1,75 @@
+{
+  "expo": {
+    "name": "VoyBus",
+    "slug": "voybus",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "voybus",
+    "userInterfaceStyle": "automatic",
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#F5F7F8",
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "output": "server",
+      "favicon": "./assets/images/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F5F7F8",
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 260,
+          "dark": {
+            "backgroundColor": "#26343B",
+            "image": "./assets/images/splash-icon-oscuro.png"
+          }
+        }
+      ],
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "VoyBus usa tu ubicación para mostrar los paraderos cercanos y, si conduces, para informar la posición del bus durante el viaje."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "VoyBus accede a tus fotos para tu foto de perfil y para adjuntar imágenes a los reportes de incidentes.",
+          "cameraPermission": "VoyBus usa la cámara para tomar tu foto de perfil y fotos de incidentes.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "VoyBus usa la cámara para escanear el código QR del bus y vincularte a tu viaje.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/notification-icon.png",
+          "color": "#26343B"
+        }
+      ],
+      "expo-status-bar",
+      "expo-web-browser",
+      "expo-audio"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    }
+  }
+}

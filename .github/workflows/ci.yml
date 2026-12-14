@@ -1,0 +1,290 @@
+name: CI
+
+# Pull request a main: verificación completa, sin publicar nada.
+# Push a main o tag v*: además publica las imágenes en GitHub Container Registry.
+# workflow_dispatch vuelve a correr todo; solo publica si se lanza sobre main o un tag.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+# Las acciones de terceros van fijadas por commit; Dependabot las actualiza.
+jobs:
+  backend:
+    name: Backend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: Backend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      # Unitarias e integración HTTP (supertest contra SQLite en memoria).
+      - run: npm test
+
+  backend-postgres:
+    name: Backend sobre PostgreSQL
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Backend
+    services:
+      postgres:
+        image: postgres:17.12-alpine3.25
+        env:
+          # Credencial solo del job efímero.
+          POSTGRES_USER: voybus
+          POSTGRES_PASSWORD: voybus-ci
+          POSTGRES_DB: voybus_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U voybus -d voybus_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      # Credencial solo del job efímero.
+      TEST_DATABASE_URL: postgres://voybus:voybus-ci@localhost:5432/voybus_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: Backend/package-lock.json
+      - run: npm ci
+      - run: npm test
+
+  app:
+    name: App móvil
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: Frontend/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run lint
+      - run: npm test
+
+  web:
+    name: Sitio web
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  security:
+    name: Seguridad
+    runs-on: ubuntu-latest
+    # gitleaks lista los commits del pull request por la API.
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      # tar llega por sqlite3 y solo se usa al instalarlo: sqlite3 6 no admite la versión con el
+      # arreglo y la imagen de la API lo borra (Trivy lo confirma en el job de imágenes).
+      - run: node .github/scripts/npm-audit.mjs Backend tar
+      - run: node .github/scripts/npm-audit.mjs Frontend
+      - run: node .github/scripts/npm-audit.mjs web
+      # Con fetch-depth 0 revisa los commits nuevos del push o del pull request.
+      - name: Secretos en los commits
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  images:
+    name: Imagen ${{ matrix.name }}
+    needs: [backend, backend-postgres, app, web, security]
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: api
+            context: Backend
+            build-args: ''
+          - name: web
+            context: web
+            build-args: |
+              NEXT_PUBLIC_SITE_URL=${{ vars.NEXT_PUBLIC_SITE_URL || 'http://localhost:3100' }}
+              NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL || 'http://localhost:3000/api/v1' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # GHCR exige el nombre en minúsculas y el repositorio tiene mayúsculas.
+      - name: Nombre de la imagen
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}-${{ matrix.name }}" >> "$GITHUB_ENV"
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=sha,prefix=sha-
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Construir
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          build-args: ${{ matrix.build-args }}
+          load: true
+          push: false
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+      - name: Vulnerabilidades de la imagen
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          image-ref: ${{ env.IMAGE }}:${{ steps.meta.outputs.version }}
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+      # Guarda la imagen que pasó Trivy, con todas sus etiquetas, para smoke y publish.
+      - name: Exportar imagen
+        run: docker save "$IMAGE" | gzip > "imagen-${{ matrix.name }}.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: imagen-${{ matrix.name }}
+          path: imagen-${{ matrix.name }}.tar.gz
+          retention-days: 1
+
+  smoke:
+    name: Prueba de humo del stack
+    needs: [images]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: imagen-api
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: imagen-web
+      - name: Cargar imágenes
+        env:
+          IMAGE_TAG: ${{ needs.images.outputs.version }}
+        run: |
+          docker load -i imagen-api.tar.gz
+          docker load -i imagen-web.tar.gz
+          {
+            echo "API_IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}-api:${IMAGE_TAG}"
+            echo "WEB_IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}-web:${IMAGE_TAG}"
+          } >> "$GITHUB_ENV"
+      - name: Configurar entorno efímero
+        run: |
+          POSTGRES_PASSWORD=$(openssl rand -hex 32)
+          JWT_SECRET=$(openssl rand -hex 32)
+          TOTP_ENCRYPTION_KEY=$(openssl rand -hex 32)
+          ADMIN_SEED_PASSWORD=$(openssl rand -hex 32)
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          echo "::add-mask::$JWT_SECRET"
+          echo "::add-mask::$TOTP_ENCRYPTION_KEY"
+          echo "::add-mask::$ADMIN_SEED_PASSWORD"
+          printf 'POSTGRES_PASSWORD=%s\n' "$POSTGRES_PASSWORD" > .env
+          cat > Backend/.env <<EOF
+          NODE_ENV=production
+          CORS_ORIGIN=http://localhost:3100
+          JWT_SECRET=${JWT_SECRET}
+          TOTP_ENCRYPTION_KEY=${TOTP_ENCRYPTION_KEY}
+          ADMIN_SEED_EMAIL=ceo@voybus.cl
+          ADMIN_SEED_PASSWORD=${ADMIN_SEED_PASSWORD}
+          EOF
+          echo "ADMIN_SEED_PASSWORD=${ADMIN_SEED_PASSWORD}" >> "$GITHUB_ENV"
+      - name: Levantar stack
+        # --no-build: si la imagen cargada no coincide, falla en vez de recompilar el checkout.
+        run: docker compose up -d --wait --no-build
+      - name: Comprobar salud, login y web
+        run: |
+          curl -fsS http://localhost:3000/api/v1/health
+          payload=$(jq -n --arg id "ceo@voybus.cl" --arg pw "$ADMIN_SEED_PASSWORD" '{identifier: $id, password: $pw}')
+          curl -fsS -X POST http://localhost:3000/api/v1/auth/login \
+            -H 'Content-Type: application/json' \
+            -d "$payload" | jq -e '.token | strings | length > 0' > /dev/null
+          curl -fsS http://localhost:3100/ > /dev/null
+      - name: Logs si falla
+        if: failure()
+        run: docker compose logs
+      - name: Limpiar stack
+        if: always()
+        run: '[ ! -f .env ] || docker compose down -v'
+
+  # Publica solo si el stack completo pasó la prueba de humo, y solo en main o un tag.
+  publish:
+    name: Publicar ${{ matrix.name }}
+    needs: [images, smoke]
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        name: [api, web]
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: imagen-${{ matrix.name }}
+      - name: Cargar imagen
+        run: |
+          docker load -i imagen-${{ matrix.name }}.tar.gz
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}-${{ matrix.name }}" >> "$GITHUB_ENV"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publicar
+        run: docker push --all-tags "$IMAGE"
+
+# Despliegue (staging/producción): aún no hay servidor configurado.
+# Cuando exista, agregar aquí un job `deploy` con `needs: [publish]` y
+# `environment: production` (aprobación manual en GitHub Environments)
+# para desplegar las imágenes publicadas tras validar el stack.

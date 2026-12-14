@@ -1,0 +1,182 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-overpass);
+  --font-mono: var(--font-overpass-mono);
+  --font-heading: var(--font-sans);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-signal: var(--signal);
+  --color-signal-foreground: var(--signal-foreground);
+  --color-route: var(--route);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* Paleta VoyBus: #26343B, #DCE9EC, #F5F7F8; avisos #B42318, #0E6027, #8A5300.
+   --signal y --route son acentos propios de la web. */
+:root {
+  --background: #f5f7f8;
+  --foreground: #26343b;
+  --card: #ffffff;
+  --card-foreground: #26343b;
+  --popover: #ffffff;
+  --popover-foreground: #26343b;
+  --primary: #26343b;
+  --primary-foreground: #f5f7f8;
+  --secondary: #dce9ec;
+  --secondary-foreground: #26343b;
+  --muted: #dce9ec;
+  --muted-foreground: #4a5a62;
+  --accent: #dce9ec;
+  --accent-foreground: #26343b;
+  --destructive: #b42318;
+  --success: #0e6027;
+  --warning: #8a5300;
+  --signal: #f2b33d;
+  --signal-foreground: #26343b;
+  --route: #2e8c9a;
+  --border: #c9d6da;
+  --input: #7a8b93;
+  --ring: #26343b;
+  --chart-1: #26343b;
+  --chart-2: #2e8c9a;
+  --chart-3: #f2b33d;
+  --chart-4: #7fa9b3;
+  --chart-5: #b42318;
+  --radius: 0.75rem;
+  --sidebar: #26343b;
+  --sidebar-foreground: #f5f7f8;
+  --sidebar-primary: #dce9ec;
+  --sidebar-primary-foreground: #26343b;
+  --sidebar-accent: #33454e;
+  --sidebar-accent-foreground: #f5f7f8;
+  --sidebar-border: rgb(220 233 236 / 14%);
+  --sidebar-ring: #dce9ec;
+}
+
+/* Tema del panel admin: se activa con la clase .dark en su layout. */
+.dark {
+  --background: #1d292f;
+  --foreground: #f5f7f8;
+  --card: #26343b;
+  --card-foreground: #f5f7f8;
+  --popover: #26343b;
+  --popover-foreground: #f5f7f8;
+  --primary: #dce9ec;
+  --primary-foreground: #26343b;
+  --secondary: #33454e;
+  --secondary-foreground: #f5f7f8;
+  --muted: #33454e;
+  --muted-foreground: #b5c6cc;
+  --accent: #33454e;
+  --accent-foreground: #f5f7f8;
+  --destructive: #ff8a7a;
+  --success: #6fcf8f;
+  --warning: #f2b33d;
+  --signal: #f2b33d;
+  --signal-foreground: #26343b;
+  --route: #4fc3d1;
+  --border: rgb(220 233 236 / 14%);
+  --input: rgb(220 233 236 / 40%);
+  --ring: #dce9ec;
+  --chart-1: #dce9ec;
+  --chart-2: #4fc3d1;
+  --chart-3: #f2b33d;
+  --chart-4: #8fb8c2;
+  --chart-5: #ff8a7a;
+  --sidebar: #26343b;
+  --sidebar-foreground: #f5f7f8;
+  --sidebar-primary: #dce9ec;
+  --sidebar-primary-foreground: #26343b;
+  --sidebar-accent: #33454e;
+  --sidebar-accent-foreground: #f5f7f8;
+  --sidebar-border: rgb(220 233 236 / 14%);
+  --sidebar-ring: #dce9ec;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---- Landing (web/landing): aviso que entra en el teléfono del hero ---- */
+@theme {
+  --animate-arrive: vb-arrive 640ms cubic-bezier(0.22, 1, 0.36, 1) 700ms both;
+}
+
+@keyframes vb-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-18px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+/* ---- fin Landing ---- */

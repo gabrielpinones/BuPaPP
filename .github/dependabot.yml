@@ -1,0 +1,43 @@
+version: 2
+updates:
+  # Las versiones mayores rompen la compilación o las pruebas: se suben a mano.
+  - package-ecosystem: npm
+    directories: [/Backend, /web]
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: '*'
+        update-types: [version-update:semver-major]
+    groups:
+      menores:
+        update-types: [minor, patch]
+
+  # Las versiones mayores de la app las fija el SDK de Expo: se suben con `npx expo install --fix`.
+  - package-ecosystem: npm
+    directory: /Frontend
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: '*'
+        update-types: [version-update:semver-major]
+    groups:
+      menores:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directories: [/Backend, /web]
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      acciones:
+        patterns: ['*']

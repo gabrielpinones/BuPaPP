@@ -1,0 +1,8 @@
+Plantilla del archivo de entrega. Copiar como nombre_apellido_catedra3.txt y completar.
+
+Repositorio GitHub: <URL del repositorio>
+Plataforma desplegada: <URL de Vercel>
+Panel de administración: <URL de Vercel>/admin/ingresar
+API (backend): <URL pública de la API>
+
+Si el repositorio es privado, invitar al docente antes de la fecha límite.
