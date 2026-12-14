@@ -1,4 +1,6 @@
 import 'dotenv/config';
+import { createHash } from 'node:crypto';
+import bcrypt from 'bcrypt';
 import { z } from 'zod';
 import './zod.js';
 
@@ -7,6 +9,23 @@ import './zod.js';
 // rechaza, porque cualquiera que lea el repositorio los conoce.
 const EXAMPLE_JWT_SECRET_PREFIX = 'cambia-esto';
 const isSingleCharacter = (value) => /^(.)\1*$/.test(value);
+
+// Secretos que se subieron por error a una rama (Backend/.env, 28-11-2026) y
+// quedan expuestos aunque se borren del historial. Se guarda solo su huella:
+// SHA-256 para las claves aleatorias de 64 caracteres y bcrypt para la
+// contraseña, que es corta y una huella rápida permitiría recuperarla.
+export const LEAKED_SECRET_SHA256 = new Set([
+  'ea0f7c7f3babaa44c6a37b7fe581888b486227ab4424af21e1b0d08d68e876d4', // JWT_SECRET
+  '910141a8b0d8fcac7e8de32abbac86aa48ec24973581ac484d655d91ef7921da', // TOTP_ENCRYPTION_KEY
+]);
+export const LEAKED_PASSWORD_BCRYPT = [
+  '$2b$12$UOYsoKp2AZVcFZZytoStZOiP5p6OCCzmtK9a2Rhmht3d18NCfxhMu', // ADMIN_SEED_PASSWORD
+];
+const isLeakedSecret = (value) =>
+  LEAKED_SECRET_SHA256.has(createHash('sha256').update(value).digest('hex'));
+const isLeakedPassword = (value) =>
+  LEAKED_PASSWORD_BCRYPT.some((hash) => bcrypt.compareSync(value, hash));
+const LEAKED_MESSAGE = 'se filtró en el repositorio; genera uno nuevo con openssl rand -hex 32';
 
 // Configuración por variables de entorno, validada al arrancar: si falta una
 // obligatoria el proceso termina de inmediato con el detalle de cada variable.
@@ -74,6 +93,14 @@ export const envSchema = z
           message:
             'es un valor de ejemplo; en producción genera uno propio con openssl rand -hex 32',
         });
+      }
+      for (const key of ['JWT_SECRET', 'TOTP_ENCRYPTION_KEY']) {
+        if (isLeakedSecret(env[key])) {
+          ctx.addIssue({ code: 'custom', path: [key], message: LEAKED_MESSAGE });
+        }
+      }
+      if (env.ADMIN_SEED_PASSWORD && isLeakedPassword(env.ADMIN_SEED_PASSWORD)) {
+        ctx.addIssue({ code: 'custom', path: ['ADMIN_SEED_PASSWORD'], message: LEAKED_MESSAGE });
       }
       if (isSingleCharacter(env.TOTP_ENCRYPTION_KEY)) {
         ctx.addIssue({
