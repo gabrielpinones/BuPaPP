@@ -1,0 +1,7 @@
+# Falsos positivos revisados a mano: claves de prueba de la suite del backend y el texto
+# de ejemplo «cambia-esto…» de un .env.example antiguo. Ninguno es una credencial real.
+17558319a0d4130a60e0e4af54db03cd89a87952:Backend/tests/env.test.js:generic-api-key:12
+17558319a0d4130a60e0e4af54db03cd89a87952:Backend/tests/env.test.js:generic-api-key:13
+17558319a0d4130a60e0e4af54db03cd89a87952:Backend/tests/env.test.js:generic-api-key:16
+17c2b52126b53421da0eaf0bcb3d7e56e0c2bb7c:Backend/tests/setup.js:generic-api-key:8
+abbb4e42feab1a877293408a867ae0400702106d:Backend/.env.example:generic-api-key:19
