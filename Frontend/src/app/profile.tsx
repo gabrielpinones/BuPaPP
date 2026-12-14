@@ -144,12 +144,17 @@ export default function ProfileScreen() {
       subtitle: twoFactorOn ? 'Activada' : 'Desactivada',
       href: '/seguridad',
     },
-    {
-      icon: Trash2,
-      title: 'Eliminar cuenta',
-      subtitle: 'Borra tu perfil, favoritos e historial',
-      href: '/eliminar-cuenta',
-    },
+    // Solo el pasajero elimina su cuenta; la de conductor o admin la gestiona un administrador.
+    ...(isUser
+      ? [
+          {
+            icon: Trash2,
+            title: 'Eliminar cuenta',
+            subtitle: 'Borra tu perfil, favoritos e historial',
+            href: '/eliminar-cuenta' as const,
+          },
+        ]
+      : []),
   ];
 
   return (
