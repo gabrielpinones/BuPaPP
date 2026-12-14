@@ -8,6 +8,12 @@ export type RegisterForPushResult =
   | { status: 'registered'; token: string }
   | { status: 'skipped'; reason: string };
 
+export type NotificationPermissionStatus = 'granted' | 'blocked' | 'undetermined' | 'unsupported';
+
+export interface NotificationPermissionState {
+  status: NotificationPermissionStatus;
+}
+
 export interface PushTapData {
   notificationId?: number;
   relatedType?: string;
@@ -31,6 +37,32 @@ function isPushEnvironmentSupported(): boolean {
     return false;
   }
   return Device.isDevice;
+}
+
+export async function getNotificationPermissionState(): Promise<NotificationPermissionState> {
+  if (!isPushEnvironmentSupported()) {
+    return { status: 'unsupported' };
+  }
+
+  const Notifications = await import('expo-notifications');
+  const permissions = await Notifications.getPermissionsAsync();
+
+  if (
+    permissions.granted ||
+    permissions.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL
+  ) {
+    return { status: 'granted' };
+  }
+
+  if (
+    !permissions.canAskAgain ||
+    String(permissions.status) === 'denied' ||
+    permissions.ios?.status === Notifications.IosAuthorizationStatus.DENIED
+  ) {
+    return { status: 'blocked' };
+  }
+
+  return { status: 'undetermined' };
 }
 
 function finiteNumber(value: unknown): number | undefined {

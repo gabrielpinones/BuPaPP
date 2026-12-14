@@ -1,16 +1,19 @@
-import { CircleAlert, Lock } from 'lucide-react-native';
+import { CircleAlert, Info, Lock } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Linking, Platform, StyleSheet, Text, View } from 'react-native';
 
 import {
   AccountScreen,
   NOTICE_TYPES,
+  notificationPermissionCopy,
   SectionTitle,
   Switch,
   ThemeChoice,
+  toNotificationPlatform,
   UNKNOWN_NOTICE,
+  type NotificationPermissionStatus,
 } from '@/components/account';
-import { Banner, Button } from '@/components/ui';
+import { Banner, BANNER_ICONS, Button, type BannerVariant } from '@/components/ui';
 import { Border, Spacing, Touch, Type } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
@@ -20,6 +23,7 @@ import {
   type ThemePreference,
   type UserPreferences,
 } from '@/services/meService';
+import { getNotificationPermissionState, registerForPush } from '@/services/pushService';
 import { applyThemePreference, saveAccountThemePreference } from '@/services/themePreference';
 
 export default function PreferencesScreen() {
@@ -31,8 +35,34 @@ export default function PreferencesScreen() {
   // Candado síncrono: dos toques seguidos llegan antes de que `saving` se actualice.
   const locked = useRef(false);
   const [error, setError] = useState<string>();
+  const [permissionStatus, setPermissionStatus] = useState<NotificationPermissionStatus | null>(null);
+  const [requestingPermission, setRequestingPermission] = useState(false);
+  const [permissionCheck, setPermissionCheck] = useState(0);
+  const permissionCheckId = useRef(0);
 
   const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    const check = () => {
+      const checkId = ++permissionCheckId.current;
+      getNotificationPermissionState()
+        .then((state) => {
+          if (active && checkId === permissionCheckId.current) setPermissionStatus(state.status);
+        })
+        // Si falla la consulta nativa, el resto de las preferencias sigue operativo.
+        .catch(() => {});
+    };
+    check();
+    // Al volver desde Ajustes la app pasa a 'active' con el permiso actualizado.
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') check();
+    });
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, [permissionCheck]);
 
   useEffect(() => {
     let active = true;
@@ -104,6 +134,33 @@ export default function PreferencesScreen() {
   // Los tipos fijos que ve un pasajero: los del servidor que tienen texto propio.
   const lockedTypes = prefs?.lockedTypes.filter((type) => type in NOTICE_TYPES) ?? [];
 
+  function handleOpenSettings() {
+    void Linking.openSettings().catch(() => {
+      setError('No se pudieron abrir los ajustes del teléfono.');
+    });
+  }
+
+  async function handleRequestPermission() {
+    if (requestingPermission) return;
+    setError(undefined);
+    setRequestingPermission(true);
+    try {
+      await registerForPush();
+    } catch {
+      // El permiso del sistema puede haber cambiado aunque falle el registro del token.
+    } finally {
+      setRequestingPermission(false);
+      setPermissionCheck((value) => value + 1);
+    }
+  }
+
+  const permissionCopy = permissionStatus
+    ? notificationPermissionCopy(permissionStatus, toNotificationPlatform(Platform.OS))
+    : null;
+  const permissionBlocked = permissionStatus === 'blocked';
+  const permissionVariant: BannerVariant = permissionBlocked ? 'error' : 'stale';
+  const permissionIcon = permissionBlocked ? BANNER_ICONS.error : Info;
+
   return (
     <AccountScreen title="Preferencias">
       {loading ? (
@@ -136,6 +193,35 @@ export default function PreferencesScreen() {
               Elige qué avisos llegan como notificación al teléfono. Todos siguen apareciendo dentro de
               la app.
             </Text>
+            {permissionCopy ? (
+              <View style={styles.permissionBlock}>
+                <Banner
+                  variant={permissionVariant}
+                  icon={permissionIcon}
+                  title={permissionCopy.title}
+                />
+                {permissionCopy.steps && permissionCopy.steps.length > 0 ? (
+                  <View role="list" style={styles.stepList}>
+                    {permissionCopy.steps.map((step, index) => (
+                      <View key={step} role="listitem" style={styles.stepItem}>
+                        <Text style={[Type.bodyStrong, { color: theme.text }]}>{index + 1}.</Text>
+                        <Text style={[Type.body, styles.stepText, { color: theme.text }]}>{step}</Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+                {permissionCopy.action === 'open-settings' ? (
+                  <Button label="Abrir ajustes" onPress={handleOpenSettings} />
+                ) : permissionCopy.action === 'request' ? (
+                  <Button
+                    label="Activar avisos"
+                    loading={requestingPermission}
+                    loadingLabel="Activando…"
+                    onPress={handleRequestPermission}
+                  />
+                ) : null}
+              </View>
+            ) : null}
             {prefs.configurableTypes.length === 0 ? (
               <Text style={[Type.body, { color: theme.text }]}>No tienes avisos que configurar.</Text>
             ) : (
@@ -184,6 +270,23 @@ const styles = StyleSheet.create({
   center: { alignItems: 'center', gap: Spacing.three, paddingVertical: Spacing.five },
   block: { gap: Spacing.three },
   intro: { marginBottom: Spacing.two },
+  permissionBlock: {
+    gap: Spacing.three,
+    marginTop: Spacing.one,
+    marginBottom: Spacing.three,
+  },
+  stepList: {
+    gap: Spacing.one + Spacing.half,
+    paddingHorizontal: Spacing.one,
+  },
+  stepItem: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.two,
+  },
+  stepText: {
+    flex: 1,
+  },
   locked: {
     flexDirection: 'row',
     alignItems: 'flex-start',
