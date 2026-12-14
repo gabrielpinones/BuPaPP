@@ -1,2 +1,3 @@
 # Grafo de conocimiento de graphify (se regenera con /graphify o `graphify update .`)
 graphify-out/
+.env
