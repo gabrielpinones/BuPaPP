@@ -210,10 +210,15 @@ En el workflow los cinco primeros jobs corren en paralelo y las imágenes espera
 
 **Si una prueba falla**, el job queda en rojo, los que dependen de él no corren, no se construye ni se publica ninguna imagen, y el pull request no se puede mezclar.
 
-**Lo que se configura en GitHub y no en el repositorio:**
+**Protección de `main`** (configurada en GitHub, Settings → Branches):
 
-- Protección de `main` (Settings → Rules): sin push directo, cambios solo por pull request con una aprobación, rama al día y los jobs del flujo como checks obligatorios.
-- Entorno `production` con aprobación manual, cuando exista el servidor.
+- Los cambios entran solo por pull request, con una aprobación de otro colaborador. Si llegan commits nuevos, la aprobación se descarta, y las conversaciones deben quedar resueltas.
+- Son obligatorios los ocho checks de verificación: Backend, Backend sobre PostgreSQL, App móvil, Sitio web, Seguridad, Imagen api, Imagen web y Prueba de humo del stack. La rama del PR tiene que estar al día con `main`.
+- No se permite force push ni borrar la rama.
+- El administrador del repositorio puede saltarse la protección en una urgencia, y GitHub deja registrado el salto.
+- Si se renombra un job del CI, hay que actualizar la lista de checks obligatorios; si no, los pull requests quedan esperando un check que no existe.
+
+**Pendiente:** el entorno `production` con aprobación manual, cuando exista el servidor.
 
 **Volver atrás:** se despliega la imagen de la versión anterior, que sigue en el registro con su etiqueta.
 
