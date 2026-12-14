@@ -9,7 +9,7 @@ import { Line, Preference, Stop, User, VerificationToken } from '../../db/models
 import { AppError, ConflictError, NotFoundError, ValidationError } from '../../shared/errors.js';
 import { sendVerificationCodeEmail } from '../../shared/mailer.js';
 import { removePhoto, writePhoto } from '../../shared/uploads.js';
-import { configurableTypes, LOCKED_TYPES } from '../ntf/preferences.js';
+import { configurableTypes, LOCKED_TYPES, lockedTypes } from '../ntf/preferences.js';
 import { toPublicUser } from './serializers.js';
 import { Op } from 'sequelize';
 import {
@@ -174,16 +174,22 @@ export async function confirmEmailChange(user, { code }) {
 
 // ---------- preferencias (ACC-06, C27, C29) ----------
 
+// El admin sembrado y las cuentas que crea el admin no traen fila de
+// preferencias; se crea con los valores por defecto la primera vez.
+async function preferenceOf(user) {
+  const [preference] = await Preference.findOrCreate({ where: { userId: user.id } });
+  return preference;
+}
+
 export async function getPreferences(user) {
-  const preference = await Preference.findOne({ where: { userId: user.id } });
-  if (!preference) throw new NotFoundError('No se encontraron las preferencias');
+  const preference = await preferenceOf(user);
   return {
     language: preference.language,
     theme: preference.theme,
     notificationsByType: preference.notificationsByType,
     // C29: tipos que este rol puede activar o desactivar y los que no.
     configurableTypes: configurableTypes(user.role),
-    lockedTypes: LOCKED_TYPES,
+    lockedTypes: lockedTypes(user.role),
     updatedAt: preference.updatedAt,
   };
 }
@@ -206,8 +212,7 @@ function assertConfigurableTypes(user, notificationsByType) {
 }
 
 export async function updatePreferences(user, { theme, notificationsByType }) {
-  const preference = await Preference.findOne({ where: { userId: user.id } });
-  if (!preference) throw new NotFoundError('No se encontraron las preferencias');
+  const preference = await preferenceOf(user);
   if (theme !== undefined) preference.theme = theme;
   if (notificationsByType !== undefined) {
     assertConfigurableTypes(user, notificationsByType);

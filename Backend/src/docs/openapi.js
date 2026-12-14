@@ -863,7 +863,7 @@ export const openapiDocument = {
         responses: {
           200: {
             description:
-              'Idioma, tema y avisos por tipo, más `configurableTypes` (los que el rol puede activar o desactivar) y `lockedTypes` (los que no, C29)',
+              'Idioma, tema y avisos por tipo, más `configurableTypes` (los que el rol puede activar o desactivar) y `lockedTypes` (los que el rol recibe y no puede desactivar, C29)',
           },
         },
       },

@@ -37,6 +37,11 @@ export function configurableTypes(role) {
   return (NOTIFICATION_TYPES_BY_ROLE[role] ?? []).filter((type) => !LOCKED_TYPES.includes(type));
 }
 
+// Tipos que el rol recibe pero no puede desactivar.
+export function lockedTypes(role) {
+  return (NOTIFICATION_TYPES_BY_ROLE[role] ?? []).filter((type) => LOCKED_TYPES.includes(type));
+}
+
 // ¿Este aviso sale como push? Los bloqueados siempre; el resto, salvo que la
 // preferencia del tipo sea explícitamente `false`. Sin preferencia, activado.
 export function allowsPush(type, notificationsByType = {}) {

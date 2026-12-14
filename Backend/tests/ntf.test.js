@@ -891,13 +891,31 @@ describe('preferencias de avisos por rol (C29)', () => {
       expect.arrayContaining(['TRIP_ENDED_EARLY', 'TRIP_CANCELLED', 'ROUTE_INCIDENT']),
     );
     expect(passenger.body.configurableTypes).not.toContain('STOP_NEXT');
-    expect(passenger.body.lockedTypes).toEqual(expect.arrayContaining(['STOP_NEXT', 'GPS_LOST']));
+    expect(passenger.body.lockedTypes).toEqual(['STOP_NEXT']);
 
     const driver = await get('/api/v1/me/preferences', carolinaToken);
     expect(driver.body.configurableTypes).toEqual(
       expect.arrayContaining(['SHIFT_UPCOMING', 'ASSIGNMENT_CHANGED']),
     );
     expect(driver.body.configurableTypes).not.toContain('GPS_LOST');
+    // Cada rol ve solo los avisos bloqueados que recibe.
+    expect(driver.body.lockedTypes).toEqual(['GPS_LOST', 'VEHICLE_STATUS_CHANGED']);
+  });
+
+  it('crea las preferencias del admin sembrado al primer acceso', async () => {
+    expect(await Preference.count({ where: { userId: adminUser.id } })).toBe(0);
+
+    const res = await get('/api/v1/me/preferences', admin);
+    expect(res.status).toBe(200);
+    expect(res.body.configurableTypes).toEqual(['SHIFT_NOT_STARTED', 'NEW_INCIDENT']);
+    expect(res.body.lockedTypes).toEqual(['VEHICLE_OUT_OF_SERVICE', 'LOCATION_STALE']);
+
+    const saved = await put('/api/v1/me/preferences', admin, {
+      theme: 'DARK',
+      notificationsByType: { NEW_INCIDENT: false },
+    });
+    expect(saved.status).toBe(200);
+    expect(await Preference.count({ where: { userId: adminUser.id } })).toBe(1);
   });
 
   it('rechaza los avisos bloqueados y los de otro rol', async () => {
