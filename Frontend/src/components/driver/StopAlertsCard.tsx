@@ -6,6 +6,7 @@ import { Spacing, Type } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 import { SectionCard } from './SectionCard';
+import { useStopAlertSound } from './use-stop-alert-sound';
 import { useTripStopAlerts } from './use-trip-stop-alerts';
 
 const requestsLabel = (n: number) => `${n} ${n === 1 ? 'solicitud' : 'solicitudes'}`;
@@ -13,6 +14,7 @@ const requestsLabel = (n: number) => `${n} ${n === 1 ? 'solicitud' : 'solicitude
 export function StopAlertsCard({ tripId }: { tripId: number | null }) {
   const theme = useTheme();
   const { stops, subscribed } = useTripStopAlerts(tripId);
+  useStopAlertSound(stops);
   const [knownCodes, setKnownCodes] = useState<string[]>([]);
   const [announcement, setAnnouncement] = useState('');
 

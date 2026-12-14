@@ -2,8 +2,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { RequestStatusEvent, StopRequestedEvent } from '../../services/realtime.ts';
-import { applyStopRequested, applyRequestStatus, stopsToAnnounce } from './stopAlerts.ts';
-import type { StopAlert } from './stopAlerts.ts';
+import { applyStopRequested, applyRequestStatus, shouldChime, stopsToAnnounce } from './stopAlerts.ts';
+import type { StopAlert, StopToAnnounce } from './stopAlerts.ts';
 
 const snapshot = (list: unknown): object => JSON.parse(JSON.stringify(list));
 
@@ -147,6 +147,51 @@ describe('stopAlerts', () => {
       const result = stopsToAnnounce(list);
 
       assert.deepEqual(result, []);
+    });
+  });
+
+  describe('shouldChime', () => {
+    const stop = (code: string, requests: number, next = false): StopToAnnounce => ({
+      code,
+      name: `Paradero ${code}`,
+      requests,
+      next,
+    });
+
+    it('returns true when a new stop code appears from empty prev', () => {
+      assert.equal(shouldChime([], [stop('A', 1)]), true);
+    });
+
+    it('returns true when a new stop code is added alongside existing stops', () => {
+      assert.equal(shouldChime([stop('A', 1)], [stop('A', 1), stop('B', 1)]), true);
+    });
+
+    it('returns true when requests count increases for an existing stop', () => {
+      assert.equal(shouldChime([stop('A', 1)], [stop('A', 2)]), true);
+    });
+
+    it('returns false when requests count only decreases', () => {
+      assert.equal(shouldChime([stop('A', 2)], [stop('A', 1)]), false);
+    });
+
+    it('returns false when a stop is removed', () => {
+      assert.equal(shouldChime([stop('A', 1), stop('B', 1)], [stop('A', 1)]), false);
+    });
+
+    it('returns false when only order changes', () => {
+      assert.equal(
+        shouldChime([stop('A', 1), stop('B', 2)], [stop('B', 2), stop('A', 1)]),
+        false,
+      );
+    });
+
+    it('returns false when next is empty', () => {
+      assert.equal(shouldChime([stop('A', 1)], []), false);
+      assert.equal(shouldChime([], []), false);
+    });
+
+    it('returns false when only next flag changes without count increase', () => {
+      assert.equal(shouldChime([stop('A', 1, false)], [stop('A', 1, true)]), false);
     });
   });
 

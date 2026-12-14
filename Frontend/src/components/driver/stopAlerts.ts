@@ -67,3 +67,16 @@ export function stopsToAnnounce(list: StopAlert[]): StopToAnnounce[] {
   }
   return Array.from(byCode.values());
 }
+
+export function shouldChime(prev: StopToAnnounce[], next: StopToAnnounce[]): boolean {
+  if (next.length === 0) return false;
+  const prevRequests = new Map<string, number>();
+  for (const stop of prev) {
+    prevRequests.set(stop.code, stop.requests);
+  }
+  for (const stop of next) {
+    const prior = prevRequests.get(stop.code);
+    if (prior === undefined || stop.requests > prior) return true;
+  }
+  return false;
+}
