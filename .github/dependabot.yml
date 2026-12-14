@@ -24,15 +24,23 @@ updates:
       menores:
         update-types: [minor, patch]
 
+  # Un salto mayor de PostgreSQL no lee el volumen de datos anterior y uno de Node cambia el
+  # runtime: se suben a mano.
   - package-ecosystem: docker
     directories: [/Backend, /web]
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: '*'
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: docker-compose
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: '*'
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: github-actions
     directory: /
