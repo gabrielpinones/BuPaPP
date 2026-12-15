@@ -70,7 +70,8 @@ jobs:
           cache: npm
           cache-dependency-path: Backend/package-lock.json
       - run: npm ci
-      - run: npm test
+      # Cada archivo recrea el esquema public de la misma base: corren de a uno.
+      - run: npm test -- --no-file-parallelism
 
   app:
     name: App móvil
