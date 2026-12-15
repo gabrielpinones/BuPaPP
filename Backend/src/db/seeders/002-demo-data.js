@@ -136,6 +136,8 @@ const DRIVERS = [
   { name: 'Ana Fuentes', email: 'ana.fuentes@voybus.cl', rut: '18345678-9' },
 ];
 
+const DEMO_PASSENGER = { name: 'Pasajero Demo', email: 'pasajero@voybus.cl' };
+
 const todayAt = (hour, minute = 0) =>
   DateTime.now().setZone(BUSINESS_TIMEZONE).startOf('day').set({ hour, minute }).toUTC().toJSDate();
 
@@ -309,6 +311,20 @@ export async function up({ context: queryInterface }) {
         });
       }
     }
+  }
+
+  // --- Pasajero verificado, para probar ese rol sin registrarse ---
+  if ((await User.count({ where: { email: DEMO_PASSENGER.email } })) === 0) {
+    const user = await User.create({
+      role: 'PASSENGER',
+      name: DEMO_PASSENGER.name,
+      email: DEMO_PASSENGER.email,
+      authProvider: 'EMAIL',
+      passwordHash: await hash(resolveSeedPassword('el pasajero')),
+      verifiedAt: new Date(),
+      termsAcceptedAt: new Date(),
+    });
+    await Preference.create({ userId: user.id });
   }
 }
 

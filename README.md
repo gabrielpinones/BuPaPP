@@ -47,7 +47,7 @@ flowchart LR
   app <-->|"Socket.IO<br>posición y solicitudes"| api
   web["Sitio y panel<br>Next.js"] -->|"REST"| api
   api --> db[("PostgreSQL<br>SQLite en desarrollo")]
-  api --> fotos[("Fotos de perfil<br>e incidencias")]
+  api --> fotos[/"Archivos de fotos<br>carpeta uploads/ en disco"/]
   api -->|"push"| expo["Expo Push"]
   api -->|"trazado por calles"| ors["OpenRouteService"]
   api -->|"códigos y enlaces"| smtp["Correo SMTP"]
@@ -70,7 +70,7 @@ flowchart LR
 
 ## Documentación
 
-Cada carpeta tiene su README con la instalación, la estructura y las pruebas.
+Cada carpeta tiene su README con la instalación, la estructura y las pruebas. La [arquitectura del sistema](Docs/arquitectura.md) explica cómo se conectan las partes por dentro, y el [modelo relacional](Docs/modelo-relacional.md) describe la base de datos.
 
 ### API · [`Backend/`](Backend/)
 
@@ -137,7 +137,7 @@ Requiere Node.js 22.12 o superior. Las tres partes se levantan por separado:
 
 El registro de pasajero envía un código por correo. En desarrollo se lee en Mailpit: `cd Backend && docker compose up -d` y la interfaz queda en http://localhost:8025.
 
-**Cuentas de demostración.** `npm run seed` crea al administrador (`ADMIN_SEED_EMAIL`, por defecto `ceo@voybus.cl`) y a tres conductores: `carolina.rojas@voybus.cl`, `pedro.soto@voybus.cl` y `ana.fuentes@voybus.cl`. Todos usan la clave `ADMIN_SEED_PASSWORD` del `.env`; si no la defines, el seed genera una y la muestra una sola vez en el log. Los pasajeros se registran desde la app y el invitado entra sin cuenta.
+**Cuentas de demostración.** `npm run seed` crea al administrador (`ADMIN_SEED_EMAIL`, por defecto `ceo@voybus.cl`) a tres conductores (`carolina.rojas@voybus.cl`, `pedro.soto@voybus.cl` y `ana.fuentes@voybus.cl`) y a un pasajero verificado (`pasajero@voybus.cl`). Todos usan la clave `ADMIN_SEED_PASSWORD` del `.env`; si no la defines, el seed genera una y la muestra en el log. Otros pasajeros se registran desde la app, y el invitado entra sin cuenta.
 
 ## Contenedores
 
