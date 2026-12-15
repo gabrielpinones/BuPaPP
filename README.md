@@ -47,7 +47,7 @@ flowchart LR
   app <-->|"Socket.IO<br>posición y solicitudes"| api
   web["Sitio y panel<br>Next.js"] -->|"REST"| api
   api --> db[("PostgreSQL<br>SQLite en desarrollo")]
-  api --> fotos[("Fotos de perfil<br>e incidencias")]
+  api --> fotos[/"Archivos de fotos<br>carpeta uploads/ en disco"/]
   api -->|"push"| expo["Expo Push"]
   api -->|"trazado por calles"| ors["OpenRouteService"]
   api -->|"códigos y enlaces"| smtp["Correo SMTP"]
@@ -70,7 +70,7 @@ flowchart LR
 
 ## Documentación
 
-Cada carpeta tiene su README con la instalación, la estructura y las pruebas.
+Cada carpeta tiene su README con la instalación, la estructura y las pruebas. La [arquitectura del sistema](Docs/arquitectura.md) explica cómo se conectan las partes por dentro, y el [modelo relacional](Docs/modelo-relacional.md) describe la base de datos.
 
 ### API · [`Backend/`](Backend/)
 

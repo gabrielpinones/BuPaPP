@@ -4,41 +4,41 @@ Modelo de la base de datos que usa el backend: 25 tablas, iguales en SQLite (des
 
 **Cómo leerlo:** primero la vista general por módulo, después un diagrama por área con todas sus columnas.
 - **Columnas:** `PK` es la clave primaria, `FK` una clave foránea y `UK` un valor único. «opcional» indica que la columna admite `NULL`.
-- **Relaciones:** cada línea es una clave foránea y su etiqueta es la columna que la implementa. `||--o{` es «uno a muchos»; `|o--o{` indica que la clave foránea es opcional.
+- **Relaciones:** cada línea es una clave foránea. Su etiqueta dice la cardinalidad y la columna que la implementa, por ejemplo `1:N · user_id`: un usuario tiene muchas sesiones y cada sesión es de un solo usuario. Leída desde el otro lado, una relación 1:N es N:1. En el dibujo, `||` es «exactamente uno», `|o` es «cero o uno» (la clave foránea es opcional), `o{` es «cero o muchos» y `o|` es «cero o uno». Las relaciones N:M no tienen una línea propia: se implementan con una tabla intermedia y dos relaciones 1:N (ver «Cardinalidades»).
 - **Auditoría:** las claves foráneas `created_by`, `updated_by`, `reviewed_by` y `changed_by` apuntan a `users` y solo registran quién hizo el cambio. Aparecen como columnas, pero no se dibujan como líneas.
 - **Dónde verlo:** GitHub dibuja los diagramas Mermaid directamente; en VS Code o VS Codium hace falta la extensión `bierner.markdown-mermaid`.
 
 ## Vista general
 
-El modelo se entiende siguiendo una solicitud de parada de punta a punta. Cada flecha va de la tabla «uno» a la tabla «muchos» y es una clave foránea.
+El modelo se entiende siguiendo una solicitud de parada de punta a punta. Cada flecha va de la tabla «uno» a la tabla «muchos», es una clave foránea y lleva su cardinalidad.
 
 ```mermaid
 flowchart TB
     subgraph RED["Red de transporte"]
-        lines["lines<br/>líneas"] --> routes["routes<br/>recorrido por sentido"]
-        routes --> route_stops["route_stops<br/>paraderos en orden"]
-        stops["stops<br/>paraderos"] --> route_stops
+        lines["lines<br/>líneas"] -->|1:N| routes["routes<br/>recorrido por sentido"]
+        routes -->|1:N| route_stops["route_stops<br/>paraderos en orden"]
+        stops["stops<br/>paraderos"] -->|1:N| route_stops
     end
     subgraph OPE["Operación"]
-        drivers["drivers<br/>conductores"] --> shifts["shifts<br/>turnos"]
-        vehicles["vehicles<br/>buses"] --> shifts
-        shifts --> trips["trips<br/>viajes"]
-        trips --> trip_stops["trip_stops<br/>paraderos del viaje"]
+        drivers["drivers<br/>conductores"] -->|1:N| shifts["shifts<br/>turnos"]
+        vehicles["vehicles<br/>buses"] -->|1:N| shifts
+        shifts -->|1:N| trips["trips<br/>viajes"]
+        trips -->|1:N| trip_stops["trip_stops<br/>paraderos del viaje"]
     end
     subgraph VIA["Viaje del pasajero"]
-        linkages["linkages<br/>vinculación al bus"] --> stop_requests["stop_requests<br/>solicitudes de parada"]
+        linkages["linkages<br/>vinculación al bus"] -->|1:N| stop_requests["stop_requests<br/>solicitudes de parada"]
     end
     subgraph ACC["Cuentas"]
         users["users<br/>pasajero, conductor, admin"]
         guest_sessions["guest_sessions<br/>invitados"]
     end
-    users --> drivers
-    routes --> trips
-    stops --> trip_stops
-    trips --> linkages
-    users --> linkages
-    guest_sessions --> linkages
-    stops --> stop_requests
+    users -->|1:1| drivers
+    routes -->|1:N| trips
+    stops -->|1:N| trip_stops
+    trips -->|1:N| linkages
+    users -->|1:N| linkages
+    guest_sessions -->|1:N| linkages
+    stops -->|1:N| stop_requests
 ```
 
 En palabras: el admin arma la red (líneas, recorridos y paraderos) y asigna turnos a conductor y bus. Cada turno tiene viajes sobre un recorrido. El pasajero o invitado se vincula a un viaje en curso y pide parada en uno de sus paraderos.
@@ -65,13 +65,13 @@ Las 12 tablas restantes cuelgan de esa estructura y aparecen con detalle en los 
 
 ```mermaid
 erDiagram
-    users ||--o{ sessions : "user_id"
-    users ||--o{ verification_tokens : "user_id"
-    users ||--o| preferences : "user_id"
-    users |o--o{ notifications : "user_id"
-    guest_sessions |o--o{ notifications : "guest_session_id"
-    users |o--o{ push_tokens : "user_id"
-    guest_sessions |o--o{ push_tokens : "guest_session_id"
+    users ||--o{ sessions : "1:N · user_id"
+    users ||--o{ verification_tokens : "1:N · user_id"
+    users ||--o| preferences : "1:1 · user_id"
+    users |o--o{ notifications : "1:N · user_id (opcional)"
+    guest_sessions |o--o{ notifications : "1:N · guest_session_id (opcional)"
+    users |o--o{ push_tokens : "1:N · user_id (opcional)"
+    guest_sessions |o--o{ push_tokens : "1:N · guest_session_id (opcional)"
     users {
         int id PK
         enum role "PASSENGER · DRIVER · ADMIN"
@@ -161,14 +161,14 @@ Una línea tiene un recorrido por sentido (`OUTBOUND` e `INBOUND`), cada uno con
 
 ```mermaid
 erDiagram
-    lines ||--o{ routes : "line_id"
-    routes ||--o{ route_schedules : "route_id"
-    routes ||--o{ route_stops : "route_id"
-    stops ||--o{ route_stops : "stop_id"
-    users |o--o{ favorite_lines : "user_id"
-    lines |o--o{ favorite_lines : "line_id"
-    users |o--o{ favorite_stops : "user_id"
-    stops |o--o{ favorite_stops : "stop_id"
+    lines ||--o{ routes : "1:N · line_id"
+    routes ||--o{ route_schedules : "1:N · route_id"
+    routes ||--o{ route_stops : "1:N · route_id"
+    stops ||--o{ route_stops : "1:N · stop_id"
+    users ||--o{ favorite_lines : "1:N · user_id"
+    lines ||--o{ favorite_lines : "1:N · line_id"
+    users ||--o{ favorite_stops : "1:N · user_id"
+    stops ||--o{ favorite_stops : "1:N · stop_id"
     lines {
         int id PK
         string code UK
@@ -239,19 +239,19 @@ Un conductor (`drivers`, que extiende a `users`) recibe turnos (`shifts`) con un
 
 ```mermaid
 erDiagram
-    users ||--o| drivers : "user_id"
-    drivers ||--o{ shifts : "driver_id"
-    vehicles ||--o{ shifts : "vehicle_id"
-    shifts ||--o{ trips : "shift_id"
-    routes ||--o{ trips : "route_id"
-    trips ||--o{ trip_stops : "trip_id"
-    stops ||--o{ trip_stops : "stop_id"
-    trips ||--o{ trip_deviations : "trip_id"
-    vehicles ||--o{ vehicle_status_changes : "vehicle_id"
-    shifts |o--o{ vehicle_status_changes : "shift_id"
-    drivers ||--o{ incidents : "driver_id"
-    vehicles ||--o{ incidents : "vehicle_id"
-    trips |o--o{ incidents : "trip_id"
+    users ||--o| drivers : "1:1 · user_id"
+    drivers ||--o{ shifts : "1:N · driver_id"
+    vehicles ||--o{ shifts : "1:N · vehicle_id"
+    shifts ||--o{ trips : "1:N · shift_id"
+    routes ||--o{ trips : "1:N · route_id"
+    trips ||--o{ trip_stops : "1:N · trip_id"
+    stops ||--o{ trip_stops : "1:N · stop_id"
+    trips ||--o{ trip_deviations : "1:N · trip_id"
+    vehicles ||--o{ vehicle_status_changes : "1:N · vehicle_id"
+    shifts |o--o{ vehicle_status_changes : "1:N · shift_id (opcional)"
+    drivers ||--o{ incidents : "1:N · driver_id"
+    vehicles ||--o{ incidents : "1:N · vehicle_id"
+    trips |o--o{ incidents : "1:N · trip_id (opcional)"
     drivers {
         int user_id PK, FK
         string rut UK
@@ -361,11 +361,11 @@ La vinculación (`linkages`) une a un pasajero o a un invitado con un viaje en c
 
 ```mermaid
 erDiagram
-    trips ||--o{ linkages : "trip_id"
-    users |o--o{ linkages : "user_id"
-    guest_sessions |o--o{ linkages : "guest_session_id"
-    linkages ||--o{ stop_requests : "linkage_id"
-    stops ||--o{ stop_requests : "stop_id"
+    trips ||--o{ linkages : "1:N · trip_id"
+    users |o--o{ linkages : "1:N · user_id (opcional)"
+    guest_sessions |o--o{ linkages : "1:N · guest_session_id (opcional)"
+    linkages ||--o{ stop_requests : "1:N · linkage_id"
+    stops ||--o{ stop_requests : "1:N · stop_id"
     linkages {
         int id PK
         int trip_id FK
@@ -387,6 +387,64 @@ erDiagram
         datetime closed_at "opcional"
     }
 ```
+
+## Cardinalidades
+
+**1:1** (la clave foránea también es clave primaria o única: cada fila de la izquierda tiene a lo más una a la derecha):
+
+| Relación | Clave foránea | Opcional |
+|---|---|---|
+| `users` → `preferences` | `preferences.user_id` | no |
+| `users` → `drivers` | `drivers.user_id` | no |
+
+**1:N** (leída al revés es N:1; por ejemplo, muchos turnos pertenecen a un conductor):
+
+| Relación | Clave foránea | Opcional |
+|---|---|---|
+| `users` → `sessions` | `sessions.user_id` | no |
+| `users` → `verification_tokens` | `verification_tokens.user_id` | no |
+| `users` → `notifications` | `notifications.user_id` | sí |
+| `guest_sessions` → `notifications` | `notifications.guest_session_id` | sí |
+| `users` → `push_tokens` | `push_tokens.user_id` | sí |
+| `guest_sessions` → `push_tokens` | `push_tokens.guest_session_id` | sí |
+| `lines` → `routes` | `routes.line_id` | no |
+| `routes` → `route_schedules` | `route_schedules.route_id` | no |
+| `routes` → `route_stops` | `route_stops.route_id` | no |
+| `stops` → `route_stops` | `route_stops.stop_id` | no |
+| `users` → `favorite_lines` | `favorite_lines.user_id` | no |
+| `lines` → `favorite_lines` | `favorite_lines.line_id` | no |
+| `users` → `favorite_stops` | `favorite_stops.user_id` | no |
+| `stops` → `favorite_stops` | `favorite_stops.stop_id` | no |
+| `drivers` → `shifts` | `shifts.driver_id` | no |
+| `vehicles` → `shifts` | `shifts.vehicle_id` | no |
+| `shifts` → `trips` | `trips.shift_id` | no |
+| `routes` → `trips` | `trips.route_id` | no |
+| `trips` → `trip_stops` | `trip_stops.trip_id` | no |
+| `stops` → `trip_stops` | `trip_stops.stop_id` | no |
+| `trips` → `trip_deviations` | `trip_deviations.trip_id` | no |
+| `vehicles` → `vehicle_status_changes` | `vehicle_status_changes.vehicle_id` | no |
+| `shifts` → `vehicle_status_changes` | `vehicle_status_changes.shift_id` | sí |
+| `drivers` → `incidents` | `incidents.driver_id` | no |
+| `vehicles` → `incidents` | `incidents.vehicle_id` | no |
+| `trips` → `incidents` | `incidents.trip_id` | sí |
+| `trips` → `linkages` | `linkages.trip_id` | no |
+| `users` → `linkages` | `linkages.user_id` | sí |
+| `guest_sessions` → `linkages` | `linkages.guest_session_id` | sí |
+| `linkages` → `stop_requests` | `stop_requests.linkage_id` | no |
+| `stops` → `stop_requests` | `stop_requests.stop_id` | no |
+
+**N:M**, con una tabla intermedia que tiene una clave foránea hacia cada lado:
+
+| Relación | Tabla intermedia | Qué representa |
+|---|---|---|
+| `users` N:M `lines` | `favorite_lines` (PK `user_id` + `line_id`) | líneas favoritas de cada pasajero |
+| `users` N:M `stops` | `favorite_stops` (PK `user_id` + `stop_id`) | paraderos favoritos de cada pasajero |
+| `routes` N:M `stops` | `route_stops` (con `stop_order`) | paraderos de cada recorrido, en orden |
+| `trips` N:M `stops` | `trip_stops` (con `pass_status`) | paso del viaje por cada paradero |
+| `drivers` N:M `vehicles` | `shifts` | qué conductor maneja qué bus en cada turno |
+| `linkages` N:M `stops` | `stop_requests` | paraderos pedidos en cada vinculación |
+
+`notifications`, `push_tokens` y `linkages` tienen dos claves foráneas opcionales (`user_id` y `guest_session_id`) y una regla CHECK que exige exactamente una: cada fila pertenece a una cuenta **o** a un invitado.
 
 ## Reglas de integridad
 
