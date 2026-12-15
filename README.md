@@ -137,7 +137,7 @@ Requiere Node.js 22.12 o superior. Las tres partes se levantan por separado:
 
 El registro de pasajero envía un código por correo. En desarrollo se lee en Mailpit: `cd Backend && docker compose up -d` y la interfaz queda en http://localhost:8025.
 
-**Cuentas de demostración.** `npm run seed` crea al administrador (`ADMIN_SEED_EMAIL`, por defecto `ceo@voybus.cl`) y a tres conductores: `carolina.rojas@voybus.cl`, `pedro.soto@voybus.cl` y `ana.fuentes@voybus.cl`. Todos usan la clave `ADMIN_SEED_PASSWORD` del `.env`; si no la defines, el seed genera una y la muestra una sola vez en el log. Los pasajeros se registran desde la app y el invitado entra sin cuenta.
+**Cuentas de demostración.** `npm run seed` crea al administrador (`ADMIN_SEED_EMAIL`, por defecto `ceo@voybus.cl`) a tres conductores (`carolina.rojas@voybus.cl`, `pedro.soto@voybus.cl` y `ana.fuentes@voybus.cl`) y a un pasajero verificado (`pasajero@voybus.cl`). Todos usan la clave `ADMIN_SEED_PASSWORD` del `.env`; si no la defines, el seed genera una y la muestra en el log. Otros pasajeros se registran desde la app, y el invitado entra sin cuenta.
 
 ## Contenedores
 

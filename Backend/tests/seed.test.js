@@ -85,6 +85,10 @@ describe('seed en producción', () => {
     await runSeeder();
 
     expect(await catalogCounts()).toEqual({ lines: 3, stops: 10, vehicles: 10, drivers: 3 });
+    const passenger = await User.findOne({ where: { email: 'pasajero@voybus.cl' } });
+    expect(passenger).toMatchObject({ role: 'PASSENGER', authProvider: 'EMAIL' });
+    expect(passenger.verifiedAt).not.toBeNull();
+    expect(await bcrypt.compare(SEED_PASSWORD, passenger.passwordHash)).toBe(true);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('SEED_DEMO_DATA=true en producción'));
   });
 
@@ -115,7 +119,7 @@ describe('seed en producción', () => {
 
     await runSeeder();
 
-    expect(await User.count()).toBe(4);
+    expect(await User.count()).toBe(5);
     expect(await catalogCounts()).toEqual({ lines: 3, stops: 10, vehicles: 10, drivers: 3 });
   });
 });

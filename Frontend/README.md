@@ -111,7 +111,7 @@ Las cuentas sembradas comparten una contraseña: el valor de `ADMIN_SEED_PASSWOR
 | Conductor | `carolina.rojas@voybus.cl` | Panel del conductor |
 | Conductor | `pedro.soto@voybus.cl` | Panel del conductor |
 | Conductor | `ana.fuentes@voybus.cl` | Panel del conductor |
-| Pasajero | se crea desde la pantalla de registro | Mapa (inicio) |
+| Pasajero | `pasajero@voybus.cl`, u otro creado desde la pantalla de registro | Mapa (inicio) |
 | Invitado | botón «Continuar como invitado» | Mapa (inicio) |
 
 El registro de pasajero envía un código de 6 dígitos por correo (o por SMS si se registra con teléfono). Para leer los correos en desarrollo, levanta Mailpit desde `Backend`:
